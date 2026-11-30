@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795446466182,
+  "lastUpdate": 1796054260304,
   "repoUrl": "https://github.com/JKamsker/DotBoxD",
   "entries": {
     "DotBoxD.Kernels Benchmarks": [
@@ -5608,6 +5608,934 @@ window.BENCHMARK_DATA = {
             "value": 7610646.6953125,
             "unit": "ns",
             "range": "± 239806.10176209718"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jonas Kamsker",
+            "username": "JKamsker",
+            "email": "11245306+JKamsker@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "ec8edae10d50bb55af60508c812739371f94983a",
+          "message": "Merge pull request #1563 from JKamsker/fix/mutation-kernels-json\n\nKill surviving kernels-json mutants (mutation score 94.66% -> 100%)",
+          "timestamp": "2026-11-19T12:25:44Z",
+          "url": "https://github.com/JKamsker/DotBoxD/commit/ec8edae10d50bb55af60508c812739371f94983a"
+        },
+        "date": 1796054260019,
+        "tool": "benchmarkdotnet",
+        "benches": [
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.BindingReferencePlanBenchmarks.PrepareSharedHelperGraph(EntrypointCount: 1)",
+            "value": 24439.584350585938,
+            "unit": "ns",
+            "range": "± 348.2673531117852"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.BindingReferencePlanBenchmarks.PrepareSharedHelperGraph(EntrypointCount: 10)",
+            "value": 69712.66666666667,
+            "unit": "ns",
+            "range": "± 9376.53251729875"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.BindingReferencePlanBenchmarks.PrepareSharedHelperGraph(EntrypointCount: 100)",
+            "value": 460382.6458333333,
+            "unit": "ns",
+            "range": "± 76444.49147622356"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.MapTraversalBenchmarks.ValidateMapShape(EntryCount: 100)",
+            "value": 2939.047898610433,
+            "unit": "ns",
+            "range": "± 14.33361498464302"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.MapTraversalBenchmarks.MeterMapShape(EntryCount: 100)",
+            "value": 4432,
+            "unit": "ns",
+            "range": "± 1509.7446804012923"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.MapTraversalBenchmarks.ValidateMapShape(EntryCount: 1000)",
+            "value": 36686.92765299479,
+            "unit": "ns",
+            "range": "± 117.93793598651804"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.MapTraversalBenchmarks.MeterMapShape(EntryCount: 1000)",
+            "value": 5047.166666666667,
+            "unit": "ns",
+            "range": "± 849.5271233653068"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.MapTraversalBenchmarks.ValidateMapShape(EntryCount: 10000)",
+            "value": 602631.7291666666,
+            "unit": "ns",
+            "range": "± 967.3590525551392"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Core.MapTraversalBenchmarks.MeterMapShape(EntryCount: 10000)",
+            "value": 6870.333333333333,
+            "unit": "ns",
+            "range": "± 460.2285664029704"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 0, RequestCount: 1)",
+            "value": 99303.33333333333,
+            "unit": "ns",
+            "range": "± 18179.44535274202"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 0, RequestCount: 10)",
+            "value": 150730.33333333334,
+            "unit": "ns",
+            "range": "± 12247.360790526804"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 0, RequestCount: 1000)",
+            "value": 8581253.833333334,
+            "unit": "ns",
+            "range": "± 122527.8366671563"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 32, RequestCount: 1)",
+            "value": 81197.83333333333,
+            "unit": "ns",
+            "range": "± 21847.288260407364"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 32, RequestCount: 10)",
+            "value": 157160.16666666666,
+            "unit": "ns",
+            "range": "± 30788.372956902633"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 32, RequestCount: 1000)",
+            "value": 9291900.333333334,
+            "unit": "ns",
+            "range": "± 75558.32707473963"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 1024, RequestCount: 1)",
+            "value": 71062.33333333333,
+            "unit": "ns",
+            "range": "± 11012.35371450324"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 1024, RequestCount: 10)",
+            "value": 159486.33333333334,
+            "unit": "ns",
+            "range": "± 12203.07028306128"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 1024, RequestCount: 1000)",
+            "value": 9882220,
+            "unit": "ns",
+            "range": "± 97966.10551103887"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 65536, RequestCount: 1)",
+            "value": 101268.83333333333,
+            "unit": "ns",
+            "range": "± 12308.517958443792"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 65536, RequestCount: 10)",
+            "value": 796149.8333333334,
+            "unit": "ns",
+            "range": "± 27525.148507016875"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Http.HttpGrantParsingBenchmarks.RepeatedHttpGets(ResponseBytes: 65536, RequestCount: 1000)",
+            "value": 51059350.5,
+            "unit": "ns",
+            "range": "± 278863.4134536117"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Interpreter.InterpreterExpressionBenchmarks.ExecuteArithmeticLoopAsync(Iterations: 100)",
+            "value": 18083.66028849284,
+            "unit": "ns",
+            "range": "± 18.04035101941621"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Interpreter.InterpreterExpressionBenchmarks.ExecuteArithmeticLoopAsync(Iterations: 10000)",
+            "value": 48315.24281819662,
+            "unit": "ns",
+            "range": "± 138.75151056029532"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.InMemoryRoundTripBenchmarks.IntRoundTripAsync(LowAllocationProfile: False)",
+            "value": 10154.618286132812,
+            "unit": "ns",
+            "range": "± 1273.4806689538939"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.InMemoryRoundTripBenchmarks.StructPayloadRoundTripAsync(LowAllocationProfile: False)",
+            "value": 10573.079732259115,
+            "unit": "ns",
+            "range": "± 177.2291385817632"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.InMemoryRoundTripBenchmarks.IntRoundTripAsync(LowAllocationProfile: True)",
+            "value": 10698.351786295572,
+            "unit": "ns",
+            "range": "± 274.90434235486487"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.InMemoryRoundTripBenchmarks.StructPayloadRoundTripAsync(LowAllocationProfile: True)",
+            "value": 8673.144673665365,
+            "unit": "ns",
+            "range": "± 1943.504235636218"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.IpcRoundTripBenchmarks.IntRoundTripAsync(LowAllocationProfile: False)",
+            "value": 31941.697224934895,
+            "unit": "ns",
+            "range": "± 655.5224445600178"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.IpcRoundTripBenchmarks.StructPayloadRoundTripAsync(LowAllocationProfile: False)",
+            "value": 32788.63517252604,
+            "unit": "ns",
+            "range": "± 1739.9981079940399"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.IpcRoundTripBenchmarks.IntRoundTripAsync(LowAllocationProfile: True)",
+            "value": 27587.812052408855,
+            "unit": "ns",
+            "range": "± 939.4351077405754"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.IpcRoundTripBenchmarks.StructPayloadRoundTripAsync(LowAllocationProfile: True)",
+            "value": 29439.671875,
+            "unit": "ns",
+            "range": "± 1718.6920884770047"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.MessagePackPayloadBenchmarks.SerializeStructPayload",
+            "value": 27.617642800013225,
+            "unit": "ns",
+            "range": "± 0.12186037650558013"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.MessagePackPayloadBenchmarks.DeserializeStructPayload",
+            "value": 40.2567680478096,
+            "unit": "ns",
+            "range": "± 0.28495798158201546"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: Int32)",
+            "value": 6.478422522544861,
+            "unit": "ns",
+            "range": "± 0.039782028558019385"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: Int32)",
+            "value": 43.16989040374756,
+            "unit": "ns",
+            "range": "± 0.1339856949878638"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: Int32)",
+            "value": 19.432097136974335,
+            "unit": "ns",
+            "range": "± 0.06638751513072985"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: Int32)",
+            "value": 48.529871463775635,
+            "unit": "ns",
+            "range": "± 0.10388713065375606"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: String)",
+            "value": 16.872489949067432,
+            "unit": "ns",
+            "range": "± 0.011523551354746567"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: String)",
+            "value": 80.6852044860522,
+            "unit": "ns",
+            "range": "± 0.2872039802349758"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: String)",
+            "value": 37.13421152035395,
+            "unit": "ns",
+            "range": "± 0.22247704467114018"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: String)",
+            "value": 100.3460475007693,
+            "unit": "ns",
+            "range": "± 0.6274544119197972"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: Enum)",
+            "value": 6.483234157164891,
+            "unit": "ns",
+            "range": "± 0.06567662092412034"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: Enum)",
+            "value": 40.15715332825979,
+            "unit": "ns",
+            "range": "± 0.3833657587697527"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: Enum)",
+            "value": 17.184750656286877,
+            "unit": "ns",
+            "range": "± 0.09102327285060823"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: Enum)",
+            "value": 52.80336880683899,
+            "unit": "ns",
+            "range": "± 0.04602782647610236"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: ListInt32)",
+            "value": 49.76358391841253,
+            "unit": "ns",
+            "range": "± 0.02409705472424379"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: ListInt32)",
+            "value": 349.8352813720703,
+            "unit": "ns",
+            "range": "± 0.47452226212484655"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: ListInt32)",
+            "value": 42.88970039288203,
+            "unit": "ns",
+            "range": "± 0.28044958244170065"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: ListInt32)",
+            "value": 401.499085744222,
+            "unit": "ns",
+            "range": "± 1.2321239636712285"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: Dto)",
+            "value": 32.784754733244576,
+            "unit": "ns",
+            "range": "± 0.20553587326229142"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: Dto)",
+            "value": 232.5098046461741,
+            "unit": "ns",
+            "range": "± 0.41142969569445353"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: Dto)",
+            "value": 46.05657116572062,
+            "unit": "ns",
+            "range": "± 0.2164539740817968"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: Dto)",
+            "value": 266.223740418752,
+            "unit": "ns",
+            "range": "± 2.590298837486325"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: AnonymousDto)",
+            "value": 33.06177033980688,
+            "unit": "ns",
+            "range": "± 0.2987360810104988"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: AnonymousDto)",
+            "value": 556.689440091451,
+            "unit": "ns",
+            "range": "± 2.1659067819209947"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: AnonymousDto)",
+            "value": 56.30021013816198,
+            "unit": "ns",
+            "range": "± 0.09587497532156868"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: AnonymousDto)",
+            "value": 461.9264144897461,
+            "unit": "ns",
+            "range": "± 1.8940572310544823"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.Encode(Projection: WholeEvent)",
+            "value": 36.180378913879395,
+            "unit": "ns",
+            "range": "± 0.039566593957738615"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvoke(Projection: WholeEvent)",
+            "value": 320.3264009157817,
+            "unit": "ns",
+            "range": "± 3.225932970708585"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.DecodeInvokeGenerated(Projection: WholeEvent)",
+            "value": 32.219533224900566,
+            "unit": "ns",
+            "range": "± 0.0652812156501678"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Ipc.RunLocal.RunLocalPushBenchmarks.RoundTrip(Projection: WholeEvent)",
+            "value": 354.0688600540161,
+            "unit": "ns",
+            "range": "± 0.5966302270443729"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Json.JsonImportBenchmarks.Import(StatementCount: 100, DuplicateLiterals: False)",
+            "value": 176462.74861653647,
+            "unit": "ns",
+            "range": "± 697.047602931794"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Json.JsonImportBenchmarks.Import(StatementCount: 100, DuplicateLiterals: True)",
+            "value": 176211.6603190104,
+            "unit": "ns",
+            "range": "± 672.0865379378054"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Json.JsonImportBenchmarks.Import(StatementCount: 1000, DuplicateLiterals: False)",
+            "value": 1848263.2447916667,
+            "unit": "ns",
+            "range": "± 21844.49135689311"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Json.JsonImportBenchmarks.Import(StatementCount: 1000, DuplicateLiterals: True)",
+            "value": 1856318.0638020833,
+            "unit": "ns",
+            "range": "± 40487.7025476443"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Json.JsonImportBenchmarks.Import(StatementCount: 5000, DuplicateLiterals: False)",
+            "value": 9479141.265625,
+            "unit": "ns",
+            "range": "± 48057.855712003446"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Json.JsonImportBenchmarks.Import(StatementCount: 5000, DuplicateLiterals: True)",
+            "value": 9111258.078125,
+            "unit": "ns",
+            "range": "± 62175.8776575535"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.PluginAnalyzer.PluginAnalyzerHelperGraphBenchmarks.AnalyzeHelperChain(HelperCount: 100)",
+            "value": 6498826.3828125,
+            "unit": "ns",
+            "range": "± 695961.4931321974"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.PluginAnalyzer.PluginAnalyzerHelperGraphBenchmarks.AnalyzeHelperChain(HelperCount: 1000)",
+            "value": 75463327.5,
+            "unit": "ns",
+            "range": "± 15802646.341235405"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.PluginAnalyzer.PluginAnalyzerHelperGraphBenchmarks.AnalyzeHelperChain(HelperCount: 10000)",
+            "value": 1175074129,
+            "unit": "ns",
+            "range": "± 14105985.401289908"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.PluginAnalyzer.PluginPackageGeneratorScaleBenchmarks.RunGenerators(KernelCount: 10)",
+            "value": 511130.4680989583,
+            "unit": "ns",
+            "range": "± 20742.408986089464"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.PluginAnalyzer.PluginPackageGeneratorScaleBenchmarks.RunGenerators(KernelCount: 100)",
+            "value": 2388365.3541666665,
+            "unit": "ns",
+            "range": "± 6354.48528494219"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.PluginAnalyzer.PluginPackageGeneratorScaleBenchmarks.RunGenerators(KernelCount: 500)",
+            "value": 9932177.088541666,
+            "unit": "ns",
+            "range": "± 4442.498309819307"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.ConventionEventAdapterBenchmarks.OneProperty",
+            "value": 11.751455823580423,
+            "unit": "ns",
+            "range": "± 0.3826020626681496"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.ConventionEventAdapterBenchmarks.FiveProperties",
+            "value": 33.63177637259165,
+            "unit": "ns",
+            "range": "± 0.23496501544040022"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.ConventionEventAdapterBenchmarks.TwentyProperties",
+            "value": 117.50437084833781,
+            "unit": "ns",
+            "range": "± 1.2671826773433823"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.LiveSettingProxyBenchmarks.GetSettings(Iterations: 1000)",
+            "value": 225603.13240559897,
+            "unit": "ns",
+            "range": "± 411.7591139883536"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.LiveSettingProxyBenchmarks.SetSettings(Iterations: 1000)",
+            "value": 327801.6279296875,
+            "unit": "ns",
+            "range": "± 881.7605544490951"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.LiveSettingProxyBenchmarks.GetSettings(Iterations: 100000)",
+            "value": 22515296.208333332,
+            "unit": "ns",
+            "range": "± 140249.00900633878"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Plugins.LiveSettingProxyBenchmarks.SetSettings(Iterations: 100000)",
+            "value": 32787792.583333332,
+            "unit": "ns",
+            "range": "± 11299.278217810623"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.InstallMaterializeAvalonia(Nodes: 100)",
+            "value": 2755064.4322916665,
+            "unit": "ns",
+            "range": "± 449790.12700694555"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.RepeatedStateOnlyRendererUpdate(Nodes: 100)",
+            "value": 221000.35807291666,
+            "unit": "ns",
+            "range": "± 15439.95370870595"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.NativeTextInputRoundtrip(Nodes: 100)",
+            "value": 242905.7509765625,
+            "unit": "ns",
+            "range": "± 9000.972187434783"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.KeyedListUpdate(Nodes: 100)",
+            "value": 394247.9993489583,
+            "unit": "ns",
+            "range": "± 34886.55672577273"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.InstallMaterializeAvalonia(Nodes: 1000)",
+            "value": 7326845.135416667,
+            "unit": "ns",
+            "range": "± 271767.2619319504"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.RepeatedStateOnlyRendererUpdate(Nodes: 1000)",
+            "value": 611071.0455729166,
+            "unit": "ns",
+            "range": "± 24400.039911581553"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.NativeTextInputRoundtrip(Nodes: 1000)",
+            "value": 658214.6901041666,
+            "unit": "ns",
+            "range": "± 51194.07736218813"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiAvaloniaBenchmarks.KeyedListUpdate(Nodes: 1000)",
+            "value": 595730.32421875,
+            "unit": "ns",
+            "range": "± 24537.33516507611"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.Validate(Nodes: 100)",
+            "value": 14839.041239420572,
+            "unit": "ns",
+            "range": "± 68.42445788506181"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.Import(Nodes: 100)",
+            "value": 632966.9388020834,
+            "unit": "ns",
+            "range": "± 64763.71036953452"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.InstallMaterialize(Nodes: 100)",
+            "value": 2356617.2005208335,
+            "unit": "ns",
+            "range": "± 679766.3130280741"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.LocalButton(Nodes: 100)",
+            "value": 57439.720235188805,
+            "unit": "ns",
+            "range": "± 27.21770207763904"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.RemoteButton(Nodes: 100)",
+            "value": 43621.52474975586,
+            "unit": "ns",
+            "range": "± 33.084195270628456"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.TwoWayText(Nodes: 100)",
+            "value": 41139.728006998695,
+            "unit": "ns",
+            "range": "± 85.80401813607418"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.Batch100Slots(Nodes: 100)",
+            "value": 46480.716664632164,
+            "unit": "ns",
+            "range": "± 94.67952594152578"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.RejectOverLimit(Nodes: 100)",
+            "value": 2221.7236544291177,
+            "unit": "ns",
+            "range": "± 34.41823535229519"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.Validate(Nodes: 1000)",
+            "value": 108265.95145670573,
+            "unit": "ns",
+            "range": "± 556.914308582975"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.Import(Nodes: 1000)",
+            "value": 3624114.3020833335,
+            "unit": "ns",
+            "range": "± 154380.79224321007"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.InstallMaterialize(Nodes: 1000)",
+            "value": 8857942.697916666,
+            "unit": "ns",
+            "range": "± 1719418.0317850611"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.LocalButton(Nodes: 1000)",
+            "value": 166602.26953125,
+            "unit": "ns",
+            "range": "± 1101.7318770864827"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.RemoteButton(Nodes: 1000)",
+            "value": 143814.14021809897,
+            "unit": "ns",
+            "range": "± 470.8276236683607"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.TwoWayText(Nodes: 1000)",
+            "value": 149043.58374023438,
+            "unit": "ns",
+            "range": "± 506.8651344826189"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.Batch100Slots(Nodes: 1000)",
+            "value": 151196.89510091147,
+            "unit": "ns",
+            "range": "± 599.6569381011615"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBenchmarks.RejectOverLimit(Nodes: 1000)",
+            "value": 2221.955576578776,
+            "unit": "ns",
+            "range": "± 45.21040048095862"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.InstallAttachDetach(Nodes: 10, Items: 100)",
+            "value": 3108727.5442708335,
+            "unit": "ns",
+            "range": "± 107743.25924933575"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.DisconnectReconnect(Nodes: 10, Items: 100)",
+            "value": 5895782.947916667,
+            "unit": "ns",
+            "range": "± 153898.96032808034"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.LocalButton(Nodes: 10, Items: 100)",
+            "value": 83803.29866536458,
+            "unit": "ns",
+            "range": "± 399.51158397740977"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.StateOnlyRerender(Nodes: 10, Items: 100)",
+            "value": 81591.7823079427,
+            "unit": "ns",
+            "range": "± 194.464437677697"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.BrowserTextAdmission(Nodes: 10, Items: 100)",
+            "value": 165597.0625,
+            "unit": "ns",
+            "range": "± 9851.4207563793"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.Batch100Slots(Nodes: 10, Items: 100)",
+            "value": 69914.83374023438,
+            "unit": "ns",
+            "range": "± 71.86552093309804"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.KeyedReorder(Nodes: 10, Items: 100)",
+            "value": 98006.28365071614,
+            "unit": "ns",
+            "range": "± 258.19190198224715"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.InstallAttachDetach(Nodes: 10, Items: 1000)",
+            "value": 4575742.708333333,
+            "unit": "ns",
+            "range": "± 48936.48365961092"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.DisconnectReconnect(Nodes: 10, Items: 1000)",
+            "value": 5561695.390625,
+            "unit": "ns",
+            "range": "± 100513.91559216537"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.LocalButton(Nodes: 10, Items: 1000)",
+            "value": 376382.9983723958,
+            "unit": "ns",
+            "range": "± 3197.077923876029"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.StateOnlyRerender(Nodes: 10, Items: 1000)",
+            "value": 496623.5611979167,
+            "unit": "ns",
+            "range": "± 601.3018016875213"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.BrowserTextAdmission(Nodes: 10, Items: 1000)",
+            "value": 713203.2493489584,
+            "unit": "ns",
+            "range": "± 4122.697034561785"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.Batch100Slots(Nodes: 10, Items: 1000)",
+            "value": 365577.9563802083,
+            "unit": "ns",
+            "range": "± 660.7985542361237"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.KeyedReorder(Nodes: 10, Items: 1000)",
+            "value": 672263.3063151041,
+            "unit": "ns",
+            "range": "± 156.09172533750473"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.InstallAttachDetach(Nodes: 100, Items: 100)",
+            "value": 3884726.6744791665,
+            "unit": "ns",
+            "range": "± 716130.3988670766"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.DisconnectReconnect(Nodes: 100, Items: 100)",
+            "value": 6462600.296875,
+            "unit": "ns",
+            "range": "± 1347561.3661623227"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.LocalButton(Nodes: 100, Items: 100)",
+            "value": 93476.48844401042,
+            "unit": "ns",
+            "range": "± 221.18957628143514"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.StateOnlyRerender(Nodes: 100, Items: 100)",
+            "value": 135546.59659830728,
+            "unit": "ns",
+            "range": "± 88.03818330972616"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.BrowserTextAdmission(Nodes: 100, Items: 100)",
+            "value": 262736.5345052083,
+            "unit": "ns",
+            "range": "± 11744.185331458986"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.Batch100Slots(Nodes: 100, Items: 100)",
+            "value": 80705.27392578125,
+            "unit": "ns",
+            "range": "± 49.13692548938664"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.KeyedReorder(Nodes: 100, Items: 100)",
+            "value": 142177.1326497396,
+            "unit": "ns",
+            "range": "± 347.7241462722077"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.InstallAttachDetach(Nodes: 100, Items: 1000)",
+            "value": 5521320.291666667,
+            "unit": "ns",
+            "range": "± 1736631.9523966305"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.DisconnectReconnect(Nodes: 100, Items: 1000)",
+            "value": 6620309.197916667,
+            "unit": "ns",
+            "range": "± 123051.35286133675"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.LocalButton(Nodes: 100, Items: 1000)",
+            "value": 393203.24918619794,
+            "unit": "ns",
+            "range": "± 989.2737509241241"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.StateOnlyRerender(Nodes: 100, Items: 1000)",
+            "value": 578986.5177408854,
+            "unit": "ns",
+            "range": "± 1950.4255012063024"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.BrowserTextAdmission(Nodes: 100, Items: 1000)",
+            "value": 827822.9622395834,
+            "unit": "ns",
+            "range": "± 11603.998950244853"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.Batch100Slots(Nodes: 100, Items: 1000)",
+            "value": 370507.2268880208,
+            "unit": "ns",
+            "range": "± 1305.4798541559433"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.KeyedReorder(Nodes: 100, Items: 1000)",
+            "value": 749546.0794270834,
+            "unit": "ns",
+            "range": "± 8081.371457725564"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.InstallAttachDetach(Nodes: 1000, Items: 100)",
+            "value": 6963914.364583333,
+            "unit": "ns",
+            "range": "± 395477.12862671266"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.DisconnectReconnect(Nodes: 1000, Items: 100)",
+            "value": 10413417.59375,
+            "unit": "ns",
+            "range": "± 51052.07900179978"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.LocalButton(Nodes: 1000, Items: 100)",
+            "value": 200388.75748697916,
+            "unit": "ns",
+            "range": "± 536.087776350615"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.StateOnlyRerender(Nodes: 1000, Items: 100)",
+            "value": 1285914.2115885417,
+            "unit": "ns",
+            "range": "± 4722.816602360494"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.BrowserTextAdmission(Nodes: 1000, Items: 100)",
+            "value": 2195796.0963541665,
+            "unit": "ns",
+            "range": "± 9393.844844084464"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.Batch100Slots(Nodes: 1000, Items: 100)",
+            "value": 188013.48266601562,
+            "unit": "ns",
+            "range": "± 494.8005085848242"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.KeyedReorder(Nodes: 1000, Items: 100)",
+            "value": 1022358.373046875,
+            "unit": "ns",
+            "range": "± 2959.8259075621613"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.InstallAttachDetach(Nodes: 1000, Items: 1000)",
+            "value": 7983319.0625,
+            "unit": "ns",
+            "range": "± 294977.66708190675"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.DisconnectReconnect(Nodes: 1000, Items: 1000)",
+            "value": 13307939.052083334,
+            "unit": "ns",
+            "range": "± 18541.96956951788"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.LocalButton(Nodes: 1000, Items: 1000)",
+            "value": 517325.2145182292,
+            "unit": "ns",
+            "range": "± 18288.933458581527"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.StateOnlyRerender(Nodes: 1000, Items: 1000)",
+            "value": 1768440.0162760417,
+            "unit": "ns",
+            "range": "± 20113.256041923698"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.BrowserTextAdmission(Nodes: 1000, Items: 1000)",
+            "value": 2835424.49609375,
+            "unit": "ns",
+            "range": "± 14328.320217610195"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.Batch100Slots(Nodes: 1000, Items: 1000)",
+            "value": 471927.17789713544,
+            "unit": "ns",
+            "range": "± 129.7742895113263"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiBlazorBenchmarks.KeyedReorder(Nodes: 1000, Items: 1000)",
+            "value": 1676960.3619791667,
+            "unit": "ns",
+            "range": "± 4371.816834643697"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiGridBenchmarks.UpdateSparseGridRow(Nodes: 100)",
+            "value": 205372.87955729166,
+            "unit": "ns",
+            "range": "± 29335.030728517653"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.UI.UiGridBenchmarks.UpdateSparseGridRow(Nodes: 1000)",
+            "value": 518627.3977864583,
+            "unit": "ns",
+            "range": "± 9019.264086308296"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Verifier.GeneratedVerifierCallBenchmarks.VerifyRepeatedRuntimeCalls(CallCount: 100)",
+            "value": 103803.39766438802,
+            "unit": "ns",
+            "range": "± 422.6849719568951"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Verifier.GeneratedVerifierCallBenchmarks.VerifyRepeatedRuntimeCalls(CallCount: 1000)",
+            "value": 1010620.1002604166,
+            "unit": "ns",
+            "range": "± 26156.486104185995"
+          },
+          {
+            "name": "DotBoxD.Kernels.Benchmarks.Verifier.GeneratedVerifierCallBenchmarks.VerifyRepeatedRuntimeCalls(CallCount: 10000)",
+            "value": 10270237.479166666,
+            "unit": "ns",
+            "range": "± 280355.30471139814"
           }
         ]
       }
