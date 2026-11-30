@@ -8,7 +8,7 @@ public sealed class PluginAnalyzerForbiddenApiEnumerableConcatReachabilityTests
         var diagnostics = await PluginAnalyzerCapacityTestHarness.AnalyzeAsync(
             Source(
                 "private IEnumerable<int> Retained = Enumerable.Empty<int>();",
-                "Retained = Retained.Concat(Enumerable.Empty<int>());\nreturn Retained.GetEnumerator().MoveNext();"),
+                "Retained = Retained.Concat(new List<int>());\nreturn Retained.GetEnumerator().MoveNext();"),
             "DotBoxDPluginAnalyzerEnumerableConcatReachabilityTest");
 
         var diagnostic = Assert.Single(diagnostics.Where(diagnostic => diagnostic.Id == "DBXK001"));
