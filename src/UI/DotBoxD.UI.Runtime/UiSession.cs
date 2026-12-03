@@ -161,6 +161,10 @@ public sealed class UiSession : IAsyncDisposable
 
             return await ApplyPatchAsync(patch, pending.Token).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
         catch when (!cancellationToken.IsCancellationRequested && pending.IsCancellationRequested)
         {
             try
@@ -200,8 +204,8 @@ public sealed class UiSession : IAsyncDisposable
             await _renderer.UpdateAsync(changes, linked.Token).ConfigureAwait(false);
         }
 
-        token.ThrowIfCancellationRequested();
         ThrowIfDisconnected();
+        token.ThrowIfCancellationRequested();
         return _state.Snapshot(Id);
     }
 
