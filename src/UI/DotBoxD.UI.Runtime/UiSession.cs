@@ -200,10 +200,7 @@ public sealed class UiSession : IAsyncDisposable
             await _renderer.UpdateAsync(changes, linked.Token).ConfigureAwait(false);
         }
 
-        if (token.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(token);
-        }
+        token.ThrowIfCancellationRequested();
         ThrowIfDisconnected();
         return _state.Snapshot(Id);
     }
