@@ -64,9 +64,7 @@ public sealed partial class InstalledKernel
             lock (_lifecycleGate)
             {
                 PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
-                Value.SetMany(LiveKernelValueFactory.ExtractSettings(classDraft, Manifest.LiveSettings));
-                LiveKernelValueFactory.CopyLiveProperties(classDraft, current);
-                RefreshTypedValuesFromStore();
+                CommitClassSettings(classDraft, current);
             }
         }
         finally
@@ -102,6 +100,30 @@ public sealed partial class InstalledKernel
 
                 throw;
             }
+        }
+    }
+
+    private void CommitClassSettings<TState>(TState draft, TState current) where TState : class
+    {
+        var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
+        try
+        {
+            Value.SetMany(LiveKernelValueFactory.ExtractSettings(draft, Manifest.LiveSettings));
+            LiveKernelValueFactory.CopyLiveProperties(draft, current);
+            RefreshTypedValuesFromStore();
+        }
+        catch
+        {
+            try
+            {
+                Value.SetMany(previousValues);
+                RefreshTypedValuesFromStore();
+            }
+            catch
+            {
+            }
+
+            throw;
         }
     }
 
