@@ -8,6 +8,7 @@ internal sealed class UiRazorExpressions
 {
     private readonly Compilation _compilation;
     private readonly INamedTypeSymbol _component;
+    private readonly UiRazorHandlerResolver _handlers;
     private readonly IReadOnlyList<string> _endpointConstants;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ITypeSymbol> _kernelOutputTypes = new(StringComparer.Ordinal);
@@ -19,6 +20,7 @@ internal sealed class UiRazorExpressions
     {
         _compilation = compilation;
         _component = component;
+        _handlers = new UiRazorHandlerResolver(compilation, component);
         _endpointConstants = endpointConstants;
     }
 
@@ -64,8 +66,7 @@ internal sealed class UiRazorExpressions
         if (call.Count == 2 && !_states.Contains(call[1]))
         { throw new NotSupportedException("Kernel inputs must name a declared typed state slot."); }
         Add(parts.Name, "kernel");
-        if (LocalHandlerOutput(method) is { } output)
-        { _kernelOutputTypes.Add(parts.Name, output); }
+        _kernelOutputTypes.Add(parts.Name, LocalHandlerOutput(method));
         return "var " + parts.Name + " = builder.Kernel(" + method + "UiKernel()" +
             (call.Count == 2 ? ", " + call[1] : "") + ");";
     }
@@ -127,18 +128,11 @@ internal sealed class UiRazorExpressions
         return "builder.Handle(" + element + ", " + local[0] + ", " + local[1] + ")";
     }
 
-    private ITypeSymbol? LocalHandlerOutput(string method)
+    private ITypeSymbol LocalHandlerOutput(string method)
     {
-        var name = method.Substring(method.LastIndexOf('.') + 1);
-        for (var type = _component; type is not null; type = type.BaseType)
-        {
-            var handlers = type.GetMembers(name).OfType<IMethodSymbol>().Where(candidate => candidate.IsStatic &&
-                candidate.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() ==
-                    "DotBoxD.UI.Authoring.UiLocalHandlerAttribute")).ToArray();
-            if (handlers.Length == 1 && _compilation.IsSymbolAccessibleWithin(handlers[0], _component))
-            { return handlers[0].ReturnType; }
-        }
-        return null;
+        if (_handlers.Resolve(method) is not { } handler)
+        { throw new NotSupportedException("Kernels must name an accessible static [UiLocalHandler] method."); }
+        return handler.ReturnType;
     }
 
     private ITypeSymbol StateSymbol(string type) => type switch
