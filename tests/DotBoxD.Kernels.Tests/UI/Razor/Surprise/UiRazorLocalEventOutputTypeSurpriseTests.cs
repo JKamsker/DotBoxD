@@ -37,9 +37,11 @@ public sealed class UiRazorLocalEventOutputTypeSurpriseTests
             @state string label = "initial";
             @kernel update = Ui.Bind(Label);
             <UiButton Text="Update" OnClick="@Ui.Handle(update, label)" />
-            """);
+        """);
 
         Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "DBXR001");
+        Assert.Contains(result.Result.GeneratedTrees,
+            tree => tree.FilePath.EndsWith("UiRazor.g.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(result.Output.GetDiagnostics(),
             diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
