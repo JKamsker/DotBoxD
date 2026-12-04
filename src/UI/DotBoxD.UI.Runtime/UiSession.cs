@@ -103,8 +103,7 @@ public sealed class UiSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Executes a declared local/remote event. Remote transport faults and host deadlines disconnect
-    /// the session; caller cancellation cancels only that dispatch. Teardown invalidates late replies.
+    /// Executes a declared local/remote event. Remote faults and host deadlines disconnect; caller cancellation only cancels the dispatch.
     /// </summary>
     public async ValueTask<UiSnapshot> DispatchAsync(int eventId, CancellationToken cancellationToken = default)
     {
@@ -191,18 +190,14 @@ public sealed class UiSession : IAsyncDisposable
         ThrowIfDisconnected();
         linked.Token.ThrowIfCancellationRequested();
         if (writes.Length == 0)
-        {
             return _state.Snapshot(Id);
-        }
 
         var changes = _bindings.Changes(values);
         _state.Commit(next);
         _bindings.Commit(values);
         _interaction.Commit(values);
         if (!changes.IsEmpty)
-        {
             await _renderer.UpdateAsync(changes, linked.Token).ConfigureAwait(false);
-        }
 
         ThrowIfDisconnected();
         token.ThrowIfCancellationRequested();
@@ -299,6 +294,5 @@ public sealed class UiSession : IAsyncDisposable
 
     private void ThrowIfDisconnected() => ObjectDisposedException.ThrowIf(IsDisconnected, this);
 
-    private sealed record Dispatch(
-        UiSnapshot? Local, UiRemoteEvent? Remote, IUiRemoteTransport? Transport, CancellationTokenSource? Cancellation);
+    private sealed record Dispatch(UiSnapshot? Local, UiRemoteEvent? Remote, IUiRemoteTransport? Transport, CancellationTokenSource? Cancellation);
 }
