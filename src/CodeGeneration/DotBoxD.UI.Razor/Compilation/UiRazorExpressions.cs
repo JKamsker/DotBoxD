@@ -7,14 +7,18 @@ namespace DotBoxD.UI.Razor;
 internal sealed class UiRazorExpressions
 {
     private readonly Compilation _compilation;
+    private readonly INamedTypeSymbol _component;
     private readonly IReadOnlyList<string> _endpointConstants;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ITypeSymbol> _kernelOutputTypes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ITypeSymbol> _stateTypes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _states = new(StringComparer.Ordinal);
     private readonly HashSet<string> _resources = new(StringComparer.Ordinal);
 
-    public UiRazorExpressions(Compilation compilation, IReadOnlyList<string> endpointConstants)
+    public UiRazorExpressions(Compilation compilation, INamedTypeSymbol component, IReadOnlyList<string> endpointConstants)
     {
         _compilation = compilation;
+        _component = component;
         _endpointConstants = endpointConstants;
     }
 
@@ -30,6 +34,7 @@ internal sealed class UiRazorExpressions
         var value = StateValue(type, initial);
         var name = Identifier(variable.Identifier.ValueText);
         Add(name, kind);
+        _stateTypes.Add(name, StateSymbol(type));
         _states.Add(name);
         return "var " + name + " = builder.State(" + value + ");";
     }
@@ -59,6 +64,8 @@ internal sealed class UiRazorExpressions
         if (call.Count == 2 && !_states.Contains(call[1]))
         { throw new NotSupportedException("Kernel inputs must name a declared typed state slot."); }
         Add(parts.Name, "kernel");
+        if (LocalHandlerOutput(method) is { } output)
+        { _kernelOutputTypes.Add(parts.Name, output); }
         return "var " + parts.Name + " = builder.Kernel(" + method + "UiKernel()" +
             (call.Count == 2 ? ", " + call[1] : "") + ");";
     }
@@ -114,7 +121,41 @@ internal sealed class UiRazorExpressions
         var local = Call(text.Substring(1), "Handle");
         if (local.Count != 2 || !_values.TryGetValue(local[0], out var type) || type != "kernel" || !_states.Contains(local[1]))
         { throw new NotSupportedException("Local events use @Ui.Handle(declaredKernel, outputState); lower methods with [UiLocalHandler]."); }
+        if (_kernelOutputTypes.TryGetValue(local[0], out var output) && _stateTypes.TryGetValue(local[1], out var state) &&
+            !SymbolEqualityComparer.Default.Equals(output, state))
+        { throw new NotSupportedException("Local event output state must match the declared local handler return type."); }
         return "builder.Handle(" + element + ", " + local[0] + ", " + local[1] + ")";
+    }
+
+    private ITypeSymbol? LocalHandlerOutput(string method)
+    {
+        var name = method.Substring(method.LastIndexOf('.') + 1);
+        for (var type = _component; type is not null; type = type.BaseType)
+        {
+            var handlers = type.GetMembers(name).OfType<IMethodSymbol>().Where(candidate => candidate.IsStatic &&
+                candidate.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() ==
+                    "DotBoxD.UI.Authoring.UiLocalHandlerAttribute")).ToArray();
+            if (handlers.Length == 1 && _compilation.IsSymbolAccessibleWithin(handlers[0], _component))
+            { return handlers[0].ReturnType; }
+        }
+        return null;
+    }
+
+    private ITypeSymbol StateSymbol(string type) => type switch
+    {
+        "int" => _compilation.GetSpecialType(SpecialType.System_Int32),
+        "bool" => _compilation.GetSpecialType(SpecialType.System_Boolean),
+        "double" => _compilation.GetSpecialType(SpecialType.System_Double),
+        "string" => _compilation.GetSpecialType(SpecialType.System_String),
+        "items" => ItemsType(),
+        _ => throw new NotSupportedException("State uses int, bool, double, string or items; arbitrary CLR state cannot cross the UI boundary.")
+    };
+
+    private ITypeSymbol ItemsType()
+    {
+        var items = _compilation.GetTypeByMetadataName("DotBoxD.UI.UiListItem");
+        var array = _compilation.GetTypeByMetadataName("System.Collections.Immutable.ImmutableArray`1");
+        return items is not null && array is not null ? array.Construct(items) : _compilation.GetSpecialType(SpecialType.System_Object);
     }
 
     public string Composition(string name, string arguments, INamedTypeSymbol component)
