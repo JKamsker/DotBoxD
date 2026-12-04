@@ -34,11 +34,37 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
         Assert.Equal(250, installed.Value.Get<int>("MinDamage"));
     }
 
+    [Fact]
+    public async Task Failed_class_typed_modify_restores_retained_view_properties_changed_before_the_failure()
+    {
+        var server = PluginAddendumTestPolicies.CreateServer();
+        var installed = await server.InstallAsync(FireDamagePluginPackage.Create());
+        var settings = installed.As<ThrowingSynchronizationSettings>();
+        settings.Value.ThrowOnMinDamageSet = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await settings.ModifyAsync(state =>
+            {
+                state.RetainedValue = 250;
+                state.MinDamage = 250;
+            }).AsTask());
+
+        Assert.Equal(100, settings.Value.RetainedValue);
+    }
+
     private sealed class ThrowingSynchronizationSettings
     {
         private int _minDamage = 100;
+        private int _retainedValue = 100;
 
         public bool ThrowOnMinDamageSet { get; set; }
+
+        [LiveSetting]
+        public int RetainedValue
+        {
+            get => _retainedValue;
+            set => _retainedValue = value;
+        }
 
         [LiveSetting]
         public int MinDamage
@@ -46,7 +72,7 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
             get => _minDamage;
             set
             {
-                if (ThrowOnMinDamageSet)
+                if (ThrowOnMinDamageSet && value == 250)
                 {
                     throw new InvalidOperationException("setter failed");
                 }

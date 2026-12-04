@@ -106,6 +106,7 @@ public sealed partial class InstalledKernel
     private void CommitClassSettings<TState>(TState draft, TState current) where TState : class
     {
         var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
+        var previousView = LiveKernelValueFactory.CreateDraft(current);
         try
         {
             Value.SetMany(LiveKernelValueFactory.ExtractSettings(draft, Manifest.LiveSettings));
@@ -117,6 +118,7 @@ public sealed partial class InstalledKernel
             try
             {
                 Value.SetMany(previousValues);
+                LiveKernelValueFactory.CopyLiveProperties(previousView, current);
                 RefreshTypedValuesFromStore();
             }
             catch
