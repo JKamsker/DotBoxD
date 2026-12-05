@@ -66,7 +66,6 @@ public sealed class UiSession : IAsyncDisposable
             { RecordInputError(error); }
             return true;
         }, token);
-
     public Guid Id { get; } = Guid.NewGuid();
     /// <summary>Trusted presentation adapter; null once teardown releases it.</summary>
     public IUiRenderer? Renderer => _renderer.Renderer;
