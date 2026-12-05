@@ -113,19 +113,63 @@ public sealed partial class InstalledKernel
             LiveKernelValueFactory.CopyLiveProperties(draft, current);
             RefreshTypedValuesFromStore();
         }
-        catch
+        catch (Exception updateFailure)
         {
             try
             {
-                Value.SetMany(previousValues);
-                LiveKernelValueFactory.CopyLiveProperties(previousView, current);
-                RefreshTypedValuesFromStore();
+                RestoreClassSettings(previousValues, previousView, current);
             }
-            catch
+            catch (Exception rollbackFailure)
             {
+                throw new AggregateException(
+                    "Live setting update failed and retained-view rollback did not complete.",
+                    updateFailure,
+                    rollbackFailure);
             }
 
             throw;
+        }
+    }
+
+    private void RestoreClassSettings<TState>(
+        IReadOnlyDictionary<string, object?> previousValues,
+        TState previousView,
+        TState current) where TState : class
+    {
+        List<Exception>? failures = null;
+        try
+        {
+            Value.SetMany(previousValues);
+        }
+        catch (Exception exception)
+        {
+            failures ??= [];
+            failures.Add(exception);
+        }
+
+        try
+        {
+            LiveKernelValueFactory.RestoreLiveProperties(previousView, current);
+        }
+        catch (Exception exception)
+        {
+            failures ??= [];
+            failures.Add(exception);
+        }
+
+        try
+        {
+            RefreshTypedValuesFromStore();
+        }
+        catch (Exception exception)
+        {
+            failures ??= [];
+            failures.Add(exception);
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException("One or more live setting rollback operations failed.", failures);
         }
     }
 

@@ -52,18 +52,57 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
         Assert.Equal(100, settings.Value.RetainedValue);
     }
 
+    [Fact]
+    public async Task Failed_class_typed_modify_continues_rollback_and_refresh_when_a_restore_setter_throws()
+    {
+        var server = PluginAddendumTestPolicies.CreateServer();
+        var installed = await server.InstallAsync(FireDamagePluginPackage.Create());
+        var settings = installed.As<ThrowingSynchronizationSettings>();
+        settings.Value.ThrowOnMinDamageSet = true;
+        settings.Value.ThrowOnMinDamageReset = true;
+        settings.Value.RetainedValueResetCount = 0;
+        settings.Value.TrailingValueResetCount = 0;
+
+        await Assert.ThrowsAsync<AggregateException>(async () =>
+            await settings.ModifyAsync(state =>
+            {
+                state.RetainedValue = 250;
+                state.MinDamage = 250;
+            }).AsTask());
+
+        Assert.Equal(100, installed.Value.Get<int>("MinDamage"));
+        Assert.Equal(100, settings.Value.RetainedValue);
+        Assert.Equal(2, settings.Value.RetainedValueResetCount);
+        Assert.Equal(2, settings.Value.TrailingValueResetCount);
+    }
+
     private sealed class ThrowingSynchronizationSettings
     {
         private int _minDamage = 100;
         private int _retainedValue = 100;
+        private int _trailingValue = 100;
 
         public bool ThrowOnMinDamageSet { get; set; }
+
+        public bool ThrowOnMinDamageReset { get; set; }
+
+        public int RetainedValueResetCount { get; set; }
+
+        public int TrailingValueResetCount { get; set; }
 
         [LiveSetting]
         public int RetainedValue
         {
             get => _retainedValue;
-            set => _retainedValue = value;
+            set
+            {
+                if (value == 100)
+                {
+                    RetainedValueResetCount++;
+                }
+
+                _retainedValue = value;
+            }
         }
 
         [LiveSetting]
@@ -77,7 +116,28 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
                     throw new InvalidOperationException("setter failed");
                 }
 
+                if (ThrowOnMinDamageReset && value == 100)
+                {
+                    ThrowOnMinDamageReset = false;
+                    throw new InvalidOperationException("reset setter failed");
+                }
+
                 _minDamage = value;
+            }
+        }
+
+        [LiveSetting]
+        public int TrailingValue
+        {
+            get => _trailingValue;
+            set
+            {
+                if (value == 100)
+                {
+                    TrailingValueResetCount++;
+                }
+
+                _trailingValue = value;
             }
         }
     }
