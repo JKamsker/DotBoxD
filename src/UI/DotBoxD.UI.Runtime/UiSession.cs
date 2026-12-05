@@ -56,15 +56,16 @@ public sealed class UiSession : IAsyncDisposable
             catch (UiValidationException rejected)
             {
                 error = rejected.Message;
+                token.ThrowIfCancellationRequested();
                 if (_inputs.ContainsKey((input.NodeId, input.PropertyId)))
                 { await _renderer.UpdateAsync([_bindings.GetCurrent(input.NodeId, input.PropertyId)], token).ConfigureAwait(false); }
+                token.ThrowIfCancellationRequested();
             }
             await UiRendererOwner.AcknowledgeAsync(source, input, token).ConfigureAwait(false);
             if (error is not null)
             { RecordInputError(error); }
             return true;
         }, token);
-
     public Guid Id { get; } = Guid.NewGuid();
     /// <summary>Trusted presentation adapter; null once teardown releases it.</summary>
     public IUiRenderer? Renderer => _renderer.Renderer;
