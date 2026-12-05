@@ -60,6 +60,7 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
         var settings = installed.As<ThrowingSynchronizationSettings>();
         settings.Value.ThrowOnMinDamageSet = true;
         settings.Value.ThrowOnMinDamageReset = true;
+        settings.Value.MinDamageResetCount = 0;
         settings.Value.RetainedValueResetCount = 0;
         settings.Value.TrailingValueResetCount = 0;
 
@@ -72,8 +73,9 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
 
         Assert.Equal(100, installed.Value.Get<int>("MinDamage"));
         Assert.Equal(100, settings.Value.RetainedValue);
-        Assert.Equal(2, settings.Value.RetainedValueResetCount);
-        Assert.Equal(2, settings.Value.TrailingValueResetCount);
+        Assert.Equal(2, settings.Value.MinDamageResetCount);
+        Assert.Equal(1, settings.Value.RetainedValueResetCount);
+        Assert.Equal(1, settings.Value.TrailingValueResetCount);
     }
 
     private sealed class ThrowingSynchronizationSettings
@@ -85,6 +87,8 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
         public bool ThrowOnMinDamageSet { get; set; }
 
         public bool ThrowOnMinDamageReset { get; set; }
+
+        public int MinDamageResetCount { get; set; }
 
         public int RetainedValueResetCount { get; set; }
 
@@ -111,6 +115,11 @@ public sealed class TypedKernelModifyViewSynchronizationRollbackSurpriseTests
             get => _minDamage;
             set
             {
+                if (value == 100)
+                {
+                    MinDamageResetCount++;
+                }
+
                 if (ThrowOnMinDamageSet && value == 250)
                 {
                     throw new InvalidOperationException("setter failed");
