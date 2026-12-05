@@ -64,9 +64,7 @@ public sealed partial class InstalledKernel
             lock (_lifecycleGate)
             {
                 PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
-                Value.SetMany(LiveKernelValueFactory.ExtractSettings(classDraft, Manifest.LiveSettings));
-                LiveKernelValueFactory.CopyLiveProperties(classDraft, current);
-                RefreshTypedValuesFromStore();
+                CommitClassSettings(classDraft, current);
             }
         }
         finally
@@ -102,6 +100,76 @@ public sealed partial class InstalledKernel
 
                 throw;
             }
+        }
+    }
+
+    private void CommitClassSettings<TState>(TState draft, TState current) where TState : class
+    {
+        var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
+        var previousView = LiveKernelValueFactory.CreateDraft(current);
+        try
+        {
+            Value.SetMany(LiveKernelValueFactory.ExtractSettings(draft, Manifest.LiveSettings));
+            LiveKernelValueFactory.CopyLiveProperties(draft, current);
+            RefreshTypedValuesFromStore();
+        }
+        catch (Exception updateFailure)
+        {
+            try
+            {
+                RestoreClassSettings(previousValues, previousView, current);
+            }
+            catch (Exception rollbackFailure)
+            {
+                throw new AggregateException(
+                    "Live setting update failed and retained-view rollback did not complete.",
+                    updateFailure,
+                    rollbackFailure);
+            }
+
+            throw;
+        }
+    }
+
+    private void RestoreClassSettings<TState>(
+        IReadOnlyDictionary<string, object?> previousValues,
+        TState previousView,
+        TState current) where TState : class
+    {
+        List<Exception>? failures = null;
+        try
+        {
+            Value.SetMany(previousValues);
+        }
+        catch (Exception exception)
+        {
+            failures ??= [];
+            failures.Add(exception);
+        }
+
+        try
+        {
+            LiveKernelValueFactory.RestoreLiveProperties(previousView, current);
+        }
+        catch (Exception exception)
+        {
+            failures ??= [];
+            failures.Add(exception);
+        }
+
+        try
+        {
+            RefreshTypedValuesFromStore();
+        }
+        catch (Exception exception)
+        {
+            failures ??= [];
+            failures.Add(exception);
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException("One or more live setting rollback operations failed.", failures);
         }
     }
 
