@@ -36,6 +36,7 @@ public sealed class SandboxPolicyBuilder
         ArgumentNullException.ThrowIfNull(parameters);
         var grant = new CapabilityGrant(capabilityId, ParameterReader.Read(parameters));
         var limits = configureLimits is null ? _limits : configureLimits(_limits);
+        ArgumentNullException.ThrowIfNull(limits, nameof(configureLimits));
 
         _allowedEffects |= allowedEffects;
         _grants.Add(grant);
