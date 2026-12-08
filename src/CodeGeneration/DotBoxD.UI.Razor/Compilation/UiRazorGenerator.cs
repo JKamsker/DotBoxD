@@ -130,14 +130,15 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
     {
         var componentInterface = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.IUiComponent");
         var uiBuilder = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiBuilder");
-        if (HasComponentImplementation(type, componentInterface))
+        var uiElement = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiElement");
+        if (HasComponentImplementation(type, componentInterface, uiElement))
         { return RenderKind.Handwritten; }
         for (var current = type; current is not null; current = current.BaseType)
         {
             var methods = current.GetMembers().OfType<IMethodSymbol>().Where(method =>
                 IsAccessibleRender(method, type, componentInterface, uiBuilder, compilation)).ToArray();
             if (methods.Any(method => !method.IsAbstract && !method.IsStatic &&
-                method.ReturnType.ToDisplayString() == "DotBoxD.UI.Authoring.UiElement"))
+                SymbolEqualityComparer.Default.Equals(method.ReturnType, uiElement)))
             { return RenderKind.Handwritten; }
             if (methods.Length > 0)
             { return RenderKind.Incompatible; }
@@ -145,10 +146,11 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
         return RenderKind.None;
     }
 
-    private static bool HasComponentImplementation(INamedTypeSymbol type, INamedTypeSymbol? componentInterface)
+    private static bool HasComponentImplementation(INamedTypeSymbol type, INamedTypeSymbol? componentInterface,
+        INamedTypeSymbol? uiElement)
         => componentInterface?.GetMembers("Render").OfType<IMethodSymbol>().Any(contract =>
             type.FindImplementationForInterfaceMember(contract) is IMethodSymbol { IsStatic: false } implementation &&
-            implementation.ReturnType.ToDisplayString() == "DotBoxD.UI.Authoring.UiElement") == true;
+            SymbolEqualityComparer.Default.Equals(implementation.ReturnType, uiElement)) == true;
 
     private static bool IsAccessibleRender(IMethodSymbol method, INamedTypeSymbol type,
         INamedTypeSymbol? componentInterface, INamedTypeSymbol? uiBuilder, Compilation compilation)
