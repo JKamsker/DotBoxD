@@ -159,14 +159,13 @@ internal sealed class UiRazorExpressions
 
     private static bool IsConcreteUiComponent(INamedTypeSymbol type, Compilation resolution)
     {
-        var implementsInterface = type.AllInterfaces.Any(IsUiComponent);
+        var componentInterface = resolution.GetTypeByMetadataName("DotBoxD.UI.Authoring.IUiComponent");
+        var implementsInterface = componentInterface is not null && type.AllInterfaces.Any(@interface =>
+            SymbolEqualityComparer.Default.Equals(@interface, componentInterface));
         var generatedComponent = UiRazorGenerator.GeneratesComponentImplementation(type, resolution);
         var constructible = type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && !type.IsAbstract;
         return !type.IsRefLikeType && constructible && (implementsInterface || generatedComponent);
     }
-
-    private static bool IsUiComponent(INamedTypeSymbol type)
-        => type.ToDisplayString() == "DotBoxD.UI.Authoring.IUiComponent";
 
     private void Add(string name, string type)
     {
