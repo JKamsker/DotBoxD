@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using static DotBoxD.Kernels.Tests.UI.Razor.UiRazorFixture;
 
 namespace DotBoxD.Kernels.Tests.UI.Razor;
@@ -92,6 +94,27 @@ public sealed class UiRazorCompositionSurpriseTests
         Assert.DoesNotContain(result.Output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
+    [Fact]
+    public void Lookalike_IUiComponent_interfaces_report_a_markup_diagnostic_before_generated_code_compiles()
+    {
+        var foreignInterface = ForeignIUiComponentReference();
+        const string source = """
+            extern alias ForeignUi;
+            using DotBoxD.UI.Authoring;
+            [UiRazorComponent("Counter.ui.razor")]
+            public partial class Counter;
+            public sealed class ForeignWidget : ForeignUi::DotBoxD.UI.Authoring.IUiComponent;
+            """;
+
+        var result = GenerateWithAdditionalReference(source, """<UiComponent Type="ForeignWidget" />""", foreignInterface);
+
+        Assert.Single(result.Diagnostics.Where(diagnostic => diagnostic.Id == "DBXR001"));
+        Assert.DoesNotContain(result.Result.GeneratedTrees,
+            tree => tree.FilePath.EndsWith("UiRazor.g.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Output.GetDiagnostics(),
+            diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
     [Theory]
     [InlineData("Child")]
     [InlineData("Outer.Child")]
@@ -118,5 +141,25 @@ public sealed class UiRazorCompositionSurpriseTests
 
         Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "DBXR001");
         Assert.DoesNotContain(result.Output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    private static MetadataReference ForeignIUiComponentReference()
+    {
+        const string source = """
+            namespace DotBoxD.UI.Authoring;
+
+            public interface IUiComponent;
+            """;
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var compilation = CSharpCompilation.Create(
+            "ForeignUiComponent",
+            [CSharpSyntaxTree.ParseText(source)],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream);
+        Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+        return MetadataReference.CreateFromImage(stream.ToArray()).WithProperties(
+            MetadataReferenceProperties.Assembly.WithAliases(ImmutableArray.Create("ForeignUi")));
     }
 }
