@@ -927,7 +927,7 @@ jobs:
             QueryNumericLiteralTests = 9
             QueryRouteRegistrationTests = 3
             QueryRouteRemovalTests = 3
-            QueryScalarJsonTests = 10
+            QueryScalarJsonTests = 15
             QueryTextParsingTests = 11
             QueryTypedMembershipTests = 13
             RemoteLocalHandlerRegistryCancellationTests = 9

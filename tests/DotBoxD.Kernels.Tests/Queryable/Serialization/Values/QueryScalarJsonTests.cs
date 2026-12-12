@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using DotBoxD.Queryable.Ast;
 using DotBoxD.Queryable.Serialization;
@@ -29,6 +30,34 @@ public sealed class QueryScalarJsonTests
     [InlineData("""{"value":"123","kind":"ulong","metadata":{"nested":{"kind":"guid"}}}""")]
     public void Nested_extension_fields_are_skipped_as_a_unit(string json)
         => Assert.Equal(QueryValue.FromUnsignedInteger(123), Read(json));
+
+    [Theory]
+    [InlineData("""{"kind":"ulong","value":"123","metadata":0}""")]
+    [InlineData("""{"kind":"ulong","metadata":[{"value":"0"}],"value":"123"}""")]
+    public async Task Streamed_extensions_are_skipped_before_the_final_buffer(string json)
+    {
+        var options = new JsonSerializerOptions(EventQueryJson.Options) { DefaultBufferSize = 128 };
+        // The entire object fits in the first buffer, but the stream has not reached EOF.
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json + new string(' ', 512)));
+
+        var value = await JsonSerializer.DeserializeAsync<QueryValue>(stream, options);
+
+        Assert.Equal(QueryValue.FromUnsignedInteger(123), value);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"ulong","value":"123","metadata":""")]
+    [InlineData("""{"kind":"ulong","value":"123","metadata":[0,""")]
+    [InlineData("""{"kind":"ulong","value":"123","metadata":true """)]
+    public void Partial_input_cannot_complete_a_tagged_value_before_its_closing_brace(string json)
+    {
+        Assert.Throws<JsonException>(() =>
+        {
+            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json), isFinalBlock: false, state: default);
+            Assert.True(reader.Read());
+            new QueryValueJsonConverter().Read(ref reader, typeof(QueryValue), EventQueryJson.Options);
+        });
+    }
 
     [Theory]
     [InlineData("""{"kind":"ulong","kind":"decimal","value":"1"}""")]

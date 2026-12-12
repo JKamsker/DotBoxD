@@ -152,15 +152,24 @@ public sealed class QueryValueJsonConverter : JsonConverter<QueryValue>
     {
         string? kind = null;
         string? text = null;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        while (reader.Read())
         {
+            if (reader.TokenType == JsonTokenType.EndObject)
+            {
+                return (kind, text);
+            }
+
             if (reader.TokenType != JsonTokenType.PropertyName)
             {
                 continue;
             }
 
             var property = reader.GetString();
-            reader.Read();
+            if (!reader.Read())
+            {
+                break;
+            }
+
             if (property == "kind")
             {
                 kind = ReadTagField(ref reader, property, kind);
@@ -169,13 +178,13 @@ public sealed class QueryValueJsonConverter : JsonConverter<QueryValue>
             {
                 text = ReadTagField(ref reader, property, text);
             }
-            else
+            else if (!reader.TrySkip())
             {
-                reader.Skip();
+                break;
             }
         }
 
-        return (kind, text);
+        throw new JsonException("Incomplete tagged query value.");
     }
 
     private static string ReadTagField(ref Utf8JsonReader reader, string property, string? previous)
