@@ -21,14 +21,16 @@ internal static class QueryFilterInvariants
             throw MissingCompareOperator();
         }
 
-        _ = RequireKnownCompareOperator(filter.Operator);
+        if (!IsKnownCompareOperator(filter.Operator))
+        {
+            throw UnknownCompareOperator(filter.Operator);
+        }
+
         return filter.Value ?? throw MissingCompareValue();
     }
 
-    public static QueryComparisonOperator RequireKnownCompareOperator(QueryComparisonOperator op)
-        => IsEqualityOrOrderingOperator(op) || IsStringOperator(op)
-            ? op
-            : throw UnknownCompareOperator(op);
+    public static bool IsKnownCompareOperator(QueryComparisonOperator op)
+        => IsEqualityOrOrderingOperator(op) || IsStringOperator(op);
 
     private static bool IsEqualityOrOrderingOperator(QueryComparisonOperator op)
         => op is QueryComparisonOperator.Equal or
@@ -60,6 +62,7 @@ internal static class QueryFilterInvariants
     public static void RequireValidShape(QueryFilter filter)
     {
         var kind = RequireKnownKind(filter);
+        RequireCollections(filter);
         switch (kind)
         {
             case QueryFilterKind.MatchAll:
@@ -130,6 +133,19 @@ internal static class QueryFilterInvariants
         {
             var child = filter.Children[i] ?? throw NullChild(kind, i);
             RequireValidShape(child);
+        }
+    }
+
+    private static void RequireCollections(QueryFilter filter)
+    {
+        if (filter.Children is null)
+        {
+            throw new InvalidOperationException("QueryFilter Children must not be null.");
+        }
+
+        if (filter.Values is null)
+        {
+            throw new InvalidOperationException("QueryFilter Values must not be null.");
         }
     }
 

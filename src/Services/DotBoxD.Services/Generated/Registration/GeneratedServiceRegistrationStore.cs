@@ -19,13 +19,12 @@ internal static class GeneratedServiceRegistrationStore
         Type type,
         Func<IRpcInvoker, object> proxyFactory,
         Func<object, IServiceDispatcher> dispatcherFactory,
-        GeneratedService service)
+        GeneratedService snapshot)
     {
         lock (Gate)
         {
             var version = s_version + 1;
-            var registration = new RegisteredService(proxyFactory, dispatcherFactory,
-                GeneratedServiceCatalogSnapshot.Snapshot(service), version);
+            var registration = new RegisteredService(proxyFactory, dispatcherFactory, snapshot, version);
             var slot = Services.GetValue(type, static _ => new Slot());
             Volatile.Write(ref slot.Registration, registration);
             Volatile.Write(ref s_version, version);

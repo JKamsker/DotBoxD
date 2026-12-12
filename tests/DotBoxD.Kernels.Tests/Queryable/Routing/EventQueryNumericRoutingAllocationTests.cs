@@ -14,6 +14,8 @@ public sealed class EventQueryNumericRoutingAllocationTests(ITestOutputHelper ou
         var decimalBytes = await MeasureAsync(e => (decimal)e.Value == 42m);
         output.WriteLine($"Routing allocation per event: integer literal {integerBytes / 1_000}, decimal literal {decimalBytes / 1_000} bytes.");
 
+        // The reflection reader boxes the integer once. No temporary literal or key string is needed.
+        Assert.True(integerBytes <= 24_000, $"Integer routing allocated {integerBytes / 1000D} B/publish.");
         Assert.True(decimalBytes <= integerBytes + 1_000,
             $"Mixed numeric routing allocated {decimalBytes} bytes versus {integerBytes} for the same numeric domain.");
     }

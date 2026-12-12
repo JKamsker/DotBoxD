@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using DotBoxD.Queryable.Ast;
 
@@ -15,19 +14,23 @@ public static class QueryFingerprint
 {
     /// <summary>Computes the full lowercase hex SHA-256 fingerprint of a document.</summary>
     public static string Compute(EventQueryDocument document)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        var canonical = EventQueryCanonicalizer.Canonicalize(document);
-        var json = EventQueryJson.Serialize(canonical);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(json));
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
+        => ComputeHex(document, SHA256.HashSizeInBytes);
 
     /// <summary>
     /// Computes a short fingerprint token (the first 12 hex characters) suitable for compact log lines.
     /// </summary>
     public static string ComputeShort(EventQueryDocument document)
-        => Compute(document)[..12];
+        => ComputeHex(document, 6);
+
+    private static string ComputeHex(EventQueryDocument document, int byteCount)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var canonical = EventQueryCanonicalizer.Canonicalize(document, forFingerprint: true);
+        var utf8 = JsonSerializer.SerializeToUtf8Bytes(canonical, EventQueryJson.Options);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(utf8, hash);
+        return Convert.ToHexStringLower(hash[..byteCount]);
+    }
 
     /// <summary>Serializes a filter subtree to its canonical JSON text (used as a deterministic sort key).</summary>
     internal static string CanonicalText(QueryFilter filter)

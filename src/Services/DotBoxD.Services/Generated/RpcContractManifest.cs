@@ -1,6 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace DotBoxD.Services.Generated;
 
@@ -43,32 +41,35 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         return new RpcContractManifest(services);
     }
 
+    /// <summary>The lowercase SHA-256 digest of the UTF-8 representation of <see cref="Serialize"/>.</summary>
     public string Fingerprint
     {
-        get
-        {
-            using var sha256 = SHA256.Create();
-            return string.Concat(sha256.ComputeHash(Encoding.UTF8.GetBytes(Serialize()))
-                .Select(value => value.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
-        }
+        get => RpcContractManifestFormat.Fingerprint(this);
     }
 
+    /// <summary>Writes a deterministic baseline that can be loaded by <see cref="Deserialize"/>.</summary>
     public string Serialize()
-    {
-        var lines = new List<string> { $"manifest|{FormatVersion}" };
-        foreach (var service in Services)
-        {
-            lines.Add($"service|{Encode(service.WireName)}|{Encode(service.ContractType)}");
-            foreach (var method in service.Methods)
-            {
-                lines.Add($"method|{Encode(method.WireName)}|{Encode(method.Signature)}");
-            }
-        }
+        => RpcContractManifestFormat.Serialize(this);
 
-        return string.Join("\n", lines) + "\n";
+    /// <summary>
+    /// Loads a baseline written by <see cref="Serialize"/>. Preserves its format version so
+    /// <see cref="Diff"/> can report an unsupported version when the row layout is readable.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    /// <exception cref="FormatException">The header, rows, or contract graph are malformed.</exception>
+    public static RpcContractManifest Deserialize(string text)
+        => RpcContractManifestFormat.Deserialize(text);
+
+    /// <summary>
+    /// Compares wire endpoints. Each contract is shown as service/method, with literal percent signs
+    /// and slashes in either name escaped as %25 and %2F respectively.
+    /// </summary>
+    public IReadOnlyList<RpcContractChange> Diff(RpcContractManifest previous)
+    {
+        return Compare(previous, includeAdditions: true);
     }
 
-    public IReadOnlyList<RpcContractChange> Diff(RpcContractManifest previous)
+    private IReadOnlyList<RpcContractChange> Compare(RpcContractManifest previous, bool includeAdditions)
     {
         if (previous is null)
         {
@@ -87,36 +88,13 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
             ];
         }
 
-        var current = Flatten(this);
-        var old = Flatten(previous);
-        var changes = new List<RpcContractChange>();
-        foreach (var pair in old)
-        {
-            if (!current.TryGetValue(pair.Key, out var signature))
-            {
-                changes.Add(new RpcContractChange(RpcContractChangeKind.Removed, pair.Key, pair.Value, null));
-            }
-            else if (!string.Equals(pair.Value, signature, StringComparison.Ordinal))
-            {
-                changes.Add(new RpcContractChange(RpcContractChangeKind.SignatureChanged, pair.Key, pair.Value, signature));
-            }
-        }
-
-        foreach (var pair in current)
-        {
-            if (!old.ContainsKey(pair.Key))
-            {
-                changes.Add(new RpcContractChange(RpcContractChangeKind.Added, pair.Key, null, pair.Value));
-            }
-        }
-
-        return changes.OrderBy(change => change.Contract, StringComparer.Ordinal).ToArray();
+        return RpcContractComparison.Compare(previous.Services, Services, includeAdditions);
     }
 
     public void EnsureCompatibleWith(RpcContractManifest previous)
     {
-        var breakingChanges = Diff(previous).Where(change => change.IsBreaking).ToArray();
-        if (breakingChanges.Length == 0)
+        var breakingChanges = Compare(previous, includeAdditions: false);
+        if (breakingChanges.Count == 0)
         {
             return;
         }
@@ -130,17 +108,12 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         var parameters = string.Join(",", method.Parameters
             .OrderBy(parameter => parameter.Position)
             .Select(parameter => $"{parameter.Position}:{RpcContractTypeShape.Describe(parameter.Type)}:" +
-                $"{parameter.IsCancellationToken}:{parameter.HasDefaultValue}:{Default(parameter.DefaultValue)}"));
+                $"{parameter.IsCancellationToken}:{parameter.HasDefaultValue}:{Default(parameter)}"));
         var signature = $"{RpcContractTypeShape.Describe(method.ReturnType)}|" +
             $"{RpcContractTypeShape.Describe(method.ResultType)}|{method.ReturnKind}|" +
             $"{method.ReturnsNestedService}|{parameters}";
         return new RpcContractMethod(method.WireName, signature);
     }
-
-    private static Dictionary<string, string> Flatten(RpcContractManifest manifest)
-        => manifest.Services.SelectMany(service => service.Methods.Select(method =>
-                new KeyValuePair<string, string>($"{service.WireName}/{method.WireName}", method.Signature)))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
 
     private static IReadOnlyList<RpcContractService> ValidateServices(IReadOnlyList<RpcContractService>? services)
     {
@@ -149,8 +122,9 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
             throw new ArgumentNullException(nameof(Services));
         }
 
-        var uniqueContracts = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var service in services)
+        var snapshot = services.ToArray();
+        var uniqueContracts = new HashSet<(string Service, string Method)>(snapshot.Length);
+        foreach (var service in snapshot)
         {
             if (service is null)
             {
@@ -159,26 +133,38 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
 
             foreach (var method in service.Methods)
             {
-                var contract = $"{service.WireName}/{method.WireName}";
+                var contract = (service.WireName, method.WireName);
                 if (!uniqueContracts.Add(contract))
                 {
                     throw new ArgumentException(
-                        $"RPC contract manifest contains duplicate wire contract '{contract}'.",
+                        $"RPC contract manifest contains duplicate wire contract '{RpcContractComparison.ContractName(contract)}'.",
                         nameof(Services));
                 }
             }
         }
 
-        return Array.AsReadOnly(services.ToArray());
+        return Array.AsReadOnly(snapshot);
     }
 
     private static string TypeName(Type? type) => type?.FullName ?? string.Empty;
 
-    private static string Default(object? value) => value is null
-        ? "null"
-        : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    private static string Default(GeneratedParameter parameter)
+    {
+        var value = parameter.DefaultValue;
+        return value is not null && parameter.Type == typeof(object)
+            ? $"{TypeName(value.GetType())}:{FormatDefault(value)}"
+            : FormatDefault(value);
+    }
 
-    private static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+    private static string FormatDefault(object? value) => value switch
+    {
+        null => "null",
+        // Keep ordinary defaults readable. Reserve '~' for encoded text so a literal cannot
+        // impersonate null, an encoded value, or a comma-delimited parameter.
+        string text when text == "null" || text.StartsWith('~') || text.Contains(',') => "~" + RpcContractManifestFormat.Encode(text),
+        DateTime date => FormattableString.Invariant($"{date.Ticks}:{date.Kind}"),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+    };
 }
 
 public sealed record RpcContractService(
@@ -230,15 +216,13 @@ public sealed record RpcContractService(
             throw new ArgumentNullException(paramName);
         }
 
-        for (var i = 0; i < values.Count; i++)
+        var snapshot = values.ToArray();
+        if (Array.Exists(snapshot, static item => item is null))
         {
-            if (values[i] is null)
-            {
-                throw new ArgumentNullException(paramName);
-            }
+            throw new ArgumentNullException(paramName);
         }
 
-        return Array.AsReadOnly(values.ToArray());
+        return Array.AsReadOnly(snapshot);
     }
 }
 

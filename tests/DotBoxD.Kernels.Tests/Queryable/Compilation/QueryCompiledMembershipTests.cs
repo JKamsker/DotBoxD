@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using DotBoxD.Queryable.Ast;
 using DotBoxD.Queryable.Execution;
+using DotBoxD.Queryable.Serialization;
 
 namespace DotBoxD.Kernels.Tests.Queryable;
 
@@ -67,6 +68,38 @@ public sealed class QueryCompiledMembershipTests
             values[0] = QueryValue.FromInteger(8);
             Assert.True(compiled(new Sample(8)));
             values[0] = QueryValue.FromInteger(7);
+        }
+    }
+
+    [Fact]
+    public void Document_reuses_owned_membership_values_even_inside_a_nested_filter()
+    {
+        var values = Enumerable.Range(0, 256).Select(i => QueryValue.FromInteger(i)).ToArray();
+        var filter = QueryFilter.In("Value", values);
+        var document = EventQueryDocument.Create("Sample", QueryFilter.Not(filter), QueryProjection.Identity);
+
+        Assert.Same(filter.Values, document.Filter.Children[0].Values);
+        values[255] = QueryValue.FromInteger(500);
+        var compiled = QueryFilterCompiler.Compile(document.Filter, new MemberValueReader(typeof(Sample)));
+        Assert.False(compiled(new Sample(255)));
+        Assert.True(compiled(new Sample(500)));
+    }
+
+    [Fact]
+    public void Document_owns_a_snapshot_of_externally_wrapped_values_that_survives_replay()
+    {
+        var values = Enumerable.Range(0, 32).Select(i => QueryValue.FromString($"item-{i}")).ToList();
+        var filter = QueryFilter.In("Value", [], ignoreCase: true) with { Values = values.AsReadOnly() };
+        var document = EventQueryDocument.Create("Sample", filter, QueryProjection.Identity);
+        values.Clear();
+        var replay = EventQueryJson.Deserialize(EventQueryJson.Serialize(document));
+
+        foreach (var snapshot in new[] { document, replay })
+        {
+            var compiled = QueryFilterCompiler.Compile(snapshot.Filter, new MemberValueReader(typeof(Sample)));
+            Assert.True(compiled(new Sample("ITEM-31")));
+            Assert.False(compiled(new Sample("item-32")));
+            Assert.Same(snapshot.Filter.Values, EventQueryDocument.Create("Sample", snapshot.Filter, QueryProjection.Identity).Filter.Values);
         }
     }
 

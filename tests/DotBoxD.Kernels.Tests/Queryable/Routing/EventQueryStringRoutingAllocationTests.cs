@@ -10,19 +10,19 @@ namespace DotBoxD.Kernels.Tests.Queryable;
 public sealed class EventQueryStringRoutingAllocationTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("Property", "other", 40)]
-    [InlineData("Field", "other", 40)]
-    [InlineData("Nested", "other", 40)]
-    [InlineData("Composite", "other", 56)]
-    [InlineData("Property", "", 32)]
-    [InlineData("Field", "", 32)]
-    [InlineData("Nested", "", 32)]
-    [InlineData("Composite", "", 40)]
-    [InlineData("Property", null, 0)]
-    [InlineData("Field", null, 0)]
-    [InlineData("Nested", null, 0)]
-    [InlineData("Composite", null, 0)]
-    public async Task String_routing_allocates_only_the_final_key(string shape, string? text, int bytesPerPublish)
+    [InlineData("Property", "other")]
+    [InlineData("Field", "other")]
+    [InlineData("Nested", "other")]
+    [InlineData("Composite", "other")]
+    [InlineData("Property", "")]
+    [InlineData("Field", "")]
+    [InlineData("Nested", "")]
+    [InlineData("Composite", "")]
+    [InlineData("Property", null)]
+    [InlineData("Field", null)]
+    [InlineData("Nested", null)]
+    [InlineData("Composite", null)]
+    public async Task String_routing_avoids_allocating_a_lookup_key(string shape, string? text)
     {
         Expression<Func<Sample, bool>> predicate = shape switch
         {
@@ -45,8 +45,7 @@ public sealed class EventQueryStringRoutingAllocationTests(ITestOutputHelper out
         Assert.True(handle.Plan.IsRoutable);
         Assert.Equal(2000, handle.EventsObserved);
         Assert.Equal(0, handle.FilterEvaluations);
-        Assert.True(bytes <= bytesPerPublish * 1000L,
-            $"String routing allocated {bytes / 1000D} B/publish; budget is {bytesPerPublish}.");
+        Assert.Equal(0, bytes);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]

@@ -7,7 +7,8 @@ namespace DotBoxD.Queryable.Planning;
 /// equality subset usable as dispatch routing keys, the residual filter to evaluate on candidates (when
 /// the index does not fully cover the filter), and the overall <see cref="IndexCoverage"/>. The plan lets a
 /// host prefilter events by indexable constraints instead of running every subscription against every
-/// event.
+/// event. Predicate lists and residual operands are captured when assigned so that subsequent
+/// changes to the caller's collections cannot alter a plan.
 /// </summary>
 public sealed record EventQueryPlan
 {
@@ -38,7 +39,12 @@ public sealed record EventQueryPlan
         get => _residualFilter;
         init
         {
-            _residualFilter = value;
+            if (value is not null)
+            {
+                QueryFilterInvariants.RequireValidShape(value);
+            }
+
+            _residualFilter = value is null ? null : QueryAstSnapshot.Filter(value);
             _residualFilterAssigned = true;
             ValidateResidualCoverageWhenComplete();
         }
@@ -65,15 +71,13 @@ public sealed record EventQueryPlan
         string paramName)
     {
         ArgumentNullException.ThrowIfNull(predicates, paramName);
-        for (var i = 0; i < predicates.Count; i++)
+        var snapshot = predicates.ToArray();
+        if (Array.Exists(snapshot, static predicate => predicate is null))
         {
-            if (predicates[i] is null)
-            {
-                throw new ArgumentException("Event query plan predicate collections cannot contain null entries.", paramName);
-            }
+            throw new ArgumentException("Event query plan predicate collections cannot contain null entries.", paramName);
         }
 
-        return predicates;
+        return Array.AsReadOnly(snapshot);
     }
 
     private static void EnsureKnownCoverage(IndexCoverage coverage)

@@ -4,6 +4,11 @@ internal static class QueryProjectionInvariants
 {
     public static void RequireValidShape(QueryProjection projection)
     {
+        if (projection.Fields is null)
+        {
+            throw new InvalidOperationException("QueryProjection Fields must not be null.");
+        }
+
         switch (projection.Kind)
         {
             case QueryProjectionKind.Identity:
@@ -90,10 +95,12 @@ internal static class QueryProjectionInvariants
     {
         for (var i = 0; i < projection.Fields.Count; i++)
         {
-            if (projection.Fields[i] is null)
+            var field = projection.Fields[i] ?? throw new InvalidOperationException(
+                $"QueryProjection Construct field at index {i} must not be null.");
+            _ = FieldName(field);
+            if (FieldHasPath(field))
             {
-                throw new InvalidOperationException(
-                    $"QueryProjection Construct field at index {i} must not be null.");
+                _ = FieldPath(field);
             }
         }
     }

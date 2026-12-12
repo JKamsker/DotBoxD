@@ -11,7 +11,7 @@ public sealed class CapabilityRevocationTests
     [Fact]
     public async Task Revoked_capability_denies_prepared_interpreted_plan()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         await File.WriteAllTextAsync(Path.Combine(temp.Path, "config.json"), "secret");
         var host = SandboxTestHost.Create();
         var module = await host.ImportJsonAsync(InterpreterAndPolicyTests.FileReadJson("config.json"));
@@ -68,7 +68,7 @@ public sealed class CapabilityRevocationTests
     [Fact]
     public async Task Revoked_wildcard_capability_denies_prepared_plan_before_compiled_cache_reuse()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(PureModuleWithLoggingRequest());
         var plan = await host.PrepareAsync(
@@ -99,7 +99,7 @@ public sealed class CapabilityRevocationTests
     [Fact]
     public async Task Revoked_capability_denies_prepared_plan_before_compiled_cache_reuse()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(PureModuleWithLoggingRequest());
         var plan = await host.PrepareAsync(
@@ -263,28 +263,4 @@ public sealed class CapabilityRevocationTests
           ]
         }
         """;
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-revocation-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-    }
 }

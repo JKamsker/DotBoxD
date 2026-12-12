@@ -17,7 +17,7 @@ public sealed class QueryProjectionJsonConverter : JsonConverter<QueryProjection
         ArgumentNullException.ThrowIfNull(options);
         using var document = JsonDocument.ParseValue(ref reader);
         var element = document.RootElement;
-        var kind = Deserialize<QueryProjectionKind>(element, "kind", options);
+        var kind = QueryEnumJson.Read<QueryProjectionKind>(element, "kind", options);
         RejectInactiveArmProperties(element, kind);
         return kind switch
         {
@@ -167,10 +167,6 @@ public sealed class QueryProjectionJsonConverter : JsonConverter<QueryProjection
                 $"QueryProjection {kind} JSON cannot carry inactive union-arm property '{property}'.");
         }
     }
-
-    private static T Deserialize<T>(JsonElement element, string property, JsonSerializerOptions options)
-        => RequiredProperty(element, property).Deserialize<T>(options)
-            ?? throw new JsonException($"Query projection property '{property}' could not be read.");
 
     private static string RequiredString(JsonElement element, string property)
         => RequiredProperty(element, property).GetString()

@@ -25,7 +25,7 @@ public sealed class CompiledCacheOriginTests
     [Trait(AllocationMeasurementCollection.TraitName, AllocationMeasurementCollection.TraitValue)]
     public async Task Verifier_safe_cache_entry_with_stale_origin_proof_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         using var originKey = PersistentCompiledArtifactCacheOriginKeyPath.UseForCurrentAsyncFlow(
             Path.Combine(temp.Path, "compiled-cache-origin.key"));
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
@@ -96,27 +96,5 @@ public sealed class CompiledCacheOriginTests
         var path = Path.Combine(entryPath, "verification.json");
         await using var write = File.Create(path);
         await JsonSerializer.SerializeAsync(write, verification, JsonOptions);
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dotboxd-cache-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
     }
 }
