@@ -60,6 +60,28 @@ internal static class LiveKernelValueFactory
         }
     }
 
+    public static void RestoreLiveProperties<T>(T source, T target) where T : class
+    {
+        List<Exception>? failures = null;
+        foreach (var property in LiveProperties(typeof(T)))
+        {
+            try
+            {
+                WriteLiveProperty(property, target, ReadLiveProperty(property, source));
+            }
+            catch (Exception exception)
+            {
+                failures ??= [];
+                failures.Add(exception);
+            }
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException("One or more live setting view properties could not be restored.", failures);
+        }
+    }
+
     public static void PullFromStore<T>(InstalledKernel kernel, T state) where T : class
         => PullFromStore(kernel, state, LiveProperties(typeof(T)));
 
