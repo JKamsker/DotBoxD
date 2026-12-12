@@ -29,7 +29,8 @@ internal static class CollectionMaterializationPolicy
         "ToHashSet",
         "ToList",
         "ToLookup",
-        "Union"
+        "Union",
+        "UnionBy"
     };
     private static readonly IReadOnlyDictionary<string, string> ListDisplayNames =
         new Dictionary<string, string>(StringComparer.Ordinal)
