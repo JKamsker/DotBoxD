@@ -38,18 +38,35 @@ public static class EventQueryPlanner
             };
         }
 
-        if (filter.Kind is QueryFilterKind.Or or QueryFilterKind.Not)
+        if (filter.Kind == QueryFilterKind.And)
         {
+            return PlanConjunction(filter.Children);
+        }
+
+        // A single term needs no conjunction lists. EventQueryPlan still snapshots each input.
+        if (TryHostIndex(filter, out var predicate))
+        {
+            IReadOnlyList<IndexedPredicate> indexed = [predicate];
             return new EventQueryPlan
             {
-                IndexedPredicates = [],
-                RoutingKeys = [],
-                ResidualFilter = filter,
-                Coverage = IndexCoverage.None,
+                IndexedPredicates = indexed,
+                RoutingKeys = predicate.IsEquality ? indexed : [],
+                ResidualFilter = null,
+                Coverage = IndexCoverage.Full,
             };
         }
 
-        var terms = filter.Kind == QueryFilterKind.And ? filter.Children : [filter];
+        return new EventQueryPlan
+        {
+            IndexedPredicates = [],
+            RoutingKeys = TryRoutingKey(filter, out var route) ? [route] : [],
+            ResidualFilter = filter,
+            Coverage = IndexCoverage.None,
+        };
+    }
+
+    private static EventQueryPlan PlanConjunction(IReadOnlyList<QueryFilter> terms)
+    {
         var indexed = new List<IndexedPredicate>();
         var routing = new List<IndexedPredicate>();
         var residual = new List<QueryFilter>();
@@ -63,7 +80,13 @@ public static class EventQueryPlanner
         {
             IndexedPredicates = indexed,
             RoutingKeys = routing,
-            ResidualFilter = residual.Count == 0 ? null : QueryFilter.And(residual),
+            ResidualFilter = residual switch
+            {
+                [] => null,
+                // Public initializers can nest an And that the factory would flatten.
+                [var only] when only.Kind != QueryFilterKind.And => only,
+                _ => QueryFilter.And(residual),
+            },
             Coverage = Coverage(indexed, residual),
         };
     }

@@ -873,6 +873,7 @@ jobs:
             EnumerableMethodGroupPolicySurpriseTests = 6
             EnumerableRuntimeIdentitySurpriseTests = 32
             EventQueryPlanContractTests = 19
+            EventQueryPlannerAllocationTests = 6
             EventQueryTerminalCancellationTests = 4
             HookFireAsyncPreviewFeatureAttributeSurpriseTests = 3
             MergeableIrStepGeneratorTests = 54
