@@ -136,9 +136,27 @@ internal static partial class SafeFileNoFollow
             throw UnixOpenError(Marshal.GetLastWin32Error());
         }
 
-        var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
-        // POSIX open returns a synchronous descriptor; .NET rejects marking that handle async.
-        return new FileStream(handle, FileAccess.Read, BufferSize, isAsync: false);
+        try
+        {
+            // O_NONBLOCK makes opening a FIFO prompt; lseek then rejects that and other
+            // non-seekable descriptors before a read can wait indefinitely.
+            if (lseek(fd, 0, UnixSeekCurrent) == -1)
+            {
+                throw Denied();
+            }
+
+            var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+            fd = -1;
+            // POSIX open returns a synchronous descriptor; .NET rejects marking that handle async.
+            return new FileStream(handle, FileAccess.Read, BufferSize, isAsync: false);
+        }
+        finally
+        {
+            if (fd != -1)
+            {
+                close(fd);
+            }
+        }
     }
 
     private static FileStream CreateNewWriteUnix(string fullPath)
@@ -171,8 +189,8 @@ internal static partial class SafeFileNoFollow
 
     private static int UnixOpenFlags()
         => OperatingSystem.IsMacOS()
-            ? MacOpenNoFollow | MacOpenCloseOnExec
-            : LinuxOpenNoFollow | LinuxOpenCloseOnExec;
+            ? MacOpenNoFollow | MacOpenCloseOnExec | MacOpenNonBlocking
+            : LinuxOpenNoFollow | LinuxOpenCloseOnExec | LinuxOpenNonBlocking;
 
     private static int UnixCreateFlags()
         => OperatingSystem.IsMacOS()
