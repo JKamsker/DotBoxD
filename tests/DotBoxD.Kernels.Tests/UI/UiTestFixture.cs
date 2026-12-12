@@ -47,6 +47,7 @@ internal sealed class RecordingUiRenderer : IUiRenderer
     public int Disposals { get; private set; }
     public bool ThrowOnMaterialize { get; init; }
     public bool ThrowOnUpdate { get; init; }
+    public Action? OnUpdate { get; set; }
     public List<ImmutableArray<UiPropertyValue>> Updates { get; } = [];
     public ImmutableArray<UiPropertyValue> Initial { get; private set; }
 
@@ -64,6 +65,7 @@ internal sealed class RecordingUiRenderer : IUiRenderer
         if (ThrowOnUpdate)
         { throw new InvalidOperationException("renderer update"); }
         Updates.Add(changes);
+        OnUpdate?.Invoke();
         return ValueTask.CompletedTask;
     }
 
