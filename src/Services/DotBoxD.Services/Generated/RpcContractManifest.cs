@@ -66,6 +66,11 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
     /// </summary>
     public IReadOnlyList<RpcContractChange> Diff(RpcContractManifest previous)
     {
+        return Compare(previous, includeAdditions: true);
+    }
+
+    private IReadOnlyList<RpcContractChange> Compare(RpcContractManifest previous, bool includeAdditions)
+    {
         if (previous is null)
         {
             throw new ArgumentNullException(nameof(previous));
@@ -83,36 +88,13 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
             ];
         }
 
-        var current = Flatten(this);
-        var old = Flatten(previous);
-        var changes = new List<RpcContractChange>();
-        foreach (var pair in old)
-        {
-            if (!current.TryGetValue(pair.Key, out var signature))
-            {
-                changes.Add(new RpcContractChange(RpcContractChangeKind.Removed, pair.Key, pair.Value, null));
-            }
-            else if (!string.Equals(pair.Value, signature, StringComparison.Ordinal))
-            {
-                changes.Add(new RpcContractChange(RpcContractChangeKind.SignatureChanged, pair.Key, pair.Value, signature));
-            }
-        }
-
-        foreach (var pair in current)
-        {
-            if (!old.ContainsKey(pair.Key))
-            {
-                changes.Add(new RpcContractChange(RpcContractChangeKind.Added, pair.Key, null, pair.Value));
-            }
-        }
-
-        return changes.OrderBy(change => change.Contract, StringComparer.Ordinal).ToArray();
+        return RpcContractComparison.Compare(previous.Services, Services, includeAdditions);
     }
 
     public void EnsureCompatibleWith(RpcContractManifest previous)
     {
-        var breakingChanges = Diff(previous).Where(change => change.IsBreaking).ToArray();
-        if (breakingChanges.Length == 0)
+        var breakingChanges = Compare(previous, includeAdditions: false);
+        if (breakingChanges.Count == 0)
         {
             return;
         }
@@ -133,17 +115,6 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         return new RpcContractMethod(method.WireName, signature);
     }
 
-    private static string ContractName(RpcContractService service, RpcContractMethod method)
-        => $"{EscapeName(service.WireName)}/{EscapeName(method.WireName)}";
-
-    private static string EscapeName(string name)
-        => name.Replace("%", "%25", StringComparison.Ordinal).Replace("/", "%2F", StringComparison.Ordinal);
-
-    private static Dictionary<string, string> Flatten(RpcContractManifest manifest)
-        => manifest.Services.SelectMany(service => service.Methods.Select(method =>
-                new KeyValuePair<string, string>(ContractName(service, method), method.Signature)))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-
     private static IReadOnlyList<RpcContractService> ValidateServices(IReadOnlyList<RpcContractService>? services)
     {
         if (services is null)
@@ -152,7 +123,7 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         }
 
         var snapshot = services.ToArray();
-        var uniqueContracts = new HashSet<string>(StringComparer.Ordinal);
+        var uniqueContracts = new HashSet<(string Service, string Method)>(snapshot.Length);
         foreach (var service in snapshot)
         {
             if (service is null)
@@ -162,11 +133,11 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
 
             foreach (var method in service.Methods)
             {
-                var contract = ContractName(service, method);
+                var contract = (service.WireName, method.WireName);
                 if (!uniqueContracts.Add(contract))
                 {
                     throw new ArgumentException(
-                        $"RPC contract manifest contains duplicate wire contract '{contract}'.",
+                        $"RPC contract manifest contains duplicate wire contract '{RpcContractComparison.ContractName(contract)}'.",
                         nameof(Services));
                 }
             }

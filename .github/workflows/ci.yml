@@ -995,6 +995,7 @@ jobs:
             RpcDispatchResponseBuilderDispatcherFaultCancellationRegressionTests = 2
             RpcHostCancellationCallbackReentrancyTests = 2
             RpcHostListenerDisposalReentrancyTests = 2
+            RpcManifestCompatibilityTests = 3
             RpcManifestFingerprintTests = 2
             RpcManifestPersistenceTests = 26
             RpcMetadataCaptureTests = 5
