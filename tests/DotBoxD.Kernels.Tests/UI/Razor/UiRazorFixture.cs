@@ -45,10 +45,21 @@ internal static class UiRazorFixture
     public static Authoring.UiGeneratorFixture.Generation Generate(
         string source, string markup, string additionalPath = "/authoring/Counter.ui.razor",
         params (string Path, string Markup)[] extraFiles)
+        => GenerateCore(source, markup, additionalPath, [], extraFiles);
+
+    public static Authoring.UiGeneratorFixture.Generation GenerateWithReferences(
+        string source, string markup, IEnumerable<MetadataReference> additionalReferences,
+        string additionalPath = "/authoring/Counter.ui.razor",
+        params (string Path, string Markup)[] extraFiles)
+        => GenerateCore(source, markup, additionalPath, additionalReferences, extraFiles);
+
+    private static Authoring.UiGeneratorFixture.Generation GenerateCore(
+        string source, string markup, string additionalPath, IEnumerable<MetadataReference> additionalReferences,
+        (string Path, string Markup)[] extraFiles)
     {
         var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
         var references = paths.Append(typeof(UiPackage).Assembly.Location).Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p));
+            .Select(p => MetadataReference.CreateFromFile(p)).Concat(additionalReferences);
         var compilation = CSharpCompilation.Create("UiRazor" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source)], references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
