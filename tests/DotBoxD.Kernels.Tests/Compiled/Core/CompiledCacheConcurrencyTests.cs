@@ -14,7 +14,7 @@ public sealed class CompiledCacheConcurrencyTests
     [Fact]
     public async Task Completed_unique_cache_misses_do_not_retain_entry_locks()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var cache = new PersistentCompiledArtifactCache(temp.Path);
         var host = SandboxTestHost.Create(compiler: true);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
@@ -40,7 +40,7 @@ public sealed class CompiledCacheConcurrencyTests
     [Fact]
     public async Task Same_key_cold_compiles_publish_one_valid_cache_entry()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -61,7 +61,7 @@ public sealed class CompiledCacheConcurrencyTests
     [Fact]
     public async Task Concurrent_reads_of_corrupted_entry_recover_without_quarantine_collisions()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -83,7 +83,7 @@ public sealed class CompiledCacheConcurrencyTests
     [Fact]
     public async Task Same_root_hosts_coordinate_same_key_cold_compiles()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var hosts = Enumerable.Range(0, 6)
             .Select(_ => SandboxTestHost.Create(compiler: true, compilerCache: temp.Path))
             .ToArray();
@@ -104,7 +104,7 @@ public sealed class CompiledCacheConcurrencyTests
     [Fact]
     public async Task Same_root_hosts_coordinate_corrupted_entry_recovery()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var seedHost = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await seedHost.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var seedPlan = await seedHost.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -154,27 +154,5 @@ public sealed class CompiledCacheConcurrencyTests
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         var locks = field.GetValue(cache)!;
         return (int)locks.GetType().GetProperty("Count")!.GetValue(locks)!;
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dotboxd-cache-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
     }
 }

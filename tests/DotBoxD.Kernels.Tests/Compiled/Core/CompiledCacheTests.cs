@@ -21,7 +21,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Compiled_artifact_is_persisted_and_reused()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -39,7 +39,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Policy_hash_change_uses_a_different_cache_key()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var firstPlan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -54,7 +54,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Binding_manifest_change_uses_a_different_cache_key()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var defaultHost = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var extendedHost = HostWithExtraBinding(temp.Path);
         var module = await defaultHost.ImportJsonAsync(SandboxTestHost.PureScoreJson());
@@ -74,7 +74,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Corrupted_cached_dll_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -93,7 +93,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Corrupted_cached_manifest_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -111,7 +111,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Cached_dll_manifest_hash_mismatch_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -129,7 +129,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Cached_manifest_verifier_version_mismatch_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -147,7 +147,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Cached_manifest_optimization_flag_mismatch_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -165,7 +165,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Corrupted_cached_verification_metadata_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -183,7 +183,7 @@ public sealed class CompiledCacheTests
     [Fact]
     public async Task Cached_verification_version_mismatch_is_quarantined_and_recompiled()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -274,27 +274,5 @@ public sealed class CompiledCacheTests
 
         await using var write = File.Create(path);
         await JsonSerializer.SerializeAsync(write, replace(verification), JsonOptions);
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dotboxd-cache-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
     }
 }

@@ -6,7 +6,6 @@ using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Serialization.Json.Hosting;
 using DotBoxD.Kernels.Tests._TestSupport;
 using DotBoxD.Kernels.Tests.Compiled.Core;
-using DotBoxD.Kernels.Tests.Policy;
 using DotBoxD.Kernels.Verifier.Generated;
 
 namespace DotBoxD.Kernels.Tests.Compiled.Regression.Performance.ExecutionCache;
@@ -99,7 +98,7 @@ public sealed class CompiledExecutionProviderHotEntryTests
     [Fact]
     public async Task Persistent_reflection_provider_runs_the_cache_pipeline_without_publishing_hot()
     {
-        using var temp = PolicyMutationTestSupport.TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var plan = await PreparePlanAsync();
         var cache = new PersistentCompiledArtifactCache(temp.Path);
         var compiler = new ReflectionEmitSandboxCompiler(

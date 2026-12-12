@@ -34,7 +34,7 @@ public sealed class Fix_PAL_0015_Tests
     [Fact]
     public async Task Repeated_quarantine_does_not_grow_quarantine_directory_without_bound()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(
@@ -94,28 +94,4 @@ public sealed class Fix_PAL_0015_Tests
 
     private static string CacheKey(ExecutionPlan plan)
         => CacheKeyBuilder.Build(plan, "main", VerificationPolicy.BoxedValueDefaults(), optimize: false);
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-pal0015-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-    }
 }

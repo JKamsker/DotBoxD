@@ -21,7 +21,7 @@ public sealed class CompiledCacheArgumentValidationTests
     [Fact]
     public void EntryPath_rejects_null_cache_key_with_public_parameter_name()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var cache = new PersistentCompiledArtifactCache(temp.Path);
 
         var ex = Assert.Throws<ArgumentNullException>(() => cache.EntryPath(null!));
@@ -32,7 +32,7 @@ public sealed class CompiledCacheArgumentValidationTests
     [Fact]
     public void EntryExists_rejects_null_cache_key_with_public_parameter_name()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var cache = new PersistentCompiledArtifactCache(temp.Path);
 
         var ex = Assert.Throws<ArgumentNullException>(() => cache.EntryExists(null!));
@@ -46,7 +46,7 @@ public sealed class CompiledCacheArgumentValidationTests
         string parameterName,
         Func<PersistentCompiledArtifactCache, string, ExecutionPlan, VerificationPolicy, ValueTask<CompiledCacheLookup>> act)
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var plan = await PreparePlanAsync();
         var policy = VerificationPolicy.BoxedValueDefaults();
         var cacheKey = CacheKeyBuilder.Build(plan, "main", policy, optimize: false);
@@ -64,7 +64,7 @@ public sealed class CompiledCacheArgumentValidationTests
         string parameterName,
         Func<PersistentCompiledArtifactCache, string, CacheWriteFixture, ValueTask> act)
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var plan = await PreparePlanAsync();
         var fixture = CreateWriteFixture(plan);
         var cache = new PersistentCompiledArtifactCache(temp.Path);
@@ -243,28 +243,4 @@ public sealed class CompiledCacheArgumentValidationTests
         ArtifactManifest Manifest,
         VerificationResult Verification,
         VerificationPolicy Policy);
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-cache-args-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-    }
 }

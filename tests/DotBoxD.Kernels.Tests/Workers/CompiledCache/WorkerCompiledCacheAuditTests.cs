@@ -21,7 +21,7 @@ public sealed class WorkerCompiledCacheAuditTests
     [Fact]
     public async Task Worker_process_accepts_reference_worker_cache_invalidated_audit()
     {
-        using var cacheRoot = TempDirectory.Create();
+        using var cacheRoot = new TemporaryCacheDirectory();
         using var worker = new SandboxHostWorkerClient(() => WorkerHost(cacheRoot.Path));
         using var host = RequestingHost(worker);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
@@ -107,27 +107,5 @@ public sealed class WorkerCompiledCacheAuditTests
 
         await using var write = File.Create(path);
         await JsonSerializer.SerializeAsync(write, replace(manifest), JsonOptions);
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dotboxd-worker-cache-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
     }
 }
