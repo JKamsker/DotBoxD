@@ -922,6 +922,7 @@ jobs:
             QueryFingerprintAllocationTests = 2
             QueryNumericLiteralTests = 9
             QueryScalarJsonTests = 10
+            QueryTypedMembershipTests = 13
             RemoteLocalHandlerRegistryCancellationTests = 9
             ResultHookSlotCancellationPrecedenceSurpriseTests = 2
             ServerExtensionClientPlatformGuardAttributeSurpriseTests = 3

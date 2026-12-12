@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using DotBoxD.Queryable.Ast;
 
 namespace DotBoxD.Queryable.Execution;
@@ -9,6 +10,7 @@ internal sealed class QueryMembershipLookup
     private const int MinimumCount = 8;
     private readonly IReadOnlyList<QueryValue> _values;
     private readonly bool _ignoreCase;
+    private readonly bool _hasNull;
     private readonly HashSet<string>? _strings;
     private readonly HashSet<Guid>? _guids;
     private readonly HashSet<decimal>? _exact;
@@ -18,6 +20,18 @@ internal sealed class QueryMembershipLookup
     {
         _values = filter.Values;
         _ignoreCase = filter.IgnoreCase;
+        // Null only matches null. Keep it separate so a single null doesn't disable
+        // the prepared lookup or become a zero, empty GUID, or empty string.
+        _hasNull = _values.Any(value => value.Kind == QueryValueKind.Null);
+        if (_hasNull)
+        {
+            _values = _values.Where(value => value.Kind != QueryValueKind.Null).ToArray();
+            if (_values.Count == 0)
+            {
+                return;
+            }
+        }
+
         if (_values.All(value => value.Kind == QueryValueKind.String))
         {
             _strings = new HashSet<string>(_values.Select(value => value.String!),
@@ -59,8 +73,50 @@ internal sealed class QueryMembershipLookup
         return lookup._strings is not null || lookup._guids is not null || lookup._exact is not null ? lookup : null;
     }
 
+    public Expression? TryBuildTyped(Expression actual)
+    {
+        if (Nullable.GetUnderlyingType(actual.Type) is not null)
+        {
+            var contains = TryBuildTyped(Expression.Property(actual, "Value"));
+            return contains is null ? null : Expression.Condition(
+                Expression.Property(actual, "HasValue"), contains, Expression.Constant(_hasNull));
+        }
+
+        if (_guids is not null && actual.Type == typeof(Guid))
+        {
+            return ContainsValue(_guids, actual);
+        }
+
+        if (_exact is null)
+        {
+            return null;
+        }
+
+        if (actual.Type.IsEnum)
+        {
+            actual = Expression.Convert(actual, Enum.GetUnderlyingType(actual.Type));
+        }
+
+        if (QueryScalarCompiler.IsExactNumeric(actual.Type))
+        {
+            return ContainsValue(_exact, Expression.Convert(actual, typeof(decimal)));
+        }
+
+        return actual.Type == typeof(float) || actual.Type == typeof(double)
+            ? ContainsValue(_floating!, Expression.Convert(actual, typeof(double)))
+            : null;
+    }
+
+    private static MethodCallExpression ContainsValue<T>(HashSet<T> values, Expression value)
+        => Expression.Call(Expression.Constant(values), nameof(HashSet<T>.Contains), Type.EmptyTypes, value);
+
     public bool Contains(object? actual)
     {
+        if (actual is null)
+        {
+            return _hasNull;
+        }
+
         if (_strings is not null)
         {
             return actual is string text && (string.Equals(text, _values[0].String,

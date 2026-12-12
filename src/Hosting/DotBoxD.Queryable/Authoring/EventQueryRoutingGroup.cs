@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace DotBoxD.Queryable.Authoring;
 
 internal sealed class EventQueryRoutingGroup<TEvent>
@@ -64,6 +66,16 @@ internal sealed class EventQueryRoutingGroup<TEvent>
         return new EventQueryRoutingGroup<TEvent>(Key, Paths, byValue, firstOrder);
     }
 
-    public bool TryGet(string compositeKey, out List<EventQuerySubscriptionEntry<TEvent>> bucket)
-        => _byValue.TryGetValue(compositeKey, out bucket!);
+    public bool TryGet(StringBuilder compositeKey, out List<EventQuerySubscriptionEntry<TEvent>> bucket)
+    {
+        // A warmed builder normally has a single chunk. Borrow its span only for
+        // this synchronous lookup, before the dispatcher's finally clears it.
+        var chunks = compositeKey.GetChunks();
+        if (chunks.MoveNext() && chunks.Current.Length == compositeKey.Length)
+        {
+            return _byValue.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(chunks.Current.Span, out bucket!);
+        }
+
+        return _byValue.TryGetValue(compositeKey.ToString(), out bucket!);
+    }
 }

@@ -22,6 +22,10 @@ internal static class QueryProbeDispatcher
         {
             QuerySpecializationProbe.RunMembership(MembershipSource.Document);
         }
+        else if (args.Contains("--probe-query-hot-paths", StringComparer.OrdinalIgnoreCase))
+        {
+            QueryHotPathProbe.Run();
+        }
         else if (args.Contains("--probe-query-churn", StringComparer.OrdinalIgnoreCase))
         {
             QuerySubscriptionChurnProbe.Run();

@@ -55,15 +55,11 @@ internal sealed class EventQueryDispatcher<TEvent>(
         foreach (var group in snapshot.Groups)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            if (!EventQueryDispatcherSnapshot<TEvent>.TryEventKey(group.Paths, e, reader, context.CancellationToken, out var key))
+            if (!EventQueryDispatcherSnapshot<TEvent>.TryGetBucket(group, e, reader, context.CancellationToken, out var bucket))
             {
                 continue;
             }
             context.CancellationToken.ThrowIfCancellationRequested();
-            if (!group.TryGet(key, out var bucket))
-            {
-                continue;
-            }
             foreach (var entry in bucket)
             {
                 await DispatchCandidateAsync(entry, e, context).ConfigureAwait(false);
@@ -205,7 +201,7 @@ internal sealed class EventQueryDispatcher<TEvent>(
                     typeof(TEvent), predicate.Path, predicate.Value.Kind);
                 if (numericRouting != EventQueryNumericRouting.Unresolved)
                 {
-                    keys.Add(EventQueryRoutingKey.FromValue(predicate.Path, predicate.Value, numericRouting));
+                    keys.Add(new EventQueryRoutingKey(predicate.Path, predicate.Value, numericRouting));
                 }
             }
         }

@@ -77,7 +77,7 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         return (paths, groupKey, CompositeKey(entry, paths));
     }
 
-    // Reused on the hot TryEventKey path; nested same-thread calls allocate their own builder.
+    // Reused on the hot TryGetBucket path; nested same-thread calls allocate their own builder.
     [ThreadStatic] private static StringBuilder? _eventKeyBuilder;
     [ThreadStatic] private static bool _eventKeyBuilderInUse;
 
@@ -94,12 +94,12 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         return builder.ToString();
     }
 
-    public static bool TryEventKey(
-        EventQueryRoutingPath[] sortedPaths,
+    public static bool TryGetBucket(
+        EventQueryRoutingGroup<TEvent> group,
         TEvent e,
         MemberValueReader reader,
         CancellationToken cancellationToken,
-        out string key)
+        out List<EventQuerySubscriptionEntry<TEvent>> bucket)
     {
         var reuseThreadBuilder = !_eventKeyBuilderInUse;
         var builder = reuseThreadBuilder ? _eventKeyBuilder ??= new StringBuilder() : new StringBuilder();
@@ -111,26 +111,24 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         try
         {
             builder.Clear();
-            foreach (var path in sortedPaths)
+            foreach (var path in group.Paths)
             {
                 var value = reader.Read(e!, path.Path);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!EventQueryRoutingKey.TryFromRuntime(path.Path, value, path.NumericRouting, out var runtimeKey))
+                if (!EventQueryRoutingKey.TryAppendRuntimeValue(builder, value, path.NumericRouting))
                 {
-                    key = string.Empty;
+                    bucket = null!;
                     return false;
                 }
 
-                runtimeKey.AppendValueToken(builder);
                 builder.Append(Separator);
             }
 
-            key = builder.ToString();
-            return true;
+            return group.TryGet(builder, out bucket);
         }
         catch (InvalidOperationException)
         {
-            key = string.Empty;
+            bucket = null!;
             return false;
         }
         finally
