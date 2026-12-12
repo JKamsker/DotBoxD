@@ -977,14 +977,18 @@ jobs:
             -RequiredFullyQualifiedNameContains @($groups.Keys) `
             -MinimumExecutedTestsByGroup $groups
           $groups = @{
+            FaultPlanBoundaryTests = 4
             GeneratedDispatcherReceiverFaultCancellationRegressionTests = 2
             GeneratedInstanceDispatchWrongTypeLeaseRegressionTests = 2
             PayloadCoverageTests = 5
             PooledBufferWriterCoverageTests = 18
+            RpcContractIdentityTests = 7
             RpcContractManifestSnapshotTests = 1
             RpcDispatchResponseBuilderDispatcherFaultCancellationRegressionTests = 2
             RpcHostCancellationCallbackReentrancyTests = 2
             RpcHostListenerDisposalReentrancyTests = 2
+            RpcManifestPersistenceTests = 26
+            RpcMetadataCaptureTests = 5
             RpcPeerDisposeOutboundStreamCallbackDeadlockTests = 1
           }
           ./eng/scripts/run-required-tests.ps1 `

@@ -269,6 +269,7 @@ public static Payload Rent(int length)
 public static Payload SerializeToPayload<T>(this ISerializer serializer, T value)
 public static RpcContractManifest Create(IEnumerable<Assembly> assemblies)
 public static RpcContractManifest Create(params Assembly[] assemblies)
+public static RpcContractManifest Deserialize(string text)
 public static RpcErrorInfo FromException(Exception exception) =>
 public static RpcHost Listen(IServerTransport listener, ISerializer serializer, RpcPeerOptions? options = null)
 public static RpcPeer Over(IRpcChannel channel, ISerializer serializer, RpcPeerOptions? options = null)

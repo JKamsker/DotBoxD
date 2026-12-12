@@ -34,9 +34,14 @@ var clientChannel = new FaultInjectingRpcChannel(
             : ValueTask.FromResult(frame));
 ```
 
-Dispose either endpoint to model disconnect. Pass a cancelled token to exercise cancellation. Use a
-small capacity and a stalled peer for bounded-queue behavior. The transform receives the original
-frame as read-only memory; return a new/truncated view, never mutate pooled memory.
+Each wrapper counts its own operations. A pre-cancelled call leaves the next operation number
+available. Cancellation during a hook or send transform consumes that number and stops the call
+before it reaches the inner channel. To delay every seventeenth send across multiple connections,
+keep the counter outside the wrapper.
+
+Dispose either endpoint to model disconnect. Use a small capacity and a stalled peer for
+bounded-queue behavior. Return a new or truncated view from the transform and leave the original
+pooled memory untouched.
 
 ## Recording sandbox audit and fake bindings
 
@@ -49,18 +54,36 @@ effect, and cost enforcement.
 
 ## Contract compatibility assertions
 
-Persist `RpcContractManifest.Serialize()` as a CI artifact or reviewed baseline. The current generated
-assembly can fail a test on removed methods, changed defaults/wire/streaming shapes, recursive DTO
-member changes, or unsupported manifest versions:
+Save the generated manifest once, review the file and keep it with your tests. Replace
+`IMyService` with an interface from the assembly that defines your contracts.
 
 ```csharp
-var previous = LoadReviewedManifest();
-var current = RpcContractManifest.Create(typeof(IMyService).Assembly);
+using DotBoxD.Services.Generated;
 
+var baseline = RpcContractManifest.Create(typeof(IMyService).Assembly);
+File.WriteAllText("contracts.rpc", baseline.Serialize());
+```
+
+In CI, read the reviewed file before checking the current assembly. Keep baseline updates
+separate from this check so a changed contract cannot overwrite its own reference.
+
+```csharp
+using DotBoxD.Services.Generated;
+
+var previous = RpcContractManifest.Deserialize(File.ReadAllText("contracts.rpc"));
+var current = RpcContractManifest.Create(typeof(IMyService).Assembly);
 current.EnsureCompatibleWith(previous);
 ```
 
-Use `Diff` when additions and approved breaks need custom policy. `RpcContractChange.IsBreaking`
-distinguishes additive methods from removals, signature/DTO changes, and unsupported versions. The
-`Fingerprint` can also participate in an application-level readiness exchange; it is optional sugar,
-not a replacement for the public wire primitives.
+`Deserialize` accepts LF and CRLF files and preserves the format version. Malformed files raise
+`FormatException`. A readable baseline with an unsupported version fails the compatibility check.
+
+Use `current.Diff(previous)` to inspect individual changes. Additions are compatible. Removing a
+method or changing a signature is breaking. For example, changing a string default from `null`
+to `"null"` changes the signature. In a change's `Contract`, a slash separates the service from
+the method. Literal slashes and percent signs within either name appear as `%2F` and `%25`.
+
+When upgrading an older baseline, review any reported changes to `DateTime` or boxed defaults
+and to strings containing commas, starting with `~`, or equal to `"null"`. Older signatures could
+lose precision or combine distinct defaults. Regenerate the baseline from the approved contracts
+after review. Use `Fingerprint` when you need an exact snapshot match, including additions.

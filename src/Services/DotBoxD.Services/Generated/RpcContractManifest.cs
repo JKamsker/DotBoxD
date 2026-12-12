@@ -53,21 +53,23 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         }
     }
 
+    /// <summary>Writes a deterministic baseline that can be loaded by <see cref="Deserialize"/>.</summary>
     public string Serialize()
-    {
-        var lines = new List<string> { $"manifest|{FormatVersion}" };
-        foreach (var service in Services)
-        {
-            lines.Add($"service|{Encode(service.WireName)}|{Encode(service.ContractType)}");
-            foreach (var method in service.Methods)
-            {
-                lines.Add($"method|{Encode(method.WireName)}|{Encode(method.Signature)}");
-            }
-        }
+        => RpcContractManifestFormat.Serialize(this);
 
-        return string.Join("\n", lines) + "\n";
-    }
+    /// <summary>
+    /// Loads a baseline written by <see cref="Serialize"/>. Preserves its format version so
+    /// <see cref="Diff"/> can report an unsupported version when the row layout is readable.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    /// <exception cref="FormatException">The header, rows, or contract graph are malformed.</exception>
+    public static RpcContractManifest Deserialize(string text)
+        => RpcContractManifestFormat.Deserialize(text);
 
+    /// <summary>
+    /// Compares wire endpoints. Each contract is shown as service/method, with literal percent signs
+    /// and slashes in either name escaped as %25 and %2F respectively.
+    /// </summary>
     public IReadOnlyList<RpcContractChange> Diff(RpcContractManifest previous)
     {
         if (previous is null)
@@ -130,16 +132,22 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         var parameters = string.Join(",", method.Parameters
             .OrderBy(parameter => parameter.Position)
             .Select(parameter => $"{parameter.Position}:{RpcContractTypeShape.Describe(parameter.Type)}:" +
-                $"{parameter.IsCancellationToken}:{parameter.HasDefaultValue}:{Default(parameter.DefaultValue)}"));
+                $"{parameter.IsCancellationToken}:{parameter.HasDefaultValue}:{Default(parameter)}"));
         var signature = $"{RpcContractTypeShape.Describe(method.ReturnType)}|" +
             $"{RpcContractTypeShape.Describe(method.ResultType)}|{method.ReturnKind}|" +
             $"{method.ReturnsNestedService}|{parameters}";
         return new RpcContractMethod(method.WireName, signature);
     }
 
+    private static string ContractName(RpcContractService service, RpcContractMethod method)
+        => $"{EscapeName(service.WireName)}/{EscapeName(method.WireName)}";
+
+    private static string EscapeName(string name)
+        => name.Replace("%", "%25", StringComparison.Ordinal).Replace("/", "%2F", StringComparison.Ordinal);
+
     private static Dictionary<string, string> Flatten(RpcContractManifest manifest)
         => manifest.Services.SelectMany(service => service.Methods.Select(method =>
-                new KeyValuePair<string, string>($"{service.WireName}/{method.WireName}", method.Signature)))
+                new KeyValuePair<string, string>(ContractName(service, method), method.Signature)))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
 
     private static IReadOnlyList<RpcContractService> ValidateServices(IReadOnlyList<RpcContractService>? services)
@@ -149,8 +157,9 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
             throw new ArgumentNullException(nameof(Services));
         }
 
+        var snapshot = services.ToArray();
         var uniqueContracts = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var service in services)
+        foreach (var service in snapshot)
         {
             if (service is null)
             {
@@ -159,7 +168,7 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
 
             foreach (var method in service.Methods)
             {
-                var contract = $"{service.WireName}/{method.WireName}";
+                var contract = ContractName(service, method);
                 if (!uniqueContracts.Add(contract))
                 {
                     throw new ArgumentException(
@@ -169,16 +178,28 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
             }
         }
 
-        return Array.AsReadOnly(services.ToArray());
+        return Array.AsReadOnly(snapshot);
     }
 
     private static string TypeName(Type? type) => type?.FullName ?? string.Empty;
 
-    private static string Default(object? value) => value is null
-        ? "null"
-        : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    private static string Default(GeneratedParameter parameter)
+    {
+        var value = parameter.DefaultValue;
+        return value is not null && parameter.Type == typeof(object)
+            ? $"{TypeName(value.GetType())}:{FormatDefault(value)}"
+            : FormatDefault(value);
+    }
 
-    private static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+    private static string FormatDefault(object? value) => value switch
+    {
+        null => "null",
+        // Keep ordinary defaults readable. Reserve '~' for encoded text so a literal cannot
+        // impersonate null, an encoded value, or a comma-delimited parameter.
+        string text when text == "null" || text.StartsWith('~') || text.Contains(',') => "~" + RpcContractManifestFormat.Encode(text),
+        DateTime date => FormattableString.Invariant($"{date.Ticks}:{date.Kind}"),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+    };
 }
 
 public sealed record RpcContractService(
@@ -230,15 +251,13 @@ public sealed record RpcContractService(
             throw new ArgumentNullException(paramName);
         }
 
-        for (var i = 0; i < values.Count; i++)
+        var snapshot = values.ToArray();
+        if (Array.Exists(snapshot, static item => item is null))
         {
-            if (values[i] is null)
-            {
-                throw new ArgumentNullException(paramName);
-            }
+            throw new ArgumentNullException(paramName);
         }
 
-        return Array.AsReadOnly(values.ToArray());
+        return Array.AsReadOnly(snapshot);
     }
 }
 

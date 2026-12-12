@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using DotBoxD.Services.Testing;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace DotBoxD.Services.Tests.Transport;
 
-public sealed class InMemoryChannelSoakTests
+public sealed class InMemoryChannelSoakTests(ITestOutputHelper output)
 {
     [Fact]
     [Trait("Category", "Soak")]
@@ -13,19 +14,26 @@ public sealed class InMemoryChannelSoakTests
         var configuration = ReadConfiguration();
         var elapsed = Stopwatch.StartNew();
 
-        for (var i = 0; i < configuration.Iterations || elapsed.Elapsed < configuration.MinimumDuration; i++)
+        // A fresh channel sees only send #1. Share the fault schedule across channel lifetimes.
+        long sends = 0;
+        long delays = 0;
+        async ValueTask DelayEverySeventeenthSend(RpcChannelOperation operation, int _, CancellationToken ct)
+        {
+            if (operation == RpcChannelOperation.Send && ++sends % 17 == 0)
+            {
+                delays++;
+                await Task.Yield();
+                ct.ThrowIfCancellationRequested();
+            }
+        }
+
+        long iterations = 0;
+        while (iterations < configuration.Iterations || elapsed.Elapsed < configuration.MinimumDuration)
         {
             var (sender, receiver) = InMemoryRpcChannel.CreatePair(capacity: 1);
-            await using var delayed = new FaultInjectingRpcChannel(sender, static async (operation, count, ct) =>
-            {
-                if (operation == RpcChannelOperation.Send && count % 17 == 0)
-                {
-                    await Task.Yield();
-                    ct.ThrowIfCancellationRequested();
-                }
-            });
+            await using var delayed = new FaultInjectingRpcChannel(sender, DelayEverySeventeenthSend);
             await using var target = receiver;
-            var expected = BitConverter.GetBytes(i);
+            var expected = BitConverter.GetBytes(iterations++);
 
             await delayed.SendAsync(expected);
             using var received = await target.ReceiveAsync();
@@ -33,6 +41,10 @@ public sealed class InMemoryChannelSoakTests
             Assert.Equal(expected, received.Memory.ToArray());
             Assert.Equal(0, InMemoryRpcChannel.GetOutstandingQueuedPayloadCount(sender));
         }
+
+        output.WriteLine($"Sent {iterations} frames with {delays} injected delays.");
+        Assert.Equal(iterations, sends);
+        Assert.Equal(iterations / 17, delays);
     }
 
     [Fact]
