@@ -36,7 +36,7 @@ internal sealed class UiRazorExpressions
         var value = StateValue(type, initial);
         var name = Identifier(variable.Identifier.ValueText);
         Add(name, kind);
-        _stateTypes.Add(name, StateSymbol(type));
+        _stateTypes.Add(name, UiRazorStateTypes.Resolve(_compilation, type));
         _states.Add(name);
         return "var " + name + " = builder.State(" + value + ");";
     }
@@ -63,7 +63,7 @@ internal sealed class UiRazorExpressions
         if (call.Count is < 1 or > 2)
         { throw new NotSupportedException("Use @kernel name = Ui.Bind(LocalMethod[, state]); with a [UiLocalHandler] method."); }
         var method = QualifiedName(call[0]);
-        if (!GeneratesLocalKernel(call[0]))
+        if (!_handlers.GeneratesKernel(call[0]))
         { throw new NotSupportedException("Local kernel handler '" + call[0] + "' must be an accessible [UiLocalHandler] method that generates a kernel."); }
         if (call.Count == 2 && !_states.Contains(call[1]))
         { throw new NotSupportedException("Kernel inputs must name a declared typed state slot."); }
@@ -71,24 +71,6 @@ internal sealed class UiRazorExpressions
         _kernelOutputTypes.Add(parts.Name, LocalHandlerOutput(method));
         return "var " + parts.Name + " = builder.Kernel(" + method + "UiKernel()" +
             (call.Count == 2 ? ", " + call[1] : "") + ");";
-    }
-
-    private bool GeneratesLocalKernel(string name)
-    {
-        var parts = name.Split('.');
-        if (parts.Length > 2 || parts.Length == 2 && parts[0] != _component.Name)
-        { return false; }
-        var handlerName = parts[parts.Length - 1];
-        for (var type = _component; type is not null; type = type.BaseType)
-        {
-            if (type.GetMembers(handlerName).OfType<IMethodSymbol>().Any(method =>
-                _compilation.IsSymbolAccessibleWithin(method, _component) &&
-                method.GetAttributes().Any(attribute =>
-                    attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiLocalHandlerAttribute" &&
-                    !attribute.NamedArguments.Any(argument => argument.Key == "GenerateKernel" && argument.Value.Value is false))))
-            { return true; }
-        }
-        return false;
     }
 
     public string Resource(string declaration)
@@ -142,14 +124,24 @@ internal sealed class UiRazorExpressions
         { throw new NotSupportedException("OnClick requires @Ui.Handle(kernel, state) or @Ui.Remote(endpoint)."); }
         if (text.StartsWith("@Ui.Remote(", StringComparison.Ordinal))
         {
-            var call = Call(text.Substring(1), "Remote");
-            if (call.Count != 1)
-            { throw new NotSupportedException("Remote routes require one positive endpoint ID or generated endpoint constant."); }
-            var endpoint = int.TryParse(call[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
-                ? call[0]
-                : EndpointConstant(call[0]);
-            return "builder.Remote(" + element + ", " + endpoint + ")";
+            return RemoteEvent(element, text);
         }
+        return LocalEvent(element, text);
+    }
+
+    private string RemoteEvent(string element, string text)
+    {
+        var call = Call(text.Substring(1), "Remote");
+        if (call.Count != 1)
+        { throw new NotSupportedException("Remote routes require one positive endpoint ID or generated endpoint constant."); }
+        var endpoint = int.TryParse(call[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? call[0]
+            : EndpointConstant(call[0]);
+        return "builder.Remote(" + element + ", " + endpoint + ")";
+    }
+
+    private string LocalEvent(string element, string text)
+    {
         var local = Call(text.Substring(1), "Handle");
         if (local.Count != 2 || !_values.TryGetValue(local[0], out var type) || type != "kernel" || !_states.Contains(local[1]))
         { throw new NotSupportedException("Local events use @Ui.Handle(declaredKernel, outputState); lower methods with [UiLocalHandler]."); }
@@ -164,23 +156,6 @@ internal sealed class UiRazorExpressions
         if (_handlers.Resolve(method) is not { } handler)
         { throw new NotSupportedException("Kernels must name an accessible static [UiLocalHandler] method."); }
         return handler.ReturnType;
-    }
-
-    private ITypeSymbol StateSymbol(string type) => type switch
-    {
-        "int" => _compilation.GetSpecialType(SpecialType.System_Int32),
-        "bool" => _compilation.GetSpecialType(SpecialType.System_Boolean),
-        "double" => _compilation.GetSpecialType(SpecialType.System_Double),
-        "string" => _compilation.GetSpecialType(SpecialType.System_String),
-        "items" => ItemsType(),
-        _ => throw new NotSupportedException("State uses int, bool, double, string or items; arbitrary CLR state cannot cross the UI boundary.")
-    };
-
-    private ITypeSymbol ItemsType()
-    {
-        var items = _compilation.GetTypeByMetadataName("DotBoxD.UI.UiListItem");
-        var array = _compilation.GetTypeByMetadataName("System.Collections.Immutable.ImmutableArray`1");
-        return items is not null && array is not null ? array.Construct(items) : _compilation.GetSpecialType(SpecialType.System_Object);
     }
 
     public string Composition(string name, string arguments, INamedTypeSymbol component)

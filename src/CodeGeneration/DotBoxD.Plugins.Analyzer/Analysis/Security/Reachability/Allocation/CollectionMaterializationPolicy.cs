@@ -11,7 +11,8 @@ internal static class CollectionMaterializationPolicy
     private const string ListTypeName = "System.Collections.Generic.List<T>";
     private static readonly HashSet<string> EnumerableMaterializationMethodNames = new(StringComparer.Ordinal)
     {
-        "Chunk", "AggregateBy"
+        "AggregateBy",
+        "Chunk",
         "Except",
         "ExceptBy",
         "GroupJoin",

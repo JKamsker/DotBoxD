@@ -1,7 +1,7 @@
+using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System.Xml.Linq;
 
 namespace DotBoxD.UI.Razor;
 
@@ -116,8 +116,7 @@ internal static class UiRazorElements
 
     private static (List<string> Properties, string? Click) Properties(XElement node, string primitive, UiRazorExpressions expressions)
     {
-        if (node.Name.LocalName == "UiWhen" && node.Attribute("Condition") is null)
-        { throw new NotSupportedException("UiWhen requires a Condition binding. Use Condition=\"@Ui.Bind(declaredBooleanStateOrKernel)\"."); }
+        ValidateRequiredProperties(node);
         var properties = new List<string>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         string? click = null;
@@ -131,7 +130,7 @@ internal static class UiRazorElements
             RejectContradictoryVerticalOrientation(node.Name.LocalName, attribute.Name.LocalName);
             if (attribute.Name.LocalName == "OnClick" && primitive == "Button")
             { click = attribute.Value; continue; }
-            if (attribute.Name.LocalName == "Key" && primitive == "Items" && attribute.Value == "Key")
+            if (IsItemKey(attribute, primitive))
             { continue; }
             properties.Add(Property(attribute, node.Name.LocalName, primitive, names, expressions));
         }
@@ -145,26 +144,20 @@ internal static class UiRazorElements
     {
         if (primitive is not ("Slider" or "ProgressBar"))
         { return; }
-        var value = LiteralNumber(node.Attribute("Value"));
-        var maximum = LiteralNumber(node.Attribute("Maximum"));
+        var value = UiRazorNumericLiterals.Read(node.Attribute("Value"));
+        var maximum = UiRazorNumericLiterals.Read(node.Attribute("Maximum"));
         if (value is not null && maximum is not null && value > maximum)
         { throw new NotSupportedException("Value cannot exceed Maximum when both are literal UI values."); }
     }
 
-    private static double? LiteralNumber(XAttribute? attribute)
+    private static void ValidateRequiredProperties(XElement node)
     {
-        if (attribute is null || attribute.Value.StartsWith("@", StringComparison.Ordinal))
-        { return null; }
-        var syntax = SyntaxFactory.ParseExpression(attribute.Value);
-        var prefix = syntax as PrefixUnaryExpressionSyntax;
-        var negative = prefix?.IsKind(SyntaxKind.UnaryMinusExpression) == true;
-        var value = negative ? prefix!.Operand : syntax;
-        return !syntax.ContainsDiagnostics && value is LiteralExpressionSyntax { Token.Value: int integer }
-            ? negative ? -integer : integer
-            : value is LiteralExpressionSyntax { Token.Value: double number } && !double.IsNaN(number) && !double.IsInfinity(number)
-                ? negative ? -number : number
-                : null;
+        if (node.Name.LocalName == "UiWhen" && node.Attribute("Condition") is null)
+        { throw new NotSupportedException("UiWhen requires a Condition binding. Use Condition=\"@Ui.Bind(declaredBooleanStateOrKernel)\"."); }
     }
+
+    private static bool IsItemKey(XAttribute attribute, string primitive)
+        => attribute.Name.LocalName == "Key" && primitive == "Items" && attribute.Value == "Key";
 
     private static void RejectContradictoryVerticalOrientation(string tag, string attributeName)
     {
@@ -186,28 +179,19 @@ internal static class UiRazorElements
 
     private static void ValidateInput(string primitive, string property, string value)
     {
-        if (value.StartsWith("@Ui.TwoWay(", StringComparison.Ordinal) &&
-            !((primitive == "TextBox" && property == "Text") || (primitive == "CheckBox" && property == "Checked") ||
-              (primitive == "Slider" && property == "Value")))
+        if (value.StartsWith("@Ui.TwoWay(", StringComparison.Ordinal) && !SupportsInput(primitive, property))
         { throw new NotSupportedException("TwoWay is supported only on TextBox.Text, CheckBox.Checked and Slider.Value."); }
-        if (!value.StartsWith("@", StringComparison.Ordinal) && TryNumberLiteral(value, out var number) &&
-            ((property == "Maximum" && (number <= 0 || number > 1_000_000_000)) ||
-             (property == "Value" && (number < 0 || number > 1_000_000_000))))
+        if (UiRazorNumericLiterals.TryRead(value, out var number) && !ValidRange(property, number))
         { throw new NotSupportedException("Numeric Value and Maximum literals must be within the supported UI range."); }
     }
 
-    private static bool TryNumberLiteral(string value, out double number)
+    private static bool SupportsInput(string primitive, string property)
+        => (primitive, property) is ("TextBox", "Text") or ("CheckBox", "Checked") or ("Slider", "Value");
+
+    private static bool ValidRange(string property, double number) => property switch
     {
-        var syntax = SyntaxFactory.ParseExpression(value);
-        var negative = syntax is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.UnaryMinusExpression };
-        var literal = negative ? ((PrefixUnaryExpressionSyntax)syntax).Operand as LiteralExpressionSyntax : syntax as LiteralExpressionSyntax;
-        var literalValue = literal?.Token.Value;
-        if (literalValue is not byte and not sbyte and not short and not ushort and not int and not uint and not long and not ulong and
-            not float and not double and not decimal)
-        { number = 0; return false; }
-        number = Convert.ToDouble(literalValue, System.Globalization.CultureInfo.InvariantCulture);
-        if (negative)
-        { number = -number; }
-        return true;
-    }
+        "Maximum" => number > 0 && number <= 1_000_000_000,
+        "Value" => number >= 0 && number <= 1_000_000_000,
+        _ => true
+    };
 }

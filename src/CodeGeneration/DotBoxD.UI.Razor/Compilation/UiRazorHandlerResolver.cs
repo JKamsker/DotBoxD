@@ -15,6 +15,12 @@ internal sealed class UiRazorHandlerResolver
         _component = component;
     }
 
+    public bool GeneratesKernel(string name)
+        => Resolve(name) is { } handler &&
+            !handler.GetAttributes().Any(attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiLocalHandlerAttribute" &&
+                attribute.NamedArguments.Any(argument => argument.Key == "GenerateKernel" && argument.Value.Value is false));
+
     public IMethodSymbol? Resolve(string method)
     {
         var handler = method.IndexOf('.') >= 0
