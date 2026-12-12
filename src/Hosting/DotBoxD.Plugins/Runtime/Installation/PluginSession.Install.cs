@@ -127,6 +127,11 @@ public sealed partial class PluginSession
         }
 
         var installPolicy = policy?.Invoke(package);
+        if (policy is not null && installPolicy is null)
+        {
+            throw new InvalidOperationException("The policy callback returned null.");
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         InstalledKernel? staged = null;
