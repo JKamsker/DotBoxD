@@ -23,6 +23,7 @@ internal static class CollectionMaterializationPolicy
         "OrderByDescending",
         "OrderDescending",
         "Reverse",
+        "Shuffle",
         "SkipLast",
         "TakeLast",
         "ToArray",
