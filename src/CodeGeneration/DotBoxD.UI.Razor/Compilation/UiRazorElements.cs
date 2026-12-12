@@ -128,6 +128,7 @@ internal static class UiRazorElements
         }
         foreach (var attribute in node.Attributes())
         {
+            RejectContradictoryVerticalOrientation(node.Name.LocalName, attribute.Name.LocalName);
             if (attribute.Name.LocalName == "OnClick" && primitive == "Button")
             { click = attribute.Value; continue; }
             if (attribute.Name.LocalName == "Key" && primitive == "Items" && attribute.Value == "Key")
@@ -163,6 +164,12 @@ internal static class UiRazorElements
             : value is LiteralExpressionSyntax { Token.Value: double number } && !double.IsNaN(number) && !double.IsInfinity(number)
                 ? negative ? -number : number
                 : null;
+    }
+
+    private static void RejectContradictoryVerticalOrientation(string tag, string attributeName)
+    {
+        if (tag == "UiVertical" && attributeName == "Horizontal")
+        { throw new NotSupportedException("UiVertical is always vertical; remove Horizontal or use UiStack for a dynamic orientation."); }
     }
 
     private static string Property(XAttribute attribute, string tag, string primitive, HashSet<string> names, UiRazorExpressions expressions)
