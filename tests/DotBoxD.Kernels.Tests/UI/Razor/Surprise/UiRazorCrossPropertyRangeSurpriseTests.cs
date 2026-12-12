@@ -30,12 +30,12 @@ public sealed class UiRazorCrossPropertyRangeSurpriseTests
     }
 
     [Fact]
-    public void Negative_Value_at_or_below_Maximum_generates_cleanly()
+    public void Negative_Value_at_or_below_Maximum_still_reports_invalid_numeric_range()
     {
         var result = Generate(Component, """<UiSlider Value="-1" Maximum="0" />""");
 
-        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "DBXR001");
-        Assert.Contains(result.Result.GeneratedTrees,
+        Assert.Single(result.Diagnostics.Where(diagnostic => diagnostic.Id == "DBXR001"));
+        Assert.DoesNotContain(result.Result.GeneratedTrees,
             tree => tree.FilePath.EndsWith("UiRazor.g.cs", StringComparison.Ordinal));
     }
 

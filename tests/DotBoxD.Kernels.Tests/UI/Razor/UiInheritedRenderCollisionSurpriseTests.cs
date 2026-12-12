@@ -91,7 +91,7 @@ public sealed class UiInheritedRenderCollisionSurpriseTests
             public class Base { {{member}} }
             [UiRazorComponent("Counter.ui.razor")]
             public partial class Counter : Base;
-            """, Markup);
+            """, "<UiText />");
         Assert.Equal(collision, result.Diagnostics.Any(d => d.Id == "DBXR001"));
         Assert.DoesNotContain(result.Output.GetDiagnostics(), d => d.Id == "CS0108");
     }

@@ -173,6 +173,40 @@ public sealed partial class InstalledKernel
         }
     }
 
+    internal void RefreshTypedValuesFromStore()
+    {
+        lock (_typedValueGate)
+        {
+            List<Exception>? failures = null;
+            foreach (var value in _typedValues.Values)
+            {
+                if (value.GetType().IsInterface)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    LiveKernelValueFactory.PullFromStore(this, value);
+                }
+                catch (Exception exception)
+                {
+                    failures ??= [];
+                    failures.Add(exception);
+                }
+            }
+
+            if (failures is { Count: 1 })
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+            }
+            if (failures is not null)
+            {
+                throw new AggregateException("One or more typed views could not be refreshed.", failures);
+            }
+        }
+    }
+
     internal void CommitSynchronizedLiveValues(IReadOnlyDictionary<string, object?> values)
         => CommitSettings(values);
 }

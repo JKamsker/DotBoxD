@@ -264,21 +264,6 @@ public sealed partial class InstalledKernel
     internal IReadOnlyList<Parameter> ValidateFor<TEvent>(IPluginEventAdapter<TEvent> adapter)
         => _adapterValidation.Validate(Manifest, _plan, _entrypoints, adapter);
 
-    internal void RefreshTypedValuesFromStore()
-    {
-        lock (_typedValueGate)
-        {
-            foreach (var value in _typedValues.Values)
-            {
-                var type = value.GetType();
-                if (type.IsInterface)
-                {
-                    continue;
-                }
 
-                LiveKernelValueFactory.PullFromStore(this, value);
-            }
-        }
-    }
 
 }
