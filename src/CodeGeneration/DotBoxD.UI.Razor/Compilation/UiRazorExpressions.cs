@@ -7,14 +7,20 @@ namespace DotBoxD.UI.Razor;
 internal sealed class UiRazorExpressions
 {
     private readonly Compilation _compilation;
+    private readonly INamedTypeSymbol _component;
+    private readonly UiRazorHandlerResolver _handlers;
     private readonly IReadOnlyList<string> _endpointConstants;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ITypeSymbol> _kernelOutputTypes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ITypeSymbol> _stateTypes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _states = new(StringComparer.Ordinal);
     private readonly HashSet<string> _resources = new(StringComparer.Ordinal);
 
-    public UiRazorExpressions(Compilation compilation, IReadOnlyList<string> endpointConstants)
+    public UiRazorExpressions(Compilation compilation, INamedTypeSymbol component, IReadOnlyList<string> endpointConstants)
     {
         _compilation = compilation;
+        _component = component;
+        _handlers = new UiRazorHandlerResolver(compilation, component);
         _endpointConstants = endpointConstants;
     }
 
@@ -30,6 +36,7 @@ internal sealed class UiRazorExpressions
         var value = StateValue(type, initial);
         var name = Identifier(variable.Identifier.ValueText);
         Add(name, kind);
+        _stateTypes.Add(name, UiRazorStateTypes.Resolve(_compilation, type));
         _states.Add(name);
         return "var " + name + " = builder.State(" + value + ");";
     }
@@ -56,9 +63,12 @@ internal sealed class UiRazorExpressions
         if (call.Count is < 1 or > 2)
         { throw new NotSupportedException("Use @kernel name = Ui.Bind(LocalMethod[, state]); with a [UiLocalHandler] method."); }
         var method = QualifiedName(call[0]);
+        if (!_handlers.GeneratesKernel(call[0]))
+        { throw new NotSupportedException("Local kernel handler '" + call[0] + "' must be an accessible [UiLocalHandler] method that generates a kernel."); }
         if (call.Count == 2 && !_states.Contains(call[1]))
         { throw new NotSupportedException("Kernel inputs must name a declared typed state slot."); }
         Add(parts.Name, "kernel");
+        _kernelOutputTypes.Add(parts.Name, LocalHandlerOutput(method));
         return "var " + parts.Name + " = builder.Kernel(" + method + "UiKernel()" +
             (call.Count == 2 ? ", " + call[1] : "") + ");";
     }
@@ -66,9 +76,12 @@ internal sealed class UiRazorExpressions
     public string Resource(string declaration)
     {
         var parts = Assignment(declaration);
+        var literal = SyntaxFactory.ParseExpression(parts.Value) as LiteralExpressionSyntax;
+        if (literal?.Token.Value is not string handle || literal.ContainsDiagnostics || !ValidResourceHandle(handle))
+        { throw new NotSupportedException("Resource handles must be opaque host-granted identifiers; URLs and filesystem paths are forbidden."); }
         Add(parts.Name, "resource");
         _resources.Add(parts.Name);
-        return "var " + parts.Name + " = builder.Resource(" + Literal(parts.Value, "string") + ");";
+        return "var " + parts.Name + " = builder.Resource(" + SymbolDisplay.FormatLiteral(handle, quote: true) + ");";
     }
 
     public string Property(string text, string type)
@@ -85,8 +98,16 @@ internal sealed class UiRazorExpressions
         var name = arguments[0];
         if (input && !_states.Contains(name))
         { throw new NotSupportedException("Two-way inputs require a typed state slot, not a kernel."); }
+        ValidateBindingType(name, type);
         return input ? "global::DotBoxD.UI.Authoring.UiBinding<" + type + ">.Input(" + name + ")"
             : "((global::DotBoxD.UI.Authoring.UiBinding<" + type + ">)" + name + ")";
+    }
+
+    private void ValidateBindingType(string name, string propertyType)
+    {
+        var valueType = _values[name];
+        if (valueType != "kernel" && valueType != propertyType)
+        { throw new NotSupportedException("Binding '" + name + "' has type '" + valueType + "', but this property requires '" + propertyType + "'."); }
     }
 
     public string Image(string text)
@@ -103,18 +124,38 @@ internal sealed class UiRazorExpressions
         { throw new NotSupportedException("OnClick requires @Ui.Handle(kernel, state) or @Ui.Remote(endpoint)."); }
         if (text.StartsWith("@Ui.Remote(", StringComparison.Ordinal))
         {
-            var call = Call(text.Substring(1), "Remote");
-            if (call.Count != 1)
-            { throw new NotSupportedException("Remote routes require one positive endpoint ID or generated endpoint constant."); }
-            var endpoint = int.TryParse(call[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
-                ? call[0]
-                : EndpointConstant(call[0]);
-            return "builder.Remote(" + element + ", " + endpoint + ")";
+            return RemoteEvent(element, text);
         }
+        return LocalEvent(element, text);
+    }
+
+    private string RemoteEvent(string element, string text)
+    {
+        var call = Call(text.Substring(1), "Remote");
+        if (call.Count != 1)
+        { throw new NotSupportedException("Remote routes require one positive endpoint ID or generated endpoint constant."); }
+        var endpoint = int.TryParse(call[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? call[0]
+            : EndpointConstant(call[0]);
+        return "builder.Remote(" + element + ", " + endpoint + ")";
+    }
+
+    private string LocalEvent(string element, string text)
+    {
         var local = Call(text.Substring(1), "Handle");
         if (local.Count != 2 || !_values.TryGetValue(local[0], out var type) || type != "kernel" || !_states.Contains(local[1]))
         { throw new NotSupportedException("Local events use @Ui.Handle(declaredKernel, outputState); lower methods with [UiLocalHandler]."); }
+        if (_kernelOutputTypes.TryGetValue(local[0], out var output) && _stateTypes.TryGetValue(local[1], out var state) &&
+            !SymbolEqualityComparer.Default.Equals(output, state))
+        { throw new NotSupportedException("Local event output state must match the declared local handler return type."); }
         return "builder.Handle(" + element + ", " + local[0] + ", " + local[1] + ")";
+    }
+
+    private ITypeSymbol LocalHandlerOutput(string method)
+    {
+        if (_handlers.OutputType(method) is not { } output)
+        { throw new NotSupportedException("Kernels must name an accessible static [UiLocalHandler] method."); }
+        return output;
     }
 
     public string Composition(string name, string arguments, INamedTypeSymbol component)
@@ -159,14 +200,13 @@ internal sealed class UiRazorExpressions
 
     private static bool IsConcreteUiComponent(INamedTypeSymbol type, Compilation resolution)
     {
-        var implementsInterface = type.AllInterfaces.Any(IsUiComponent);
+        var componentInterface = resolution.GetTypeByMetadataName("DotBoxD.UI.Authoring.IUiComponent");
+        var implementsInterface = componentInterface is not null && type.AllInterfaces.Any(@interface =>
+            SymbolEqualityComparer.Default.Equals(@interface, componentInterface));
         var generatedComponent = UiRazorGenerator.GeneratesComponentImplementation(type, resolution);
         var constructible = type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && !type.IsAbstract;
         return !type.IsRefLikeType && constructible && (implementsInterface || generatedComponent);
     }
-
-    private static bool IsUiComponent(INamedTypeSymbol type)
-        => type.ToDisplayString() == "DotBoxD.UI.Authoring.IUiComponent";
 
     private void Add(string name, string type)
     {
@@ -185,6 +225,11 @@ internal sealed class UiRazorExpressions
 
     private static string Identifier(string name) => SyntaxFacts.IsValidIdentifier(name) && SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None
         ? name : throw new NotSupportedException("Use ordinary C# identifiers for declared UI values.");
+
+    private static bool ValidResourceHandle(string handle) => handle.Length is > 0 and <= 128 && handle.All(IsResourceHandleCharacter);
+
+    private static bool IsResourceHandleCharacter(char character) => character is >= 'a' and <= 'z' or
+        >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-';
 
     private static string QualifiedName(string name)
         => string.Join(".", name.Split('.').Select(Identifier));

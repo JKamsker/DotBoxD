@@ -1,7 +1,7 @@
+using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System.Xml.Linq;
 
 namespace DotBoxD.UI.Razor;
 
@@ -116,6 +116,7 @@ internal static class UiRazorElements
 
     private static (List<string> Properties, string? Click) Properties(XElement node, string primitive, UiRazorExpressions expressions)
     {
+        ValidateRequiredProperties(node);
         var properties = new List<string>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         string? click = null;
@@ -126,15 +127,42 @@ internal static class UiRazorElements
         }
         foreach (var attribute in node.Attributes())
         {
+            RejectContradictoryVerticalOrientation(node.Name.LocalName, attribute.Name.LocalName);
             if (attribute.Name.LocalName == "OnClick" && primitive == "Button")
             { click = attribute.Value; continue; }
-            if (attribute.Name.LocalName == "Key" && primitive == "Items" && attribute.Value == "Key")
+            if (IsItemKey(attribute, primitive))
             { continue; }
             properties.Add(Property(attribute, node.Name.LocalName, primitive, names, expressions));
         }
+        ValidateLiteralRange(node, primitive);
         if (primitive == "Image" && !names.Contains("Resource"))
         { throw new NotSupportedException("UiImage requires a Resource from an @resource host-granted handle declaration."); }
         return (properties, click);
+    }
+
+    private static void ValidateLiteralRange(XElement node, string primitive)
+    {
+        if (primitive is not ("Slider" or "ProgressBar"))
+        { return; }
+        var value = UiRazorNumericLiterals.Read(node.Attribute("Value"));
+        var maximum = UiRazorNumericLiterals.Read(node.Attribute("Maximum"));
+        if (value is not null && maximum is not null && value > maximum)
+        { throw new NotSupportedException("Value cannot exceed Maximum when both are literal UI values."); }
+    }
+
+    private static void ValidateRequiredProperties(XElement node)
+    {
+        if (node.Name.LocalName == "UiWhen" && node.Attribute("Condition") is null)
+        { throw new NotSupportedException("UiWhen requires a Condition binding. Use Condition=\"@Ui.Bind(declaredBooleanStateOrKernel)\"."); }
+    }
+
+    private static bool IsItemKey(XAttribute attribute, string primitive)
+        => attribute.Name.LocalName == "Key" && primitive == "Items" && attribute.Value == "Key";
+
+    private static void RejectContradictoryVerticalOrientation(string tag, string attributeName)
+    {
+        if (tag == "UiVertical" && attributeName == "Horizontal")
+        { throw new NotSupportedException("UiVertical is always vertical; remove Horizontal or use UiStack for a dynamic orientation."); }
     }
 
     private static string Property(XAttribute attribute, string tag, string primitive, HashSet<string> names, UiRazorExpressions expressions)
@@ -151,9 +179,19 @@ internal static class UiRazorElements
 
     private static void ValidateInput(string primitive, string property, string value)
     {
-        if (value.StartsWith("@Ui.TwoWay(", StringComparison.Ordinal) &&
-            !((primitive == "TextBox" && property == "Text") || (primitive == "CheckBox" && property == "Checked") ||
-              (primitive == "Slider" && property == "Value")))
+        if (value.StartsWith("@Ui.TwoWay(", StringComparison.Ordinal) && !SupportsInput(primitive, property))
         { throw new NotSupportedException("TwoWay is supported only on TextBox.Text, CheckBox.Checked and Slider.Value."); }
+        if (UiRazorNumericLiterals.TryRead(value, out var number) && !ValidRange(property, number))
+        { throw new NotSupportedException("Numeric Value and Maximum literals must be within the supported UI range."); }
     }
+
+    private static bool SupportsInput(string primitive, string property)
+        => (primitive, property) is ("TextBox", "Text") or ("CheckBox", "Checked") or ("Slider", "Value");
+
+    private static bool ValidRange(string property, double number) => property switch
+    {
+        "Maximum" => number > 0 && number <= 1_000_000_000,
+        "Value" => number >= 0 && number <= 1_000_000_000,
+        _ => true
+    };
 }

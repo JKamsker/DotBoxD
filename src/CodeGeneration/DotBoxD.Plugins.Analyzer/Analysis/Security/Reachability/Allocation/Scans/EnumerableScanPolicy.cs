@@ -7,9 +7,9 @@ internal static class EnumerableScanPolicy
 {
     private static readonly HashSet<string> ScanMethodNames = new(StringComparer.Ordinal)
     {
-        "Contains", "Any", "Count", "SequenceEqual", "All", "LongCount", "FirstOrDefault", "LastOrDefault",
+        "Contains", "Any", "Count", "Concat", "SequenceEqual", "All", "LongCount", "FirstOrDefault", "LastOrDefault",
         "SingleOrDefault", "Single", "Aggregate", "First", "Max", "Min", "Sum", "Average", "MaxBy",
-        "ElementAt", "ElementAtOrDefault", "Skip", "Last"
+        "ElementAt", "ElementAtOrDefault", "OfType", "Skip", "SkipWhile", "Last", "Where", "SelectMany"
     };
 
     public static bool IsScan(IInvocationOperation invocation, string typeName, Compilation compilation)

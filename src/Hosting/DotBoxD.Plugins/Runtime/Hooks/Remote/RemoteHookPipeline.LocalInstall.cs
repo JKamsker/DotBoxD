@@ -22,9 +22,9 @@ public sealed partial class RemoteHookPipeline<TEvent>
         var registration = _localHandlers.Register(subscriptionId, handler);
         try
         {
-            Task.Run(() => _install(LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId)).AsTask())
-                .GetAwaiter()
-                .GetResult();
+            RemoteInstallResult.RequireSubscriptionId(
+                _install,
+                LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId));
         }
         catch
         {
@@ -55,9 +55,9 @@ public sealed partial class RemoteHookPipeline<TEvent>
         var registration = _localHandlers.Register(subscriptionId, handler, decoder);
         try
         {
-            Task.Run(() => _install(LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId)).AsTask())
-                .GetAwaiter()
-                .GetResult();
+            RemoteInstallResult.RequireSubscriptionId(
+                _install,
+                LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId));
         }
         catch
         {
@@ -84,9 +84,9 @@ public sealed partial class RemoteHookPipeline<TEvent>
         var registration = _localHandlers.Register(subscriptionId, handler, decoder);
         try
         {
-            Task.Run(() => _install(LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId)).AsTask())
-                .GetAwaiter()
-                .GetResult();
+            RemoteInstallResult.RequireSubscriptionId(
+                _install,
+                LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId));
         }
         catch
         {

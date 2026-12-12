@@ -179,9 +179,9 @@ public sealed class RemoteSubscriptionPipeline<TEvent>
     {
         try
         {
-            Task.Run(() => _install(LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId)).AsTask())
-                .GetAwaiter()
-                .GetResult();
+            RemoteInstallResult.RequireSubscriptionId(
+                _install,
+                LocalTerminalIdentity.WithCallbackSubscriptionId(package, subscriptionId));
         }
         catch
         {

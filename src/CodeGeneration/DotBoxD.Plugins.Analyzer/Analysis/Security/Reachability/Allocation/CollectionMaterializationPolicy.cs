@@ -11,23 +11,29 @@ internal static class CollectionMaterializationPolicy
     private const string ListTypeName = "System.Collections.Generic.List<T>";
     private static readonly HashSet<string> EnumerableMaterializationMethodNames = new(StringComparer.Ordinal)
     {
+        "AggregateBy",
+        "Chunk",
         "Except",
         "ExceptBy",
         "GroupJoin",
         "Intersect",
         "IntersectBy",
         "Join",
+        "LeftJoin",
         "Order",
         "OrderBy",
         "OrderByDescending",
         "OrderDescending",
         "Reverse",
+        "Shuffle",
         "SkipLast",
         "TakeLast",
         "ToArray",
         "ToHashSet",
         "ToList",
-        "ToLookup"
+        "ToLookup",
+        "Union",
+        "UnionBy"
     };
     private static readonly IReadOnlyDictionary<string, string> ListDisplayNames =
         new Dictionary<string, string>(StringComparer.Ordinal)

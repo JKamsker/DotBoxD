@@ -31,11 +31,13 @@ internal static partial class SafeFileNoFollow
     private const uint UnixOwnerReadWriteMode = 384; // 0600
     private const int LinuxOpenNoFollow = 0x20000;
     private const int LinuxOpenCloseOnExec = 0x80000;
+    private const int LinuxOpenNonBlocking = 0x800;
     private const int LinuxOpenCreate = 0x40;
     private const int LinuxOpenExclusive = 0x80;
     private const int LinuxErrorLoop = 40;
     private const int MacOpenNoFollow = 0x100;
     private const int MacOpenCloseOnExec = 0x1000000;
+    private const int MacOpenNonBlocking = 4;
     private const int MacOpenCreate = 0x200;
     private const int MacOpenExclusive = 0x800;
     private const int MacErrorLoop = 62;
@@ -43,6 +45,7 @@ internal static partial class SafeFileNoFollow
     private const int UnixErrorAccessDenied = 13;
     private const int UnixErrorExists = 17;
     private const int UnixErrorNotDirectory = 20;
+    private const int UnixSeekCurrent = 1;
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern SafeFileHandle CreateFileW(
@@ -68,6 +71,9 @@ internal static partial class SafeFileNoFollow
 
     [DllImport("libc", SetLastError = true, EntryPoint = "close")]
     private static extern int close(int fd);
+
+    [DllImport("libc", SetLastError = true, EntryPoint = "lseek")]
+    private static extern long lseek(int fd, long offset, int whence);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ByHandleFileInformation
