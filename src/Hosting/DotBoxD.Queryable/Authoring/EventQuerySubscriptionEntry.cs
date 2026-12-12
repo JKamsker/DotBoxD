@@ -4,7 +4,7 @@ using DotBoxD.Queryable.Execution;
 namespace DotBoxD.Queryable.Authoring;
 
 /// <summary>
-/// One registered query within a dispatcher: its filter, equality routing keys, projection, handler, and
+/// One registered query within a dispatcher: its filter, registered route, projection, handler, and
 /// observability handle. Evaluation is tiered — the portable filter is interpreted until it has been
 /// evaluated <see cref="PromotionThreshold"/> times, after which it is compiled once to a delegate and the
 /// hot path uses the compiled form. Compilation preserves interpreted member/comparison semantics;
@@ -20,19 +20,15 @@ internal sealed class EventQuerySubscriptionEntry<TEvent>
 
     public EventQuerySubscriptionEntry(
         QueryFilter filter,
-        IReadOnlyList<EventQueryRoutingKey> routingKeys,
         Func<TEvent, object?> project,
         Func<object?, HookContext, ValueTask> dispatch,
         EventQuerySubscriptionHandle handle)
     {
         _filter = filter;
-        RoutingKeys = routingKeys;
         Project = project;
         Dispatch = dispatch;
         Handle = handle;
     }
-
-    public IReadOnlyList<EventQueryRoutingKey> RoutingKeys { get; }
 
     public Func<TEvent, object?> Project { get; }
 
@@ -43,8 +39,13 @@ internal sealed class EventQuerySubscriptionEntry<TEvent>
     // Assigned once, before publication, to preserve routing-group dispatch order on removal.
     public long RegistrationOrder { get; set; }
 
-    /// <summary>Whether this subscription can be index-routed (has at least one equality key).</summary>
-    public bool IsRoutable => RoutingKeys.Count > 0;
+    // Share the index paths and key without retaining any group or bucket from an old snapshot.
+    public (EventQueryRoutingPath[] Paths, string CompositeKey)? RegisteredRoute { get; private set; }
+
+    public void BindRoute(EventQueryRoutingPath[] paths, string compositeKey)
+    {
+        RegisteredRoute = (paths, compositeKey);
+    }
 
     /// <summary>Evaluates the filter against <paramref name="e"/>, promoting to the compiled tier when hot.</summary>
     public bool Matches(TEvent e, MemberValueReader reader)

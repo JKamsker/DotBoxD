@@ -59,6 +59,24 @@ public sealed class EventQueryNumericRoutingTests
     }
 
     [Fact]
+    public Task UnsignedEnumMember_RoutesByItsUnderlyingValue() =>
+        AssertMatchesAsync<CodeEvent>(e => e.Code == Code.Last, [new(Code.None), new(Code.Last)]);
+
+    [Fact]
+    public Task FloatingMember_RoutesSignedZeroAndSkipsNonFiniteValues() =>
+        AssertMatchesAsync<FloatingEvent>(e => e.Value == 0d,
+            [new(double.NaN), new(-0d), new(double.PositiveInfinity), new(0d)]);
+
+    [Fact]
+    public Task CompositeGuidAndTimestamp_RouteByInstant()
+    {
+        var id = Guid.NewGuid();
+        var instant = DateTimeOffset.UnixEpoch;
+        return AssertMatchesAsync<TimedEvent>(e => e.Id == id && e.Instant == instant,
+            [new(Guid.Empty, instant), new(id, instant.AddTicks(1)), new(id, instant.ToOffset(TimeSpan.FromHours(5)))]);
+    }
+
+    [Fact]
     public async Task ExactAndFloatingComparisonsOnTheSamePath_UseTheirOwnDomains()
     {
         var host = new EventQueryHost();
@@ -110,4 +128,7 @@ public sealed class EventQueryNumericRoutingTests
     private sealed record NullableEvent(int? Value);
     private sealed record FloatingEvent(double Value);
     private sealed record CompositeEvent(int Value, string Category);
+    private enum Code : ulong { None, Last = ulong.MaxValue }
+    private sealed record CodeEvent(Code Code);
+    private sealed record TimedEvent(Guid Id, DateTimeOffset Instant);
 }

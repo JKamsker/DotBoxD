@@ -4,6 +4,14 @@ namespace DotBoxD.Queryable.Ast;
 
 public sealed partial record QueryValue
 {
+    /// <summary>
+    /// Normalizes a CLR object into a <see cref="QueryValue"/>. Supported inputs are <c>null</c>, <c>bool</c>,
+    /// the integral types (<c>ulong</c> kept exact), <c>float</c>/<c>double</c>, <c>decimal</c> (kept exact),
+    /// <c>string</c>, <c>enum</c> (by its integral value), <see cref="System.Guid"/>, and the date/time types
+    /// (<c>DateTime</c>/<c>DateTimeOffset</c>/<c>DateOnly</c>, normalized to a UTC timestamp; a <c>DateTime</c>
+    /// keeps its clock ticks regardless of <see cref="DateTimeKind"/>, matching C# <c>DateTime</c> comparison). Returns
+    /// <see langword="false"/> for unsupported types.
+    /// </summary>
     public static bool TryFromObject(object? value, out QueryValue result)
     {
         if (TryFromScalarObject(value, out result))

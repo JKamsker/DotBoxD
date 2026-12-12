@@ -5,6 +5,8 @@ using DotBoxD.Queryable.Execution;
 
 namespace DotBoxD.Kernels.Benchmarks.Queryable;
 
+internal enum MembershipSource { Factory, Mutable, Document }
+
 internal static class QuerySpecializationProbe
 {
     private static int _matches;
@@ -53,7 +55,7 @@ internal static class QuerySpecializationProbe
         Console.WriteLine($"predicate checksum: {_matches}");
     }
 
-    public static void RunMembership(bool prepare = true)
+    public static void RunMembership(MembershipSource source = MembershipSource.Factory)
     {
         Console.WriteLine("IN lookup: median [min, max] of five samples; allocations exclude setup/promotion.");
         var reader = new MemberValueReader(typeof(MembershipEvent));
@@ -64,10 +66,15 @@ internal static class QuerySpecializationProbe
                 var values = Enumerable.Range(0, count)
                     .Select(i => strings ? QueryValue.FromString($"value-{i}") : QueryValue.FromInteger(i)).ToArray();
                 var filter = QueryFilter.In("Value", values);
-                if (!prepare)
+                if (source == MembershipSource.Mutable)
                 {
                     filter = filter with { Values = values };
                 }
+                else if (source == MembershipSource.Document)
+                {
+                    filter = EventQueryDocument.Create(nameof(MembershipEvent), filter, QueryProjection.Identity).Filter;
+                }
+
                 var compiled = QueryFilterCompiler.Compile(filter, reader);
                 foreach (var position in new[] { -1, 0, count / 2, count - 1 }.Distinct())
                 {

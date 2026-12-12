@@ -40,7 +40,7 @@ public sealed class CompiledCacheMetadataTests
     [Fact]
     public async Task Cache_write_rejects_temp_bytes_that_do_not_match_manifest_before_publish()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -71,7 +71,7 @@ public sealed class CompiledCacheMetadataTests
 
     private static async Task CorruptAndRecoverManifestAsync(Func<ArtifactManifest, ArtifactManifest> replace)
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var (host, plan, input) = await PrepareCachedEntryAsync(temp.Path);
         await ReplaceManifestAsync(CacheEntry(temp.Path, plan), replace);
 
@@ -82,7 +82,7 @@ public sealed class CompiledCacheMetadataTests
 
     private static async Task CorruptAndRecoverVerificationAsync(Func<VerificationResult, VerificationResult> replace)
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var (host, plan, input) = await PrepareCachedEntryAsync(temp.Path);
         await ReplaceVerificationAsync(CacheEntry(temp.Path, plan), replace);
 
@@ -93,7 +93,7 @@ public sealed class CompiledCacheMetadataTests
 
     private static async Task CorruptAndRecoverManifestJsonAsync(Action<JsonObject> mutate)
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var (host, plan, input) = await PrepareCachedEntryAsync(temp.Path);
         await CorruptManifestJsonAsync(CacheEntry(temp.Path, plan), mutate);
 
@@ -182,27 +182,5 @@ public sealed class CompiledCacheMetadataTests
 
         await using var write = File.Create(path);
         await JsonSerializer.SerializeAsync(write, replace(verification), JsonOptions);
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dotboxd-cache-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
     }
 }

@@ -1,4 +1,3 @@
-using System.Text;
 using DotBoxD.Queryable.Translation;
 
 namespace DotBoxD.Queryable.Text;
@@ -12,58 +11,58 @@ internal enum QueryTokenKind
     End,
 }
 
-internal readonly record struct QueryToken(QueryTokenKind Kind, string Text);
+// Only materialize a string when the AST or a diagnostic needs it.
+internal readonly record struct QueryToken(QueryTokenKind Kind, string Source, int Start, int Length)
+{
+    public static QueryToken End { get; } = new(QueryTokenKind.End, string.Empty, 0, 0);
+    public ReadOnlySpan<char> Span => Source.AsSpan(Start, Length);
+    public string Text => Source.Substring(Start, Length);
+}
 
 /// <summary>Lexes the query text DSL into tokens; raises <see cref="QueryTranslationException"/> on bad input.</summary>
 internal static class QueryTextTokenizer
 {
-    public static IReadOnlyList<QueryToken> Tokenize(string text)
+    public static QueryToken Next(string text, ref int index)
     {
-        var tokens = new List<QueryToken>();
-        var index = 0;
-        while (index < text.Length)
+        while (index < text.Length && char.IsWhiteSpace(text[index]))
         {
-            var c = text[index];
-            if (char.IsWhiteSpace(c))
-            {
-                index++;
-                continue;
-            }
-
-            tokens.Add(LexToken(text, ref index));
+            index++;
         }
 
-        tokens.Add(new QueryToken(QueryTokenKind.End, string.Empty));
-        return tokens;
+        return index == text.Length ? QueryToken.End : LexToken(text, ref index);
     }
 
     private static QueryToken LexToken(string text, ref int index)
     {
         var c = text[index];
+        var start = index;
         if (IsSingleCharacterSymbol(c))
         {
             index++;
-            return new QueryToken(QueryTokenKind.Symbol, c.ToString());
+            return new QueryToken(QueryTokenKind.Symbol, text, start, 1);
         }
 
-        if (TryLexOperator(text, ref index, out var op))
+        if (TryLexOperator(text, ref index))
         {
-            return new QueryToken(QueryTokenKind.Symbol, op);
+            return new QueryToken(QueryTokenKind.Symbol, text, start, index - start);
         }
 
         if (c == '"')
         {
-            return new QueryToken(QueryTokenKind.String, LexString(text, ref index));
+            var value = LexString(text, ref index);
+            return new QueryToken(QueryTokenKind.String, value, 0, value.Length);
         }
 
         if (CanStartNumber(c))
         {
-            return new QueryToken(QueryTokenKind.Number, LexNumber(text, ref index));
+            LexNumber(text, ref index);
+            return new QueryToken(QueryTokenKind.Number, text, start, index - start);
         }
 
         if (CanStartWord(c))
         {
-            return new QueryToken(QueryTokenKind.Word, LexWord(text, ref index));
+            LexWord(text, ref index);
+            return new QueryToken(QueryTokenKind.Word, text, start, index - start);
         }
 
         throw new QueryTranslationException($"Unexpected character '{c}' at position {index} in query text.");
@@ -78,20 +77,18 @@ internal static class QueryTextTokenizer
     private static bool CanStartWord(char c)
         => char.IsLetter(c) || c == '_';
 
-    private static bool TryLexOperator(string text, ref int index, out string op)
+    private static bool TryLexOperator(string text, ref int index)
     {
         var c = text[index];
         var next = index + 1 < text.Length ? text[index + 1] : '\0';
         if (IsTwoCharacterOperator(c, next))
         {
-            op = text.Substring(index, 2);
             index += 2;
             return true;
         }
 
         if (IsSingleCharacterOperator(c))
         {
-            op = c.ToString();
             index++;
             return true;
         }
@@ -101,7 +98,6 @@ internal static class QueryTextTokenizer
             throw new QueryTranslationException($"Unexpected '=' at position {index}; use '==' for equality.");
         }
 
-        op = string.Empty;
         return false;
     }
 
@@ -119,50 +115,72 @@ internal static class QueryTextTokenizer
 
     private static string LexString(string text, ref int index)
     {
-        var builder = new StringBuilder();
-        index++; // opening quote
-        while (index < text.Length)
+        var start = index + 1; // opening quote
+        var length = text.AsSpan(start).IndexOfAny('"', '\\');
+        if (length < 0)
         {
-            var c = text[index++];
-            if (c == '\\' && index < text.Length)
-            {
-                var escaped = text[index++];
-                if (escaped is not ('"' or '\\'))
-                {
-                    throw new QueryTranslationException(
-                        $"Unsupported string escape '\\{escaped}' at position {index - 2}; only '\\\"' and '\\\\' are supported.");
-                }
+            throw new QueryTranslationException("Unterminated string literal in query text.");
+        }
 
-                builder.Append(escaped);
+        var position = start + length;
+        var escapes = 0;
+        while (position < text.Length)
+        {
+            var c = text[position++];
+            if (c == '"')
+            {
+                index = position;
+                var content = text.AsSpan(start, index - start - 1);
+                return escapes == 0 ? content.ToString() : Unescape(content, escapes);
+            }
+
+            if (c != '\\')
+            {
                 continue;
             }
 
-            if (c == '\\')
+            if (position == text.Length)
             {
                 throw new QueryTranslationException("Unterminated string escape in query text.");
             }
 
-            if (c == '"')
+            var escaped = text[position++];
+            if (escaped is not ('"' or '\\'))
             {
-                return builder.ToString();
+                throw new QueryTranslationException(
+                    $"Unsupported string escape '\\{escaped}' at position {position - 2}; only '\\\"' and '\\\\' are supported.");
             }
 
-            builder.Append(c);
+            escapes++;
         }
 
         throw new QueryTranslationException("Unterminated string literal in query text.");
     }
 
+    // LexString already verified each escape. Drop its leading slash when copying to the final string.
+    private static string Unescape(ReadOnlySpan<char> content, int escapes)
+        => string.Create(content.Length - escapes, content, static (result, source) =>
+        {
+            var next = 0;
+            foreach (ref var character in result)
+            {
+                if (source[next] == '\\')
+                {
+                    next++;
+                }
+
+                character = source[next++];
+            }
+        });
+
     // Numbers: optional leading '-', digits/'.', and an optional well-formed exponent (e/E [+/-] digits) so
     // round-trip ("R") doubles such as 1E+21 or 1.5E-10 re-tokenize as a single Number.
-    private static string LexNumber(string text, ref int index)
+    private static void LexNumber(string text, ref int index)
     {
-        var start = index;
         ConsumeLeadingMinus(text, ref index);
         ConsumeNumberBody(text, ref index);
         ConsumeExponent(text, ref index);
         ConsumeNumericSuffix(text, ref index);
-        return text[start..index];
     }
 
     private static void ConsumeLeadingMinus(string text, ref int index)
@@ -229,14 +247,11 @@ internal static class QueryTextTokenizer
         return after < text.Length && (char.IsLetterOrDigit(text[after]) || text[after] == '_');
     }
 
-    private static string LexWord(string text, ref int index)
+    private static void LexWord(string text, ref int index)
     {
-        var start = index;
         while (index < text.Length && (char.IsLetterOrDigit(text[index]) || text[index] is '_' or '.'))
         {
             index++;
         }
-
-        return text[start..index];
     }
 }

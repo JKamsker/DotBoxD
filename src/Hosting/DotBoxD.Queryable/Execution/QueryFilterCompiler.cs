@@ -84,7 +84,7 @@ public static class QueryFilterCompiler
         Expression Compare(Expression actual) => lookup is null
             ? Expression.Call(IsAnyEqualMethod, Expression.Convert(actual, typeof(object)),
                 Expression.Constant(filter.Values, typeof(IReadOnlyList<QueryValue>)), Expression.Constant(filter.IgnoreCase))
-            : Expression.Call(Expression.Constant(lookup), nameof(QueryMembershipLookup.Contains), Type.EmptyTypes,
+            : lookup.TryBuildTyped(actual) ?? Expression.Call(Expression.Constant(lookup), nameof(QueryMembershipLookup.Contains), Type.EmptyTypes,
                 Expression.Convert(actual, typeof(object)));
         var fallback = Compare(Read(filter, target, reader));
         return QueryMemberCompiler.TryBuild(reader, filter.Field, target, Compare, fallback) ?? fallback;

@@ -68,10 +68,10 @@ public static class GeneratedServiceRegistry
             throw new ArgumentNullException(nameof(dispatcherFactory));
         }
 
-        GeneratedServiceMetadataValidator.ValidateForRegistration<TService>(service, nameof(service));
+        var snapshot = GeneratedServiceCatalogSnapshot.ForRegistration<TService>(service);
 
         GeneratedServiceRegistrationStore.Register(typeof(TService),
-            invoker => proxyFactory(invoker)!, dispatcherFactory, service);
+            invoker => proxyFactory(invoker)!, dispatcherFactory, snapshot);
     }
 
     /// <summary>

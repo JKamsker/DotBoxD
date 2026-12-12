@@ -18,7 +18,7 @@ public sealed class CompiledCacheRootGuardTests
     [Fact]
     public void Persistent_cache_accepts_private_temp_root()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
 
         var cache = new PersistentCompiledArtifactCache(temp.Path);
 
@@ -33,7 +33,7 @@ public sealed class CompiledCacheRootGuardTests
             return;
         }
 
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         File.SetUnixFileMode(
             temp.Path,
             UnixFileMode.UserRead |
@@ -54,7 +54,7 @@ public sealed class CompiledCacheRootGuardTests
             return;
         }
 
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         GrantEveryoneWrite(temp.Path);
 
         var ex = Assert.Throws<SandboxRuntimeException>(() => new PersistentCompiledArtifactCache(temp.Path));
@@ -65,8 +65,8 @@ public sealed class CompiledCacheRootGuardTests
     [Fact]
     public void Persistent_cache_rejects_reparse_point_entry_shards()
     {
-        using var temp = TempDirectory.Create();
-        using var outside = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
+        using var outside = new TemporaryCacheDirectory();
         var cache = new PersistentCompiledArtifactCache(temp.Path);
         var link = Path.Combine(temp.Path, "aa");
         Assert.True(
@@ -88,8 +88,8 @@ public sealed class CompiledCacheRootGuardTests
     [Fact]
     public async Task Persistent_cache_rejects_reparse_point_lock_directory()
     {
-        using var temp = TempDirectory.Create();
-        using var outside = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
+        using var outside = new TemporaryCacheDirectory();
         var link = Path.Combine(temp.Path, ".locks");
         Assert.True(
             TryCreateDirectoryLink(link, outside.Path),
@@ -111,8 +111,8 @@ public sealed class CompiledCacheRootGuardTests
     [Fact]
     public async Task Persistent_cache_rejects_reparse_point_quarantine_directory()
     {
-        using var temp = TempDirectory.Create();
-        using var outside = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
+        using var outside = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync(SandboxTestHost.PureScoreJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create().WithFuel(1_000).Build());
@@ -234,29 +234,5 @@ public sealed class CompiledCacheRootGuardTests
             PropagationFlags.None,
             AccessControlType.Allow));
         info.SetAccessControl(security);
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-cache-root-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
     }
 }

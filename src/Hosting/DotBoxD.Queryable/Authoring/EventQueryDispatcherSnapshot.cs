@@ -25,19 +25,20 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
 
     public EventQuerySubscriptionEntry<TEvent>[] Broad => _broad;
     public EventQueryRoutingGroup<TEvent>[] Groups => _groups;
-    public EventQueryDispatcherSnapshot<TEvent> With(EventQuerySubscriptionEntry<TEvent> entry)
+    public EventQueryDispatcherSnapshot<TEvent> With(
+        EventQuerySubscriptionEntry<TEvent> entry, ReadOnlySpan<EventQueryRoutingKey> keys)
     {
         entry.RegistrationOrder = _nextOrder;
-        if (!entry.IsRoutable)
+        if (keys.IsEmpty)
         {
             return new([.. _broad, entry], _groups, _nextOrder + 1);
         }
 
-        var (paths, groupKey, key) = Route(entry);
-        var index = Array.FindIndex(_groups, group => group.Key == groupKey);
+        var (paths, key) = Route(keys);
+        var index = FindGroupIndex(paths);
         if (index < 0)
         {
-            return new(_broad, [.. _groups, new EventQueryRoutingGroup<TEvent>(groupKey, paths).With(key, entry)], _nextOrder + 1);
+            return new(_broad, [.. _groups, new EventQueryRoutingGroup<TEvent>(paths).With(key, entry)], _nextOrder + 1);
         }
 
         var groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
@@ -47,59 +48,83 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
 
     public EventQueryDispatcherSnapshot<TEvent> Without(EventQuerySubscriptionEntry<TEvent> entry)
     {
-        if (!entry.IsRoutable)
+        if (entry.RegisteredRoute is not { } route)
         {
-            return new(_broad.Where(candidate => !ReferenceEquals(candidate, entry)).ToArray(), _groups, _nextOrder);
+            return new(RemoveAt(_broad, Array.IndexOf(_broad, entry)), _groups, _nextOrder);
         }
 
-        var (_, groupKey, key) = Route(entry);
-        var index = Array.FindIndex(_groups, group => group.Key == groupKey);
-        var updated = _groups[index].Without(key, entry);
-        var groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
+        var index = FindGroupIndex(route.Paths);
+        var updated = _groups[index].Without(route.CompositeKey, entry);
+        EventQueryRoutingGroup<TEvent>[] groups;
         if (updated is null)
         {
-            groups = groups.Where((_, i) => i != index).ToArray();
+            groups = RemoveAt(_groups, index);
         }
         else
         {
+            groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
             groups[index] = updated;
-            Array.Sort(groups, static (left, right) => left.FirstRegistrationOrder.CompareTo(right.FirstRegistrationOrder));
+            if (updated.FirstRegistrationOrder != _groups[index].FirstRegistrationOrder)
+            {
+                Array.Sort(groups, static (left, right) => left.FirstRegistrationOrder.CompareTo(right.FirstRegistrationOrder));
+            }
         }
 
         return new(_broad, groups, _nextOrder);
     }
 
-    private static (EventQueryRoutingPath[] Paths, string GroupKey, string Key) Route(EventQuerySubscriptionEntry<TEvent> entry)
+    private int FindGroupIndex(EventQueryRoutingPath[] paths)
     {
-        var paths = entry.RoutingKeys.Select(key => new EventQueryRoutingPath(key.Path, key.NumericRouting))
-            .OrderBy(path => path.Path, StringComparer.Ordinal).ToArray();
-        var groupKey = string.Join(Separator, paths.Select(path => $"{path.NumericRouting}:{path.Path}"));
-        return (paths, groupKey, CompositeKey(entry, paths));
+        for (var i = 0; i < _groups.Length; i++)
+        {
+            // The group identity includes each path's numeric comparison domain.
+            if (_groups[i].Paths.AsSpan().SequenceEqual(paths))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
-    // Reused on the hot TryEventKey path; nested same-thread calls allocate their own builder.
-    [ThreadStatic] private static StringBuilder? _eventKeyBuilder;
-    [ThreadStatic] private static bool _eventKeyBuilderInUse;
-
-    private static string CompositeKey(EventQuerySubscriptionEntry<TEvent> entry, EventQueryRoutingPath[] sortedPaths)
+    private static T[] RemoveAt<T>(T[] source, int index)
     {
-        var builder = new StringBuilder();
-        foreach (var path in sortedPaths)
+        if (source.Length == 1)
         {
-            var key = entry.RoutingKeys.First(k => k.Path == path.Path);
+            return [];
+        }
+
+        var result = new T[source.Length - 1];
+        Array.Copy(source, result, index);
+        Array.Copy(source, index + 1, result, index, result.Length - index);
+        return result;
+    }
+
+    private static (EventQueryRoutingPath[] Paths, string Key) Route(ReadOnlySpan<EventQueryRoutingKey> keys)
+    {
+        var paths = new EventQueryRoutingPath[keys.Length];
+        var builder = new StringBuilder();
+        for (var i = 0; i < keys.Length; i++)
+        {
+            var key = keys[i];
+            paths[i] = new EventQueryRoutingPath(key.Path, key.NumericRouting);
             key.AppendValueToken(builder);
             builder.Append(Separator);
         }
 
-        return builder.ToString();
+        return (paths, builder.ToString());
     }
 
-    public static bool TryEventKey(
-        EventQueryRoutingPath[] sortedPaths,
+    // Reused on the hot TryGetBucket path; nested same-thread calls allocate their own builder.
+    [ThreadStatic] private static StringBuilder? _eventKeyBuilder;
+    [ThreadStatic] private static bool _eventKeyBuilderInUse;
+
+    public static bool TryGetBucket(
+        EventQueryRoutingGroup<TEvent> group,
         TEvent e,
         MemberValueReader reader,
         CancellationToken cancellationToken,
-        out string key)
+        out List<EventQuerySubscriptionEntry<TEvent>> bucket)
     {
         var reuseThreadBuilder = !_eventKeyBuilderInUse;
         var builder = reuseThreadBuilder ? _eventKeyBuilder ??= new StringBuilder() : new StringBuilder();
@@ -111,26 +136,24 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         try
         {
             builder.Clear();
-            foreach (var path in sortedPaths)
+            foreach (var path in group.Paths)
             {
                 var value = reader.Read(e!, path.Path);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!EventQueryRoutingKey.TryFromRuntime(path.Path, value, path.NumericRouting, out var runtimeKey))
+                if (!EventQueryRoutingKey.TryAppendRuntimeValue(builder, value, path.NumericRouting))
                 {
-                    key = string.Empty;
+                    bucket = null!;
                     return false;
                 }
 
-                runtimeKey.AppendValueToken(builder);
                 builder.Append(Separator);
             }
 
-            key = builder.ToString();
-            return true;
+            return group.TryGet(builder, out bucket);
         }
         catch (InvalidOperationException)
         {
-            key = string.Empty;
+            bucket = null!;
             return false;
         }
         finally

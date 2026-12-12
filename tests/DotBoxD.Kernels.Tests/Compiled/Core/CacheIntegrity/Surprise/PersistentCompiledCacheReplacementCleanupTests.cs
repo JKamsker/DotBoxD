@@ -15,7 +15,7 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
     [Fact]
     public void Publisher_moves_file_entries_as_previous_cache_entries()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var finalPath = Path.Combine(temp.Path, "entry.dll");
         var previousPath = Path.Combine(temp.Path, "old-entry.dll");
         File.WriteAllText(finalPath, "cached");
@@ -35,7 +35,7 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
     [Fact]
     public void Publisher_leaves_missing_entries_unmoved()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var finalPath = Path.Combine(temp.Path, "missing-entry");
         var previousPath = Path.Combine(temp.Path, "old-missing-entry");
 
@@ -52,7 +52,7 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
     [Fact]
     public void Publisher_restores_directory_entries_as_previous_cache_entries()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var finalPath = Path.Combine(temp.Path, "entry");
         var previousPath = Path.Combine(temp.Path, "old-entry");
         Directory.CreateDirectory(previousPath);
@@ -68,7 +68,7 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
     [Fact]
     public void Publisher_deletes_supported_entry_shapes()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var filePath = Path.Combine(temp.Path, "entry.dll");
         var directoryPath = Path.Combine(temp.Path, "entry");
         var nestedPath = Path.Combine(directoryPath, "module.dll");
@@ -87,7 +87,7 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
     [Fact]
     public void Publisher_rejects_malformed_entry_shapes()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var entryPath = Path.Combine(temp.Path, "entry");
         Directory.CreateDirectory(entryPath);
 
@@ -114,7 +114,7 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
             return;
         }
 
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var plan = await PreparePlanAsync();
         var cache = new PersistentCompiledArtifactCache(temp.Path);
         var first = CreateWriteFixture(plan, value: 11);
@@ -222,28 +222,4 @@ public sealed class PersistentCompiledCacheReplacementCleanupTests
         ArtifactManifest Manifest,
         VerificationResult Verification,
         VerificationPolicy Policy);
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-cache-replacement-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-    }
 }

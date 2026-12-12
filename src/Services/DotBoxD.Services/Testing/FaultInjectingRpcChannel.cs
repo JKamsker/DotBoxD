@@ -12,7 +12,8 @@ public enum RpcChannelOperation
 
 /// <summary>
 /// Wraps a channel and invokes a deterministic hook before each send or receive. The hook may delay,
-/// cancel, disconnect, or throw to exercise consumer recovery paths.
+/// cancel, disconnect, or throw to exercise consumer recovery paths. Pre-canceled calls do not
+/// advance operation counts. Cancellation during a hook or transform stops the inner operation.
 /// </summary>
 public sealed class FaultInjectingRpcChannel : IRpcChannel
 {
@@ -47,17 +48,21 @@ public sealed class FaultInjectingRpcChannel : IRpcChannel
 
     public async Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var operation = Interlocked.Increment(ref _sends);
         await _beforeOperation(RpcChannelOperation.Send, operation, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var transformed = await _transformSend(data, operation, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         await _inner.SendAsync(transformed, ct).ConfigureAwait(false);
     }
 
     public async Task<Payload> ReceiveAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var operation = Interlocked.Increment(ref _receives);
         await _beforeOperation(RpcChannelOperation.Receive, operation, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         return await _inner.ReceiveAsync(ct).ConfigureAwait(false);
     }
 

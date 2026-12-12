@@ -12,7 +12,7 @@ public sealed class CompiledCacheEntrypointTests
     [Fact]
     public async Task Compiled_cache_key_includes_entrypoint()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var host = SandboxTestHost.Create(compiler: true, compilerCache: temp.Path);
         var module = await host.ImportJsonAsync("""
         {
@@ -60,26 +60,4 @@ public sealed class CompiledCacheEntrypointTests
 
     private static string CacheKey(ExecutionPlan plan, string entrypoint)
         => CacheKeyBuilder.Build(plan, entrypoint, VerificationPolicy.BoxedValueDefaults(), optimize: false);
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dotboxd-cache-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-    }
 }

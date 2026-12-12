@@ -76,7 +76,7 @@ public sealed class QueryFilterJsonConverter : JsonConverter<QueryFilter>
 
     private static QueryFilter ReadElement(JsonElement element, JsonSerializerOptions options)
     {
-        var kind = Deserialize<QueryFilterKind>(element, "kind", options);
+        var kind = QueryEnumJson.Read<QueryFilterKind>(element, "kind", options);
         var ignoreCase = element.TryGetProperty("ignoreCase", out var ic) && ic.GetBoolean();
         RejectInactiveArmProperties(element, kind);
         return kind switch
@@ -84,7 +84,7 @@ public sealed class QueryFilterJsonConverter : JsonConverter<QueryFilter>
             QueryFilterKind.MatchAll => QueryFilter.MatchAll,
             QueryFilterKind.Compare => QueryFilter.Compare(
                 RequiredString(element, "path"),
-                Deserialize<QueryComparisonOperator>(element, "op", options),
+                QueryEnumJson.Read<QueryComparisonOperator>(element, "op", options),
                 ReadValue(element, "value", options),
                 ignoreCase),
             QueryFilterKind.In => QueryFilter.In(
@@ -175,10 +175,6 @@ public sealed class QueryFilterJsonConverter : JsonConverter<QueryFilter>
 
     private static QueryValue ReadValue(JsonElement element, string property, JsonSerializerOptions options)
         => RequiredProperty(element, property).Deserialize<QueryValue>(options) ?? QueryValue.Null;
-
-    private static T Deserialize<T>(JsonElement element, string property, JsonSerializerOptions options)
-        => RequiredProperty(element, property).Deserialize<T>(options)
-            ?? throw new JsonException($"Query filter property '{property}' could not be read.");
 
     private static string RequiredString(JsonElement element, string property)
         => RequiredProperty(element, property).GetString()

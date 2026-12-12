@@ -127,13 +127,7 @@ public sealed class Fix_CMP_0015_Tests
         public string Path { get; }
 
         public static TempCacheRoot CreateEmpty()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-cmp0015-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            return new TempCacheRoot(path);
-        }
+            => new(Directory.CreateTempSubdirectory("dotboxd-cmp0015-").FullName);
 
         public void Dispose()
         {

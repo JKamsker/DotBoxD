@@ -2,31 +2,26 @@ namespace DotBoxD.Queryable.Ast;
 
 internal static class QueryAstSnapshot
 {
-    public static QueryFilter Filter(QueryFilter filter)
+    public static QueryFilter Filter(QueryFilter filter) => filter.HasDefaultCollections ? filter : filter with
     {
-        var snapshot = new QueryFilter
-        {
-            Kind = filter.Kind,
-            Field = filter.Field,
-            Value = filter.Value,
-            Values = Array.AsReadOnly([.. filter.Values]),
-            Children = SnapshotChildren(filter.Children),
-            IgnoreCase = filter.IgnoreCase,
-        };
+        Values = filter.Values.Count == 0
+            ? []
+            : filter.Values as QueryValueSnapshot ?? new QueryValueSnapshot([.. filter.Values]),
+        Children = SnapshotChildren(filter.Children),
+    };
 
-        return filter.HasOperator ? snapshot with { Operator = filter.Operator } : snapshot;
-    }
-
-    public static QueryProjection Projection(QueryProjection projection) => new()
+    public static QueryProjection Projection(QueryProjection projection) => projection with
     {
-        Kind = projection.Kind,
-        Path = projection.Path,
-        TypeName = projection.TypeName,
         Fields = Array.AsReadOnly([.. projection.Fields]),
     };
 
     private static IReadOnlyList<QueryFilter> SnapshotChildren(IReadOnlyList<QueryFilter> children)
     {
+        if (children.Count == 0)
+        {
+            return [];
+        }
+
         var snapshot = new QueryFilter[children.Count];
         for (var i = 0; i < children.Count; i++)
         {

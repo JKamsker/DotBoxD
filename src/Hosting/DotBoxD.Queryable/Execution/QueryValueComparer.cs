@@ -120,7 +120,7 @@ public static partial class QueryValueComparer
     // Exact decimal view of an exact-numeric runtime value (all integral types incl. full-range ulong, decimal,
     // and enums by their underlying value). Returns false for float/double/bool/string/null so those fall back
     // to a double comparison. bool is explicitly excluded (Convert.ToDecimal(true) would yield 1m).
-    private static bool TryToDecimal(object? value, out decimal result)
+    internal static bool TryToDecimal(object? value, out decimal result)
     {
         switch (value)
         {
@@ -136,7 +136,7 @@ public static partial class QueryValueComparer
         }
     }
 
-    private static bool TryToDouble(object? value, out double result)
+    internal static bool TryToDouble(object? value, out double result)
     {
         switch (value)
         {
@@ -170,7 +170,7 @@ public static partial class QueryValueComparer
     // Normalizes DateTime/DateTimeOffset/DateOnly to UTC ticks with the same policy as QueryValue.TryFromObject
     // so a captured literal and a runtime member compare consistently: DateTimeOffset by its instant, DateTime
     // by its raw clock ticks (Kind ignored, as C# DateTime ==/</Equals do), DateOnly as midnight.
-    private static bool TryToInstantTicks(object? value, out long ticks)
+    internal static bool TryToInstantTicks(object? value, out long ticks)
     {
         switch (value)
         {

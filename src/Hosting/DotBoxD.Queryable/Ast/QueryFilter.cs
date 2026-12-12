@@ -41,6 +41,9 @@ public sealed record QueryFilter
     /// <summary>The operands for <see cref="QueryFilterKind.And"/>/<see cref="QueryFilterKind.Or"/>/<see cref="QueryFilterKind.Not"/> nodes.</summary>
     public IReadOnlyList<QueryFilter> Children { get; init; } = NoChildren;
 
+    // An empty caller-owned list could grow later. Only the model defaults can be shared unconditionally.
+    internal bool HasDefaultCollections => ReferenceEquals(Values, NoValues) && ReferenceEquals(Children, NoChildren);
+
     /// <summary>Whether a string comparison should ignore case (ordinal-ignore-case).</summary>
     public bool IgnoreCase { get; init; }
 
@@ -55,6 +58,11 @@ public sealed record QueryFilter
         bool ignoreCase = false)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (!QueryFilterInvariants.IsKnownCompareOperator(op))
+        {
+            throw new ArgumentOutOfRangeException(nameof(op), op, "Unsupported query comparison operator.");
+        }
+
         return new QueryFilter
         {
             Kind = QueryFilterKind.Compare,

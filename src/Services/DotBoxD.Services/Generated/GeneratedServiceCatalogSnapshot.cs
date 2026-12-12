@@ -11,60 +11,49 @@ internal static class GeneratedServiceCatalogSnapshot
     {
         var snapshot = new GeneratedService[services.Count];
         var serviceNames = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < services.Count; i++)
+        for (var i = 0; i < snapshot.Length; i++)
         {
-            GeneratedServiceMetadataValidator.Validate(services[i], nameof(services), validateImplementationTypes);
-            if (!serviceNames.Add(services[i].ServiceName))
+            var service = SnapshotCore(services[i]);
+            GeneratedServiceMetadataValidator.Validate(service, nameof(services), validateImplementationTypes);
+            if (!serviceNames.Add(service.ServiceName))
             {
                 throw new ArgumentException(
-                    $"Generated service catalog contains duplicate service name '{services[i].ServiceName}'.",
+                    $"Generated service catalog contains duplicate service name '{service.ServiceName}'.",
                     nameof(services));
             }
-            snapshot[i] = SnapshotCore(services[i]);
+            snapshot[i] = service;
         }
 
         return Array.AsReadOnly(snapshot);
     }
 
-    public static GeneratedService Snapshot(GeneratedService service)
+    public static GeneratedService ForRegistration<TService>(GeneratedService service)
+        where TService : class
     {
-        GeneratedServiceMetadataValidator.Validate(service, nameof(service));
-        return SnapshotCore(service);
+        var snapshot = SnapshotCore(service);
+        GeneratedServiceMetadataValidator.ValidateForRegistration<TService>(snapshot, nameof(service));
+        return snapshot;
     }
 
+    // Validate the captured values, never a second read of caller-owned collections.
+    // Preserve malformed null collections for the validator's existing diagnostics.
     private static GeneratedService SnapshotCore(GeneratedService service)
-        => service with { Methods = SnapshotMethods(service.Methods) };
-
-    private static IReadOnlyList<GeneratedMethod> SnapshotMethods(IReadOnlyList<GeneratedMethod>? methods)
     {
-        if (methods is null || methods.Count == 0)
+        if (service.Methods is null)
         {
-            return Array.Empty<GeneratedMethod>();
+            return service;
         }
 
-        var snapshot = new GeneratedMethod[methods.Count];
-        for (var i = 0; i < methods.Count; i++)
+        var methods = service.Methods.ToArray();
+        for (var i = 0; i < methods.Length; i++)
         {
-            var method = methods[i];
-            snapshot[i] = method with { Parameters = SnapshotParameters(method.Parameters) };
+            var parameters = methods[i].Parameters;
+            if (parameters is not null)
+            {
+                methods[i] = methods[i] with { Parameters = Array.AsReadOnly(parameters.ToArray()) };
+            }
         }
 
-        return Array.AsReadOnly(snapshot);
-    }
-
-    private static IReadOnlyList<GeneratedParameter> SnapshotParameters(IReadOnlyList<GeneratedParameter>? parameters)
-    {
-        if (parameters is null || parameters.Count == 0)
-        {
-            return Array.Empty<GeneratedParameter>();
-        }
-
-        var snapshot = new GeneratedParameter[parameters.Count];
-        for (var i = 0; i < parameters.Count; i++)
-        {
-            snapshot[i] = parameters[i];
-        }
-
-        return Array.AsReadOnly(snapshot);
+        return service with { Methods = Array.AsReadOnly(methods) };
     }
 }

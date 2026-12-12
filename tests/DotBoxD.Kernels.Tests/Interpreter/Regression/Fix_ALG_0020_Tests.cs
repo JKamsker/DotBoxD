@@ -1,4 +1,3 @@
-using System.Globalization;
 using DotBoxD.Kernels.Compiler;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
@@ -15,7 +14,7 @@ public sealed class Fix_ALG_0020_Tests
     [Fact]
     public async Task Persistent_cache_hit_does_not_re_run_generated_assembly_verifier()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var (cache, plan, cacheKey) = await SeedVerifiedEntryAsync(temp.Path);
         var verifier = new CountingVerifier();
 
@@ -35,7 +34,7 @@ public sealed class Fix_ALG_0020_Tests
     [Fact]
     public async Task Persistent_cache_hit_reuses_the_cached_verification_record()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var (cache, plan, cacheKey) = await SeedVerifiedEntryAsync(temp.Path);
         var verifier = new CountingVerifier();
 
@@ -57,7 +56,7 @@ public sealed class Fix_ALG_0020_Tests
     [Fact]
     public async Task Tampered_cached_module_fails_closed_without_invoking_verifier()
     {
-        using var temp = TempDirectory.Create();
+        using var temp = new TemporaryCacheDirectory();
         var (cache, plan, cacheKey) = await SeedVerifiedEntryAsync(temp.Path);
         var modulePath = Path.Combine(cache.EntryPath(cacheKey), "module.dll");
         var bytes = await File.ReadAllBytesAsync(modulePath);
@@ -114,30 +113,6 @@ public sealed class Fix_ALG_0020_Tests
         {
             VerifyCalls++;
             return new GeneratedAssemblyVerifier().VerifyAsync(assemblyBytes, manifest, policy, cancellationToken);
-        }
-    }
-
-    private sealed class TempDirectory : IDisposable
-    {
-        private TempDirectory(string path) => Path = path;
-
-        public string Path { get; }
-
-        public static TempDirectory Create()
-        {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "dotboxd-alg0020-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(path);
-            return new TempDirectory(path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
         }
     }
 }
