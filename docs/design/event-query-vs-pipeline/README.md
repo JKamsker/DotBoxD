@@ -121,6 +121,18 @@ Non-finite captured literals remain unsupported by the portable value format.
 
 ## Collection membership
 
+For repeated evaluation, compile the captured filter once with
+`QueryFilterCompiler.Compile(document.Filter, new MemberValueReader(typeof(Order)))`.
+The compiler can index a snapshot of eight or more candidates when the non-null entries are
+all strings, GUIDs, exact numbers, or floating-point numbers. A null matches only null.
+Mixing exact and floating-point literals keeps the per-candidate comparisons so that distinct
+integers above `2^53` retain their precision. Assigning a caller-owned list directly to
+`QueryFilter.Values` also keeps the scan because later mutations must remain visible.
+
+Run `dotnet run -c Release --project benchmarks/DotBoxD.Kernels.Benchmarks -- --probe-query-hot-paths`
+to measure compiled membership and event routing after warmup. Use `--probe-query-churn`
+to measure the cost of registering and removing subscriptions.
+
 `Contains` captures collection values into a portable membership filter. Custom implementations reached
 through collection interfaces, virtual methods, or framework wrappers are rejected: their executable
 membership rules cannot be represented by that list of values. Default/ordinal framework collections

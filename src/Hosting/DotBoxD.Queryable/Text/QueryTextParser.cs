@@ -14,34 +14,52 @@ internal static class QueryTextParser
 
     public static QueryFilter Parse(string text)
     {
-        var cursor = new Cursor(QueryTextTokenizer.Tokenize(text));
-        var filter = ParseOr(cursor, depth: 0);
-        cursor.ExpectEnd();
-        return filter;
+        var cursor = new Cursor(text);
+        cursor.Advance();
+        try
+        {
+            var filter = ParseOr(cursor, depth: 0);
+            cursor.ExpectEnd();
+            return filter;
+        }
+        catch (QueryTranslationException)
+        {
+            // Lexical errors anywhere in the input take precedence over parser errors.
+            while (cursor.Current.Kind != QueryTokenKind.End)
+            {
+                cursor.Advance();
+            }
+
+            throw;
+        }
     }
 
     private static QueryFilter ParseOr(Cursor cursor, int depth)
     {
         EnsureDepth(depth);
-        var terms = new List<QueryFilter> { ParseAnd(cursor, depth + 1) };
+        var first = ParseAnd(cursor, depth + 1);
+        List<QueryFilter>? terms = null;
         while (cursor.TryConsumeKeywordOrSymbol("or", "||"))
         {
+            terms ??= new List<QueryFilter> { first };
             terms.Add(ParseAnd(cursor, depth + 1));
         }
 
-        return terms.Count == 1 ? terms[0] : QueryFilter.Or(terms);
+        return terms is null ? first : QueryFilter.Or(terms);
     }
 
     private static QueryFilter ParseAnd(Cursor cursor, int depth)
     {
         EnsureDepth(depth);
-        var terms = new List<QueryFilter> { ParseUnary(cursor, depth + 1) };
+        var first = ParseUnary(cursor, depth + 1);
+        List<QueryFilter>? terms = null;
         while (cursor.TryConsumeKeywordOrSymbol("and", "&&"))
         {
+            terms ??= new List<QueryFilter> { first };
             terms.Add(ParseUnary(cursor, depth + 1));
         }
 
-        return terms.Count == 1 ? terms[0] : QueryFilter.And(terms);
+        return terms is null ? first : QueryFilter.And(terms);
     }
 
     private static QueryFilter ParseUnary(Cursor cursor, int depth)
@@ -95,14 +113,15 @@ internal static class QueryTextParser
     private static QueryFilter ParseIn(Cursor cursor, string path, bool ignoreCase)
     {
         cursor.ExpectSymbol("[");
-        var values = new List<QueryValue>();
-        if (!cursor.IsSymbol("]"))
+        if (cursor.TryConsumeSymbol("]"))
+        {
+            return QueryFilter.In(path, [], ignoreCase);
+        }
+
+        var values = new List<QueryValue> { ParseValue(cursor) };
+        while (cursor.TryConsumeSymbol(","))
         {
             values.Add(ParseValue(cursor));
-            while (cursor.TryConsumeSymbol(","))
-            {
-                values.Add(ParseValue(cursor));
-            }
         }
 
         cursor.ExpectSymbol("]");
@@ -112,52 +131,39 @@ internal static class QueryTextParser
     private static QueryValue ParseValue(Cursor cursor)
     {
         var token = cursor.Current;
-        switch (token.Kind)
-        {
-            case QueryTokenKind.String:
-                cursor.Advance();
-                return QueryValue.FromString(token.Text);
-            case QueryTokenKind.Number:
-                cursor.Advance();
-                return ParseNumber(token.Text);
-            case QueryTokenKind.Word:
-                return ParseWordValue(cursor, token);
-            default:
-                throw new QueryTranslationException("Expected a value in query text.");
-        }
-    }
-
-    private static QueryValue ParseWordValue(Cursor cursor, QueryToken token)
-    {
-        if (token.Text is "guid" or "ts")
-        {
-            return ParseTaggedValue(cursor, token.Text);
-        }
-
         cursor.Advance();
-        return token.Text switch
+        return token.Kind switch
         {
-            "true" => QueryValue.FromBoolean(true),
-            "false" => QueryValue.FromBoolean(false),
-            "null" => QueryValue.Null,
-            _ => throw new QueryTranslationException($"Expected a value but found '{token.Text}'."),
+            QueryTokenKind.String => QueryValue.FromString(token.Text),
+            QueryTokenKind.Number => ParseNumber(token.Span),
+            QueryTokenKind.Word => ParseWordValue(cursor, token.Span),
+            _ => throw new QueryTranslationException("Expected a value in query text."),
         };
     }
 
-    private static QueryValue ParseNumber(string raw) => raw[^1] switch
+    private static QueryValue ParseWordValue(Cursor cursor, ReadOnlySpan<char> word) => word switch
     {
-        'm' or 'M' => QueryValue.TryParseExactDecimal(raw.AsSpan()[..^1], out var dec)
+        "guid" or "ts" => ParseTaggedValue(cursor, word),
+        "true" => QueryValue.FromBoolean(true),
+        "false" => QueryValue.FromBoolean(false),
+        "null" => QueryValue.Null,
+        _ => throw new QueryTranslationException($"Expected a value but found '{word}'."),
+    };
+
+    private static QueryValue ParseNumber(ReadOnlySpan<char> raw) => raw[^1] switch
+    {
+        'm' or 'M' => QueryValue.TryParseExactDecimal(raw[..^1], out var dec)
             ? QueryValue.FromDecimal(dec)
             : throw new QueryTranslationException($"Invalid or inexact decimal '{raw}' in query text."),
-        'u' or 'U' => ulong.TryParse(raw.AsSpan()[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsigned)
+        'u' or 'U' => ulong.TryParse(raw[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsigned)
             ? QueryValue.FromUnsignedInteger(unsigned)
             : throw new QueryTranslationException($"Invalid unsigned integer '{raw}' in query text."),
         _ => ParseUnsuffixedNumber(raw),
     };
 
-    private static QueryValue ParseUnsuffixedNumber(string raw)
+    private static QueryValue ParseUnsuffixedNumber(ReadOnlySpan<char> raw)
     {
-        if (raw.AsSpan().ContainsAny('.', 'e', 'E'))
+        if (raw.ContainsAny('.', 'e', 'E'))
         {
             return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
                 ? QueryValue.FromNumber(number)
@@ -176,9 +182,8 @@ internal static class QueryTextParser
 
     // Tag-prefixed value literals: guid("…") and ts("…"). The quoted form keeps the value's '-'/':' from
     // tripping the number/operator lexers, and parsing always normalizes a timestamp to a UTC instant.
-    private static QueryValue ParseTaggedValue(Cursor cursor, string tag)
+    private static QueryValue ParseTaggedValue(Cursor cursor, ReadOnlySpan<char> tag)
     {
-        cursor.Advance(); // the tag word (guid/ts)
         cursor.ExpectSymbol("(");
         var inner = cursor.Current;
         if (inner.Kind != QueryTokenKind.String)
@@ -201,36 +206,32 @@ internal static class QueryTextParser
         };
     }
 
-    private sealed class Cursor(IReadOnlyList<QueryToken> tokens)
+    private sealed class Cursor(string input)
     {
         private int _position;
 
-        public QueryToken Current => tokens[_position];
+        public QueryToken Current { get; private set; }
 
-        public void Advance() => _position++;
-
-        public bool IsSymbol(string symbol) => Current is { Kind: QueryTokenKind.Symbol } t && t.Text == symbol;
-
-        public bool TryConsumeSymbol(string symbol)
+        public void Advance()
         {
-            if (IsSymbol(symbol))
-            {
-                Advance();
-                return true;
-            }
-
-            return false;
+            // Stop the diagnostic scan if lexing itself throws.
+            Current = QueryToken.End;
+            Current = QueryTextTokenizer.Next(input, ref _position);
         }
 
-        public bool TryConsumeKeyword(string keyword)
+        public bool TryConsumeSymbol(string symbol) => TryConsume(QueryTokenKind.Symbol, symbol);
+
+        public bool TryConsumeKeyword(string keyword) => TryConsume(QueryTokenKind.Word, keyword);
+
+        private bool TryConsume(QueryTokenKind kind, string value)
         {
-            if (Current is { Kind: QueryTokenKind.Word } t && t.Text == keyword)
+            if (Current.Kind != kind || !Current.Span.SequenceEqual(value))
             {
-                Advance();
-                return true;
+                return false;
             }
 
-            return false;
+            Advance();
+            return true;
         }
 
         public bool TryConsumeKeywordOrSymbol(string keyword, string symbol)
@@ -270,11 +271,11 @@ internal static class QueryTextParser
             return text;
         }
 
-        public string ExpectOperatorToken()
+        public ReadOnlySpan<char> ExpectOperatorToken()
         {
             if (Current.Kind is QueryTokenKind.Symbol or QueryTokenKind.Word)
             {
-                var text = Current.Text;
+                var text = Current.Span;
                 Advance();
                 return text;
             }

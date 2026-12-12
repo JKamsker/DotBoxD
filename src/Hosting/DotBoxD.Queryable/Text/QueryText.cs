@@ -29,7 +29,7 @@ public static class QueryText
             [QueryComparisonOperator.StringEndsWith] = "endswith"
         };
 
-    private static readonly IReadOnlyDictionary<string, QueryComparisonOperator> OperatorsByToken =
+    private static readonly Dictionary<string, QueryComparisonOperator> OperatorsByToken =
         OperatorTokens.ToDictionary(static pair => pair.Value, static pair => pair.Key, StringComparer.Ordinal);
 
     /// <summary>Formats a filter as DSL text.</summary>
@@ -51,6 +51,6 @@ public static class QueryText
             ? token
             : throw new ArgumentOutOfRangeException(nameof(op), op, "Unknown operator.");
 
-    internal static bool TryParseOperator(string token, out QueryComparisonOperator op)
-        => OperatorsByToken.TryGetValue(token, out op);
+    internal static bool TryParseOperator(ReadOnlySpan<char> token, out QueryComparisonOperator op)
+        => OperatorsByToken.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(token, out op);
 }

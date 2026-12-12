@@ -928,6 +928,7 @@ jobs:
             QueryRouteRegistrationTests = 3
             QueryRouteRemovalTests = 3
             QueryScalarJsonTests = 10
+            QueryTextParsingTests = 11
             QueryTypedMembershipTests = 13
             RemoteLocalHandlerRegistryCancellationTests = 9
             ResultHookSlotCancellationPrecedenceSurpriseTests = 2
