@@ -15,8 +15,9 @@ public sealed class MemberValueReader
 {
     private const BindingFlags MemberFlags = BindingFlags.Public | BindingFlags.Instance;
 
-    // A shared reader must not keep transient event types alive after their instances are gone.
-    private readonly ConditionalWeakTable<Type, ConcurrentDictionary<string, MemberInfo[]>> _chains = new();
+    // Only runtime readers need weak keys. A declared reader already owns its single root type.
+    private readonly ConditionalWeakTable<Type, MemberPaths>? _runtimePaths;
+    private MemberPaths? _declaredPaths;
     private readonly Type? _rootType;
 
     internal Type? DeclaredRootType => _rootType;
@@ -24,6 +25,7 @@ public sealed class MemberValueReader
     /// <summary>Creates a reader that resolves paths from each target's runtime type.</summary>
     public MemberValueReader()
     {
+        _runtimePaths = new();
     }
 
     /// <summary>
@@ -55,8 +57,8 @@ public sealed class MemberValueReader
             throw new ArgumentException($"The target must be an instance of '{type}'.", nameof(target));
         }
 
-        var chain = _chains.GetValue(type, static _ => new(StringComparer.Ordinal)).GetOrAdd(
-            path, static (currentPath, rootType) => ResolveChain(rootType, currentPath), type);
+        var paths = Volatile.Read(ref _declaredPaths) ?? GetOrCreatePaths(type, path);
+        var chain = paths.GetChain(type, path);
         object? current = target;
         foreach (var member in chain)
         {
@@ -86,8 +88,44 @@ public sealed class MemberValueReader
         return current;
     }
 
+    private MemberPaths GetOrCreatePaths(Type type, string path)
+    {
+        if (_runtimePaths is not null)
+        {
+            return _runtimePaths.GetOrAdd(type, static (root, firstPath) => new MemberPaths(root, firstPath), path);
+        }
+
+        var candidate = new MemberPaths(type, path);
+        return Interlocked.CompareExchange(ref _declaredPaths, candidate, null) ?? candidate;
+    }
+
+    // A single equality route often reads just one path. Publish that path and its
+    // resolved members together and allocate a dictionary only for additional paths.
+    private sealed class MemberPaths(Type rootType, string firstPath)
+    {
+        private readonly MemberInfo[] _first = ResolveChain(rootType, firstPath);
+        private ConcurrentDictionary<string, MemberInfo[]>? _others;
+
+        public MemberInfo[] GetChain(Type type, string path)
+        {
+            if (path == firstPath)
+            {
+                return _first;
+            }
+
+            var others = LazyInitializer.EnsureInitialized(ref _others,
+                static () => new ConcurrentDictionary<string, MemberInfo[]>(concurrencyLevel: 1, capacity: 3, comparer: StringComparer.Ordinal));
+            return others.GetOrAdd(path, static (key, root) => ResolveChain(root, key), type);
+        }
+    }
+
     internal static MemberInfo[] ResolveChain(Type rootType, string path)
     {
+        if (!path.Contains('.'))
+        {
+            return [ResolveMember(rootType, path, path)];
+        }
+
         var segments = path.Split('.');
         var chain = new MemberInfo[segments.Length];
         var current = rootType;

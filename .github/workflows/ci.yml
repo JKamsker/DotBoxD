@@ -876,6 +876,7 @@ jobs:
             EventQueryPlannerAllocationTests = 6
             EventQueryTerminalCancellationTests = 4
             HookFireAsyncPreviewFeatureAttributeSurpriseTests = 3
+            MemberValueReaderPathCacheTests = 4
             MergeableIrStepGeneratorTests = 54
             PluginAnalyzerForbiddenApiEnumerableAggregateReachabilityTests = 2
             PluginAnalyzerForbiddenApiEnumerableAllReachabilityTests = 4
