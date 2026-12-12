@@ -153,9 +153,9 @@ internal sealed class UiRazorExpressions
 
     private ITypeSymbol LocalHandlerOutput(string method)
     {
-        if (_handlers.Resolve(method) is not { } handler)
+        if (_handlers.OutputType(method) is not { } output)
         { throw new NotSupportedException("Kernels must name an accessible static [UiLocalHandler] method."); }
-        return handler.ReturnType;
+        return output;
     }
 
     public string Composition(string name, string arguments, INamedTypeSymbol component)

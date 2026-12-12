@@ -22,6 +22,29 @@ public sealed class TypedViewRollbackContinuationTests
         Assert.Equal(100, second.Value.MinDamage);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rejected_store_batch_preserves_pending_retained_values(bool typed)
+    {
+        var server = PluginAddendumTestPolicies.CreateServer();
+        var installed = await server.InstallAsync(FireDamagePluginPackage.Create());
+        var settings = installed.As<StableSettings>();
+        settings.Value.MinDamage = 200;
+
+        var exception = await Record.ExceptionAsync(async () =>
+        {
+            if (typed)
+            { await settings.ModifyAsync(state => state.MinDamage = 10001); }
+            else
+            { await installed.ModifySettingsAsync(new Dictionary<string, object?> { ["MinDamage"] = 10001 }); }
+        });
+
+        Assert.NotNull(exception);
+        Assert.Equal(100, installed.Value.Get<int>("MinDamage"));
+        Assert.Equal(200, settings.Value.MinDamage);
+    }
+
     private sealed class RollbackFailureSettings
     {
         private int _minDamage = 100;

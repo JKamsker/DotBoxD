@@ -82,9 +82,9 @@ public sealed partial class InstalledKernel
         {
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
             var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
+            Value.SetMany(values);
             try
             {
-                Value.SetMany(values);
                 RefreshTypedValuesFromStore();
             }
             catch
@@ -107,9 +107,9 @@ public sealed partial class InstalledKernel
     {
         var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
         var previousView = LiveKernelValueFactory.CreateDraft(current);
+        Value.SetMany(LiveKernelValueFactory.ExtractSettings(draft, Manifest.LiveSettings));
         try
         {
-            Value.SetMany(LiveKernelValueFactory.ExtractSettings(draft, Manifest.LiveSettings));
             LiveKernelValueFactory.CopyLiveProperties(draft, current);
             RefreshTypedValuesFromStore();
         }
