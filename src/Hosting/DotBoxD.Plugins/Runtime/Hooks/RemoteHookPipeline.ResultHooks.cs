@@ -185,9 +185,9 @@ public sealed partial class RemoteHookPipeline<TEvent>
         var registration = _localHandlers.RegisterResult(subscriptionId, handler);
         try
         {
-            Task.Run(() => _install(LocalTerminalIdentity.WithCallbackSubscriptionId(WithPriority(package, priority), subscriptionId)).AsTask())
-                .GetAwaiter()
-                .GetResult();
+            RemoteInstallResult.RequireSubscriptionId(
+                _install,
+                LocalTerminalIdentity.WithCallbackSubscriptionId(WithPriority(package, priority), subscriptionId));
         }
         catch
         {
