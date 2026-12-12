@@ -918,6 +918,7 @@ jobs:
             PluginServerPreviewFeatureAttributeSurpriseTests = 4
             PluginServerSurpriseRegressionTests = 30
             QueryAstInitializerSnapshotTests = 6
+            QueryBinaryCanonicalizationAllocationTests = 5
             QueryCanonicalSnapshotTests = 10
             QueryCompiledMembershipTests = 15
             QueryEnumJsonTests = 10

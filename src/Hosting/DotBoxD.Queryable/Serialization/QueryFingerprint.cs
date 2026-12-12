@@ -25,7 +25,7 @@ public static class QueryFingerprint
     private static string ComputeHex(EventQueryDocument document, int byteCount)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var canonical = EventQueryCanonicalizer.Canonicalize(document);
+        var canonical = EventQueryCanonicalizer.Canonicalize(document, forFingerprint: true);
         var utf8 = JsonSerializer.SerializeToUtf8Bytes(canonical, EventQueryJson.Options);
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(utf8, hash);
