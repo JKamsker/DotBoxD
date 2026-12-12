@@ -924,6 +924,7 @@ jobs:
             QueryFingerprintAllocationTests = 2
             QueryFloatingMembershipTests = 7
             QueryNumericLiteralTests = 9
+            QueryRouteRegistrationTests = 3
             QueryRouteRemovalTests = 3
             QueryScalarJsonTests = 10
             QueryTypedMembershipTests = 13

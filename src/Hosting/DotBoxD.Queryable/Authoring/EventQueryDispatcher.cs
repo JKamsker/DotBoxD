@@ -32,10 +32,10 @@ internal sealed class EventQueryDispatcher<TEvent>(
         // A method group keeps the diagnostic reader out of the unsubscribe closure that captures entry.
         var handle = new EventQuerySubscriptionHandle(
             document, plan, fingerprint, ReadEventsObserved, () => Remove(entry));
-        entry = new EventQuerySubscriptionEntry<TEvent>(document.Filter, routingKeys, project, dispatch, handle);
+        entry = new EventQuerySubscriptionEntry<TEvent>(document.Filter, project, dispatch, handle);
         lock (_gate)
         {
-            _snapshot = _snapshot.With(entry);
+            _snapshot = _snapshot.With(entry, routingKeys);
         }
         return handle;
     }
@@ -184,28 +184,36 @@ internal sealed class EventQueryDispatcher<TEvent>(
         }
     }
 
-    private static IReadOnlyList<EventQueryRoutingKey> RoutingKeysFor(EventQueryPlan plan)
+    private static ReadOnlySpan<EventQueryRoutingKey> RoutingKeysFor(EventQueryPlan plan)
     {
         if (plan.RoutingKeys.Count == 0)
         {
             return [];
         }
 
-        var keys = new List<EventQueryRoutingKey>(plan.RoutingKeys.Count);
-        var seenPaths = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var predicate in plan.RoutingKeys)
+        // Resolve the first predicate on each path before sorting our private copy. The plan
+        // stays in authoring order, and the same ordinal order drives both paths and tokens.
+        var keys = new EventQueryRoutingKey[plan.RoutingKeys.Count];
+        var seenPaths = keys.Length > 1 ? new HashSet<string>(StringComparer.Ordinal) : null;
+        var count = 0;
+        for (var i = 0; i < keys.Length; i++)
         {
-            if (seenPaths.Add(predicate.Path))
+            var predicate = plan.RoutingKeys[i];
+            if (seenPaths is not null && !seenPaths.Add(predicate.Path))
             {
-                var numericRouting = EventQueryNumericRoutingResolver.Resolve(
-                    typeof(TEvent), predicate.Path, predicate.Value.Kind);
-                if (numericRouting != EventQueryNumericRouting.Unresolved)
-                {
-                    keys.Add(new EventQueryRoutingKey(predicate.Path, predicate.Value, numericRouting));
-                }
+                continue;
+            }
+
+            var numericRouting = EventQueryNumericRoutingResolver.Resolve(
+                typeof(TEvent), predicate.Path, predicate.Value.Kind);
+            if (numericRouting != EventQueryNumericRouting.Unresolved)
+            {
+                keys[count++] = new EventQueryRoutingKey(predicate.Path, predicate.Value, numericRouting);
             }
         }
 
-        return keys;
+        var resolved = keys.AsSpan(0, count);
+        resolved.Sort(static (left, right) => string.CompareOrdinal(left.Path, right.Path));
+        return resolved;
     }
 }

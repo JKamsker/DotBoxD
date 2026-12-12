@@ -6,21 +6,19 @@ internal sealed class EventQueryRoutingGroup<TEvent>
 {
     private readonly Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>> _byValue;
 
-    public EventQueryRoutingGroup(string key, EventQueryRoutingPath[] paths)
-        : this(key, paths, new(StringComparer.Ordinal), long.MaxValue)
+    public EventQueryRoutingGroup(EventQueryRoutingPath[] paths)
+        : this(paths, new(StringComparer.Ordinal), long.MaxValue)
     {
     }
 
-    private EventQueryRoutingGroup(string key, EventQueryRoutingPath[] paths,
+    private EventQueryRoutingGroup(EventQueryRoutingPath[] paths,
         Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>> byValue, long firstRegistrationOrder)
     {
-        Key = key;
         Paths = paths;
         _byValue = byValue;
         FirstRegistrationOrder = firstRegistrationOrder;
     }
 
-    public string Key { get; }
     public EventQueryRoutingPath[] Paths { get; }
     public long FirstRegistrationOrder { get; }
 
@@ -38,10 +36,10 @@ internal sealed class EventQueryRoutingGroup<TEvent>
             bucket.AddRange(previous);
         }
 
-        entry.BindRoute(Key, existingKey ?? compositeKey);
+        entry.BindRoute(Paths, existingKey ?? compositeKey);
         bucket.Add(entry);
         byValue[compositeKey] = bucket;
-        return new EventQueryRoutingGroup<TEvent>(Key, Paths, byValue, Math.Min(FirstRegistrationOrder, entry.RegistrationOrder));
+        return new EventQueryRoutingGroup<TEvent>(Paths, byValue, Math.Min(FirstRegistrationOrder, entry.RegistrationOrder));
     }
 
     public EventQueryRoutingGroup<TEvent>? Without(string compositeKey, EventQuerySubscriptionEntry<TEvent> entry)
@@ -67,7 +65,7 @@ internal sealed class EventQueryRoutingGroup<TEvent>
         var firstOrder = entry.RegistrationOrder == FirstRegistrationOrder
             ? byValue.Values.Min(entries => entries[0].RegistrationOrder)
             : FirstRegistrationOrder;
-        return new EventQueryRoutingGroup<TEvent>(Key, Paths, byValue, firstOrder);
+        return new EventQueryRoutingGroup<TEvent>(Paths, byValue, firstOrder);
     }
 
     public bool TryGet(StringBuilder compositeKey, out List<EventQuerySubscriptionEntry<TEvent>> bucket)

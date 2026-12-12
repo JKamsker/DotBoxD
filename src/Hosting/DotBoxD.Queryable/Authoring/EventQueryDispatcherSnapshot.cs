@@ -25,19 +25,20 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
 
     public EventQuerySubscriptionEntry<TEvent>[] Broad => _broad;
     public EventQueryRoutingGroup<TEvent>[] Groups => _groups;
-    public EventQueryDispatcherSnapshot<TEvent> With(EventQuerySubscriptionEntry<TEvent> entry)
+    public EventQueryDispatcherSnapshot<TEvent> With(
+        EventQuerySubscriptionEntry<TEvent> entry, ReadOnlySpan<EventQueryRoutingKey> keys)
     {
         entry.RegistrationOrder = _nextOrder;
-        if (entry.RoutingKeys.Count == 0)
+        if (keys.IsEmpty)
         {
             return new([.. _broad, entry], _groups, _nextOrder + 1);
         }
 
-        var (paths, groupKey, key) = Route(entry);
-        var index = FindGroupIndex(groupKey);
+        var (paths, key) = Route(keys);
+        var index = FindGroupIndex(paths);
         if (index < 0)
         {
-            return new(_broad, [.. _groups, new EventQueryRoutingGroup<TEvent>(groupKey, paths).With(key, entry)], _nextOrder + 1);
+            return new(_broad, [.. _groups, new EventQueryRoutingGroup<TEvent>(paths).With(key, entry)], _nextOrder + 1);
         }
 
         var groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
@@ -52,7 +53,7 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
             return new(RemoveAt(_broad, Array.IndexOf(_broad, entry)), _groups, _nextOrder);
         }
 
-        var index = FindGroupIndex(route.GroupKey);
+        var index = FindGroupIndex(route.Paths);
         var updated = _groups[index].Without(route.CompositeKey, entry);
         EventQueryRoutingGroup<TEvent>[] groups;
         if (updated is null)
@@ -72,11 +73,12 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         return new(_broad, groups, _nextOrder);
     }
 
-    private int FindGroupIndex(string key)
+    private int FindGroupIndex(EventQueryRoutingPath[] paths)
     {
         for (var i = 0; i < _groups.Length; i++)
         {
-            if (_groups[i].Key == key)
+            // The group identity includes each path's numeric comparison domain.
+            if (_groups[i].Paths.AsSpan().SequenceEqual(paths))
             {
                 return i;
             }
@@ -98,30 +100,24 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         return result;
     }
 
-    private static (EventQueryRoutingPath[] Paths, string GroupKey, string Key) Route(EventQuerySubscriptionEntry<TEvent> entry)
+    private static (EventQueryRoutingPath[] Paths, string Key) Route(ReadOnlySpan<EventQueryRoutingKey> keys)
     {
-        var paths = entry.RoutingKeys.Select(key => new EventQueryRoutingPath(key.Path, key.NumericRouting))
-            .OrderBy(path => path.Path, StringComparer.Ordinal).ToArray();
-        var groupKey = string.Join(Separator, paths.Select(path => $"{path.NumericRouting}:{path.Path}"));
-        return (paths, groupKey, CompositeKey(entry, paths));
+        var paths = new EventQueryRoutingPath[keys.Length];
+        var builder = new StringBuilder();
+        for (var i = 0; i < keys.Length; i++)
+        {
+            var key = keys[i];
+            paths[i] = new EventQueryRoutingPath(key.Path, key.NumericRouting);
+            key.AppendValueToken(builder);
+            builder.Append(Separator);
+        }
+
+        return (paths, builder.ToString());
     }
 
     // Reused on the hot TryGetBucket path; nested same-thread calls allocate their own builder.
     [ThreadStatic] private static StringBuilder? _eventKeyBuilder;
     [ThreadStatic] private static bool _eventKeyBuilderInUse;
-
-    private static string CompositeKey(EventQuerySubscriptionEntry<TEvent> entry, EventQueryRoutingPath[] sortedPaths)
-    {
-        var builder = new StringBuilder();
-        foreach (var path in sortedPaths)
-        {
-            var key = entry.RoutingKeys.First(k => k.Path == path.Path);
-            key.AppendValueToken(builder);
-            builder.Append(Separator);
-        }
-
-        return builder.ToString();
-    }
 
     public static bool TryGetBucket(
         EventQueryRoutingGroup<TEvent> group,
