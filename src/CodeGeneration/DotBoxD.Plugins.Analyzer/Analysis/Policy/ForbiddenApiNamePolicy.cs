@@ -84,6 +84,7 @@ internal static class ForbiddenApiNamePolicy
         "System.Collections.Immutable.ImmutableArray.ToImmutableArray",
         "System.Collections.Immutable.ImmutableHashSet.ToImmutableHashSet",
         "System.Linq.Enumerable.DistinctBy",
+        "System.Linq.Enumerable.CountBy",
         "System.Linq.Enumerable.GroupBy",
         "System.Linq.Enumerable.ToDictionary",
         "System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary",
