@@ -18,6 +18,7 @@ internal static class CollectionMaterializationPolicy
         "Intersect",
         "IntersectBy",
         "Join",
+        "LeftJoin",
         "Order",
         "OrderBy",
         "OrderByDescending",
