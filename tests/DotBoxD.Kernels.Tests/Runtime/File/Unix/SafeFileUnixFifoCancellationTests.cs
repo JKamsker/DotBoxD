@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
+using DotBoxD.Kernels.Runtime;
 using DotBoxD.Kernels.Runtime.Bindings;
 using DotBoxD.Kernels.Sandbox;
 
@@ -23,18 +24,17 @@ public sealed class SafeFileUnixFifoCancellationTests
 
         using var cancellation = new CancellationTokenSource();
         var context = CreateReadContext(temp.Path, cancellation.Token);
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reachedOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var openScope = SafeFileNoFollow.UseBeforeUnixReadOpenForTests(reachedOpen.SetResult);
         var read = Task.Run(async () =>
         {
-            started.SetResult();
             return await SafeFileSystem.ReadTextAsync(context, new SandboxPath("settings.txt"), cancellation.Token);
         });
 
         var completedBeforeWriter = false;
         try
         {
-            await started.Task;
-            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            await reachedOpen.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
 
             completedBeforeWriter = await Task.WhenAny(read, Task.Delay(TimeSpan.FromMilliseconds(750))) == read;

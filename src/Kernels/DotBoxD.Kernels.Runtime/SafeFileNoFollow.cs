@@ -9,6 +9,16 @@ using Microsoft.Win32.SafeHandles;
 internal static partial class SafeFileNoFollow
 {
     private const int BufferSize = 4096;
+    private static readonly AsyncLocal<Action?> BeforeUnixReadOpenForTests = new();
+
+    internal static IDisposable UseBeforeUnixReadOpenForTests(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        var previous = BeforeUnixReadOpenForTests.Value;
+        BeforeUnixReadOpenForTests.Value = action;
+        return new UnixReadOpenScope(previous);
+    }
 
     public static FileStream OpenRead(string fullPath)
     {
@@ -130,6 +140,7 @@ internal static partial class SafeFileNoFollow
 
     private static FileStream OpenUnix(string fullPath)
     {
+        BeforeUnixReadOpenForTests.Value?.Invoke();
         var fd = open(fullPath, UnixOpenFlags(), mode: 0);
         if (fd == -1)
         {
@@ -238,4 +249,9 @@ internal static partial class SafeFileNoFollow
 
     private static SandboxRuntimeException Denied()
         => new(new SandboxError(SandboxErrorCode.PermissionDenied, "file access denied: reparse points are not allowed"));
+
+    private sealed class UnixReadOpenScope(Action? previous) : IDisposable
+    {
+        public void Dispose() => BeforeUnixReadOpenForTests.Value = previous;
+    }
 }
