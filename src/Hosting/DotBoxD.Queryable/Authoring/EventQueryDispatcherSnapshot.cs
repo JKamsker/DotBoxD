@@ -28,13 +28,13 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
     public EventQueryDispatcherSnapshot<TEvent> With(EventQuerySubscriptionEntry<TEvent> entry)
     {
         entry.RegistrationOrder = _nextOrder;
-        if (!entry.IsRoutable)
+        if (entry.RoutingKeys.Count == 0)
         {
             return new([.. _broad, entry], _groups, _nextOrder + 1);
         }
 
         var (paths, groupKey, key) = Route(entry);
-        var index = Array.FindIndex(_groups, group => group.Key == groupKey);
+        var index = FindGroupIndex(groupKey);
         if (index < 0)
         {
             return new(_broad, [.. _groups, new EventQueryRoutingGroup<TEvent>(groupKey, paths).With(key, entry)], _nextOrder + 1);
@@ -47,26 +47,55 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
 
     public EventQueryDispatcherSnapshot<TEvent> Without(EventQuerySubscriptionEntry<TEvent> entry)
     {
-        if (!entry.IsRoutable)
+        if (entry.RegisteredRoute is not { } route)
         {
-            return new(_broad.Where(candidate => !ReferenceEquals(candidate, entry)).ToArray(), _groups, _nextOrder);
+            return new(RemoveAt(_broad, Array.IndexOf(_broad, entry)), _groups, _nextOrder);
         }
 
-        var (_, groupKey, key) = Route(entry);
-        var index = Array.FindIndex(_groups, group => group.Key == groupKey);
-        var updated = _groups[index].Without(key, entry);
-        var groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
+        var index = FindGroupIndex(route.GroupKey);
+        var updated = _groups[index].Without(route.CompositeKey, entry);
+        EventQueryRoutingGroup<TEvent>[] groups;
         if (updated is null)
         {
-            groups = groups.Where((_, i) => i != index).ToArray();
+            groups = RemoveAt(_groups, index);
         }
         else
         {
+            groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
             groups[index] = updated;
-            Array.Sort(groups, static (left, right) => left.FirstRegistrationOrder.CompareTo(right.FirstRegistrationOrder));
+            if (updated.FirstRegistrationOrder != _groups[index].FirstRegistrationOrder)
+            {
+                Array.Sort(groups, static (left, right) => left.FirstRegistrationOrder.CompareTo(right.FirstRegistrationOrder));
+            }
         }
 
         return new(_broad, groups, _nextOrder);
+    }
+
+    private int FindGroupIndex(string key)
+    {
+        for (var i = 0; i < _groups.Length; i++)
+        {
+            if (_groups[i].Key == key)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static T[] RemoveAt<T>(T[] source, int index)
+    {
+        if (source.Length == 1)
+        {
+            return [];
+        }
+
+        var result = new T[source.Length - 1];
+        Array.Copy(source, result, index);
+        Array.Copy(source, index + 1, result, index, result.Length - index);
+        return result;
     }
 
     private static (EventQueryRoutingPath[] Paths, string GroupKey, string Key) Route(EventQuerySubscriptionEntry<TEvent> entry)

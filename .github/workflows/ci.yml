@@ -920,7 +920,9 @@ jobs:
             QueryCompiledMembershipTests = 15
             QueryEnumJsonTests = 10
             QueryFingerprintAllocationTests = 2
+            QueryFloatingMembershipTests = 7
             QueryNumericLiteralTests = 9
+            QueryRouteRemovalTests = 3
             QueryScalarJsonTests = 10
             QueryTypedMembershipTests = 13
             RemoteLocalHandlerRegistryCancellationTests = 9
@@ -988,6 +990,7 @@ jobs:
             RpcDispatchResponseBuilderDispatcherFaultCancellationRegressionTests = 2
             RpcHostCancellationCallbackReentrancyTests = 2
             RpcHostListenerDisposalReentrancyTests = 2
+            RpcManifestFingerprintTests = 2
             RpcManifestPersistenceTests = 26
             RpcMetadataCaptureTests = 5
             RpcPeerDisposeOutboundStreamCallbackDeadlockTests = 1

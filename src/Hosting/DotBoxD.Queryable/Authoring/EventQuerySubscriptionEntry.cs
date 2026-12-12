@@ -32,7 +32,7 @@ internal sealed class EventQuerySubscriptionEntry<TEvent>
         Handle = handle;
     }
 
-    public IReadOnlyList<EventQueryRoutingKey> RoutingKeys { get; }
+    public IReadOnlyList<EventQueryRoutingKey> RoutingKeys { get; private set; }
 
     public Func<TEvent, object?> Project { get; }
 
@@ -43,8 +43,14 @@ internal sealed class EventQuerySubscriptionEntry<TEvent>
     // Assigned once, before publication, to preserve routing-group dispatch order on removal.
     public long RegistrationOrder { get; set; }
 
-    /// <summary>Whether this subscription can be index-routed (has at least one equality key).</summary>
-    public bool IsRoutable => RoutingKeys.Count > 0;
+    // Keep only the two strings owned by the index, never a group or a bucket from an old snapshot.
+    public (string GroupKey, string CompositeKey)? RegisteredRoute { get; private set; }
+
+    public void BindRoute(string groupKey, string compositeKey)
+    {
+        RegisteredRoute = (groupKey, compositeKey);
+        RoutingKeys = [];
+    }
 
     /// <summary>Evaluates the filter against <paramref name="e"/>, promoting to the compiled tier when hot.</summary>
     public bool Matches(TEvent e, MemberValueReader reader)

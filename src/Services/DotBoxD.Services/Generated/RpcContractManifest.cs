@@ -1,6 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace DotBoxD.Services.Generated;
 
@@ -43,14 +41,10 @@ public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Servi
         return new RpcContractManifest(services);
     }
 
+    /// <summary>The lowercase SHA-256 digest of the UTF-8 representation of <see cref="Serialize"/>.</summary>
     public string Fingerprint
     {
-        get
-        {
-            using var sha256 = SHA256.Create();
-            return string.Concat(sha256.ComputeHash(Encoding.UTF8.GetBytes(Serialize()))
-                .Select(value => value.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
-        }
+        get => RpcContractManifestFormat.Fingerprint(this);
     }
 
     /// <summary>Writes a deterministic baseline that can be loaded by <see cref="Deserialize"/>.</summary>

@@ -29,7 +29,8 @@ internal sealed class EventQueryRoutingGroup<TEvent>
         // Published groups and buckets are never mutated. Copy only the affected group
         // and bucket, sharing the remaining buckets with readers of the older snapshot.
         var byValue = new Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>>(_byValue, StringComparer.Ordinal);
-        var bucket = _byValue.TryGetValue(compositeKey, out var previous)
+        var lookup = _byValue.GetAlternateLookup<ReadOnlySpan<char>>();
+        var bucket = lookup.TryGetValue(compositeKey, out var existingKey, out var previous)
             ? new List<EventQuerySubscriptionEntry<TEvent>>(previous.Count + 1)
             : [];
         if (previous is not null)
@@ -37,6 +38,7 @@ internal sealed class EventQueryRoutingGroup<TEvent>
             bucket.AddRange(previous);
         }
 
+        entry.BindRoute(Key, existingKey ?? compositeKey);
         bucket.Add(entry);
         byValue[compositeKey] = bucket;
         return new EventQueryRoutingGroup<TEvent>(Key, Paths, byValue, Math.Min(FirstRegistrationOrder, entry.RegistrationOrder));
@@ -44,20 +46,22 @@ internal sealed class EventQueryRoutingGroup<TEvent>
 
     public EventQueryRoutingGroup<TEvent>? Without(string compositeKey, EventQuerySubscriptionEntry<TEvent> entry)
     {
+        var previous = _byValue[compositeKey];
+        if (previous.Count == 1 && _byValue.Count == 1)
+        {
+            return null;
+        }
+
         var byValue = new Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>>(_byValue, StringComparer.Ordinal);
-        var bucket = _byValue[compositeKey].Where(candidate => !ReferenceEquals(candidate, entry)).ToList();
-        if (bucket.Count == 0)
+        if (previous.Count == 1)
         {
             byValue.Remove(compositeKey);
         }
         else
         {
+            var bucket = new List<EventQuerySubscriptionEntry<TEvent>>(previous);
+            bucket.Remove(entry);
             byValue[compositeKey] = bucket;
-        }
-
-        if (byValue.Count == 0)
-        {
-            return null;
         }
 
         var firstOrder = entry.RegistrationOrder == FirstRegistrationOrder

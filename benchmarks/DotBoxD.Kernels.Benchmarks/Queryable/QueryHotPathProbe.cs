@@ -12,27 +12,34 @@ internal static class QueryHotPathProbe
     {
         foreach (var includeNull in new[] { false, true })
         {
-            var values = Enumerable.Range(0, 256).Select(i => QueryValue.FromInteger(i)).ToArray();
-            if (includeNull)
-            {
-                values[1] = QueryValue.Null;
-            }
-
-            var filter = QueryFilter.In(nameof(Row.Id), values);
-            var document = EventQueryDocument.Create(nameof(Row), filter, QueryProjection.Identity);
-            var compiled = QueryFilterCompiler.Compile(document.Filter, new MemberValueReader(typeof(Row)));
-            foreach (var id in new[] { -1, 0, 255 })
-            {
-                var row = new Row(id, "west");
-                var matches = 0;
-                ScalingProbeMeter.Measure($"int/256/null={includeNull}/{id}", () => matches += compiled(row) ? 1 : 0, 20_000);
-                Console.WriteLine($"Matches: {matches}");
-            }
+            MeasureMembership("int", includeNull, i => i, i => QueryValue.FromInteger(i));
+            MeasureMembership("double", includeNull, i => i + 0.25, i => QueryValue.FromNumber(i + 0.25));
         }
 
         MeasureRoute("string", row => row.Region == "west");
         MeasureRoute("integer", row => row.Id == 255);
         MeasureRoute("composite", row => row.Id == 255 && row.Region == "west");
+    }
+
+    private static void MeasureMembership<T>(
+        string kind, bool includeNull, Func<int, T> sample, Func<int, QueryValue> literal)
+    {
+        var values = Enumerable.Range(0, 256).Select(literal).ToArray();
+        if (includeNull)
+        {
+            values[1] = QueryValue.Null;
+        }
+
+        var filter = QueryFilter.In(nameof(Candidate<T>.Value), values);
+        var document = EventQueryDocument.Create("Candidate", filter, QueryProjection.Identity);
+        var compiled = QueryFilterCompiler.Compile(document.Filter, new MemberValueReader(typeof(Candidate<T>)));
+        foreach (var id in new[] { -1, 0, 255 })
+        {
+            var row = new Candidate<T>(sample(id));
+            var matches = 0;
+            ScalingProbeMeter.Measure($"{kind}/256/null={includeNull}/{id}", () => matches += compiled(row) ? 1 : 0, 20_000);
+            Console.WriteLine($"Matches: {matches}");
+        }
     }
 
     private static void MeasureRoute(string kind, Expression<Func<Row, bool>> predicate)
@@ -49,5 +56,6 @@ internal static class QueryHotPathProbe
         }
     }
 
+    private sealed record Candidate<T>(T Value);
     private sealed record Row(int Id, string Region);
 }

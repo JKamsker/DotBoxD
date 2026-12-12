@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace DotBoxD.Services.Generated;
@@ -6,6 +7,22 @@ namespace DotBoxD.Services.Generated;
 internal static class RpcContractManifestFormat
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    public static string Fingerprint(RpcContractManifest manifest)
+    {
+        using var sha256 = SHA256.Create();
+        var digest = sha256.ComputeHash(Utf8.GetBytes(Serialize(manifest)));
+        // netstandard2.1 lacks Convert.ToHexStringLower. Fill the result in one pass.
+        return string.Create(digest.Length * 2, digest, static (text, bytes) =>
+        {
+            const string Hex = "0123456789abcdef";
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                text[2 * i] = Hex[bytes[i] >> 4];
+                text[2 * i + 1] = Hex[bytes[i] & 0xF];
+            }
+        });
+    }
 
     public static string Serialize(RpcContractManifest manifest)
     {

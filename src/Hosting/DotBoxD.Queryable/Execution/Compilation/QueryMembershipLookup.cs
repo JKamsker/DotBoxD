@@ -41,6 +41,12 @@ internal sealed class QueryMembershipLookup
         {
             _guids = new HashSet<Guid>(_values.Select(value => value.Guid));
         }
+        else if (_values.All(value => value.Kind == QueryValueKind.Number))
+        {
+            // Every comparison against a floating literal uses double, even for
+            // exact runtime members. Mixed exact/floating lists still scan.
+            _floating = new HashSet<double>(_values.Select(value => value.Number));
+        }
         else if (_values.All(value => value.Kind is QueryValueKind.Integer or QueryValueKind.UnsignedInteger or QueryValueKind.Decimal))
         {
             _exact = new HashSet<decimal>(_values.Select(value => value.Kind switch
@@ -70,7 +76,7 @@ internal sealed class QueryMembershipLookup
         }
 
         var lookup = new QueryMembershipLookup(filter);
-        return lookup._strings is not null || lookup._guids is not null || lookup._exact is not null ? lookup : null;
+        return lookup._strings is not null || lookup._guids is not null || lookup._floating is not null ? lookup : null;
     }
 
     public Expression? TryBuildTyped(Expression actual)
@@ -87,22 +93,23 @@ internal sealed class QueryMembershipLookup
             return ContainsValue(_guids, actual);
         }
 
-        if (_exact is null)
-        {
-            return null;
-        }
+        return _floating is null ? null : TryBuildNumeric(actual);
+    }
 
+    private Expression? TryBuildNumeric(Expression actual)
+    {
         if (actual.Type.IsEnum)
         {
             actual = Expression.Convert(actual, Enum.GetUnderlyingType(actual.Type));
         }
 
-        if (QueryScalarCompiler.IsExactNumeric(actual.Type))
+        var exactMember = QueryScalarCompiler.IsExactNumeric(actual.Type);
+        if (exactMember && _exact is not null)
         {
             return ContainsValue(_exact, Expression.Convert(actual, typeof(decimal)));
         }
 
-        return actual.Type == typeof(float) || actual.Type == typeof(double)
+        return exactMember || actual.Type == typeof(float) || actual.Type == typeof(double)
             ? ContainsValue(_floating!, Expression.Convert(actual, typeof(double)))
             : null;
     }
@@ -128,28 +135,23 @@ internal sealed class QueryMembershipLookup
             return actual is Guid guid && (guid == _values[0].Guid || _guids.Contains(guid));
         }
 
-        if (_exact is not null)
-        {
-            return ContainsNumeric(actual);
-        }
-
-        // Retain per-candidate conversion and its observable behavior for custom IConvertible,
-        // and the original handling of null/incomparable values.
-        return QueryValueComparer.IsAnyEqual(actual, _values, _ignoreCase);
+        return ContainsNumeric(actual);
     }
 
-    private bool ContainsNumeric(object? actual)
+    private bool ContainsNumeric(object actual)
     {
-        if (actual is not null && QueryScalarCompiler.IsExactNumeric(actual.GetType()))
+        var exactMember = QueryScalarCompiler.IsExactNumeric(actual.GetType());
+        if (exactMember && _exact is not null)
         {
-            return _exact!.Contains(Convert.ToDecimal(actual, CultureInfo.InvariantCulture));
+            return _exact.Contains(Convert.ToDecimal(actual, CultureInfo.InvariantCulture));
         }
 
-        if (actual is float or double)
+        if (exactMember || actual is float or double)
         {
             return _floating!.Contains(Convert.ToDouble(actual, CultureInfo.InvariantCulture));
         }
 
+        // Custom IConvertible implementations can produce a different result per candidate.
         return QueryValueComparer.IsAnyEqual(actual, _values, _ignoreCase);
     }
 }
