@@ -53,6 +53,10 @@ internal static class UiRazorFixture
         params (string Path, string Markup)[] extraFiles)
         => GenerateCore(source, markup, additionalPath, additionalReferences, extraFiles);
 
+    public static Authoring.UiGeneratorFixture.Generation GenerateWithAdditionalReference(
+        string source, string markup, MetadataReference additionalReference)
+        => GenerateWithReferences(source, markup, [additionalReference]);
+
     private static Authoring.UiGeneratorFixture.Generation GenerateCore(
         string source, string markup, string additionalPath, IEnumerable<MetadataReference> additionalReferences,
         (string Path, string Markup)[] extraFiles)
