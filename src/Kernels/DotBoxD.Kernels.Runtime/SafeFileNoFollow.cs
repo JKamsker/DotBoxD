@@ -9,6 +9,16 @@ using Microsoft.Win32.SafeHandles;
 internal static partial class SafeFileNoFollow
 {
     private const int BufferSize = 4096;
+    private static readonly AsyncLocal<Action?> BeforeUnixReadOpenForTests = new();
+
+    internal static IDisposable UseBeforeUnixReadOpenForTests(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        var previous = BeforeUnixReadOpenForTests.Value;
+        BeforeUnixReadOpenForTests.Value = action;
+        return new UnixReadOpenScope(previous);
+    }
 
     public static FileStream OpenRead(string fullPath)
     {
@@ -130,15 +140,34 @@ internal static partial class SafeFileNoFollow
 
     private static FileStream OpenUnix(string fullPath)
     {
+        BeforeUnixReadOpenForTests.Value?.Invoke();
         var fd = open(fullPath, UnixOpenFlags(), mode: 0);
         if (fd == -1)
         {
             throw UnixOpenError(Marshal.GetLastWin32Error());
         }
 
-        var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
-        // POSIX open returns a synchronous descriptor; .NET rejects marking that handle async.
-        return new FileStream(handle, FileAccess.Read, BufferSize, isAsync: false);
+        try
+        {
+            // O_NONBLOCK makes opening a FIFO prompt; lseek then rejects that and other
+            // non-seekable descriptors before a read can wait indefinitely.
+            if (lseek(fd, 0, UnixSeekCurrent) == -1)
+            {
+                throw Denied();
+            }
+
+            var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+            fd = -1;
+            // POSIX open returns a synchronous descriptor; .NET rejects marking that handle async.
+            return new FileStream(handle, FileAccess.Read, BufferSize, isAsync: false);
+        }
+        finally
+        {
+            if (fd != -1)
+            {
+                close(fd);
+            }
+        }
     }
 
     private static FileStream CreateNewWriteUnix(string fullPath)
@@ -171,8 +200,8 @@ internal static partial class SafeFileNoFollow
 
     private static int UnixOpenFlags()
         => OperatingSystem.IsMacOS()
-            ? MacOpenNoFollow | MacOpenCloseOnExec
-            : LinuxOpenNoFollow | LinuxOpenCloseOnExec;
+            ? MacOpenNoFollow | MacOpenCloseOnExec | MacOpenNonBlocking
+            : LinuxOpenNoFollow | LinuxOpenCloseOnExec | LinuxOpenNonBlocking;
 
     private static int UnixCreateFlags()
         => OperatingSystem.IsMacOS()
@@ -220,4 +249,9 @@ internal static partial class SafeFileNoFollow
 
     private static SandboxRuntimeException Denied()
         => new(new SandboxError(SandboxErrorCode.PermissionDenied, "file access denied: reparse points are not allowed"));
+
+    private sealed class UnixReadOpenScope(Action? previous) : IDisposable
+    {
+        public void Dispose() => BeforeUnixReadOpenForTests.Value = previous;
+    }
 }
