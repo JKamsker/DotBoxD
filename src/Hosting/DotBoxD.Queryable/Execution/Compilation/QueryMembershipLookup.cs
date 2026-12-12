@@ -49,7 +49,7 @@ internal sealed class QueryMembershipLookup
     public static QueryMembershipLookup? TryCreate(QueryFilter filter)
     {
         // Raw initializers and replaced Values can remain mutable even after Compile. Only the
-        // factory's privately owned snapshot can safely be indexed without changing that contract.
+        // model's privately owned snapshots can be indexed without changing that contract.
         if (filter.Values is not QueryValueSnapshot || filter.Values.Count < MinimumCount)
         {
             return null;

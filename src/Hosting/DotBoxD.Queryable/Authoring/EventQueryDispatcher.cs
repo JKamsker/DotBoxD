@@ -69,6 +69,10 @@ internal sealed class EventQueryDispatcher<TEvent>(
                 await DispatchCandidateAsync(entry, e, context).ConfigureAwait(false);
             }
         }
+
+        // The last handler can cancel and still return successfully. There may be no next
+        // candidate to observe that cancellation.
+        context.CancellationToken.ThrowIfCancellationRequested();
     }
 
     private async ValueTask DispatchCandidateAsync(
@@ -109,7 +113,8 @@ internal sealed class EventQueryDispatcher<TEvent>(
             await entry.Dispatch(projected, context).ConfigureAwait(false);
             entry.Handle.RecordDispatch();
         }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (
+            context.CancellationToken.IsCancellationRequested && ex.CancellationToken == context.CancellationToken)
         {
             throw;
         }

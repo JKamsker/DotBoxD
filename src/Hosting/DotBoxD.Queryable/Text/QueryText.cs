@@ -8,6 +8,10 @@ namespace DotBoxD.Queryable.Text;
 /// <c>||</c>), <c>and</c> (<c>and</c>/<c>&amp;&amp;</c>), <c>not</c> (<c>not</c>/<c>!</c>), then a parenthesized
 /// group or a leaf. A leaf is <c>path op value</c>, <c>path in [v, …]</c>, or <c>*</c> (match-all). An
 /// operator may be prefixed with <c>~</c> for case-insensitive matching.
+/// Whole numbers use signed 64-bit integers, then unsigned 64-bit integers for larger positive values.
+/// Use <c>u</c> to specify unsigned integers and <c>m</c> for exact fixed-point decimals. A decimal
+/// point or exponent without a suffix denotes a finite double. Out-of-range integers and decimals
+/// that would require rounding are rejected.
 /// </summary>
 public static class QueryText
 {

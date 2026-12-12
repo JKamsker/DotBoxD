@@ -65,6 +65,39 @@ The declared-type constructor is an additive public API so this behavior remains
 authoring helpers. Existing constructor and method signatures are retained; this addition requires no
 breaking-version bump and keeps the current package-versioning scheme.
 
+## Saving and replaying a filter
+
+A host can parse a filter at runtime, save it in a query document and evaluate the restored
+filter through the public primitives. This example prints `True` and then `False`. The two
+order IDs differ by one.
+
+```csharp
+using DotBoxD.Queryable.Ast;
+using DotBoxD.Queryable.Execution;
+using DotBoxD.Queryable.Serialization;
+using DotBoxD.Queryable.Text;
+
+var filter = QueryText.Parse("Id == 18446744073709551615 and Price >= 1.25m");
+var document = EventQueryDocument.Create("Order", filter, QueryProjection.Identity);
+var restored = EventQueryJson.Deserialize(EventQueryJson.Serialize(document));
+var reader = new MemberValueReader(typeof(Order));
+
+Console.WriteLine(QueryFilterEvaluator.Evaluate(restored.Filter, new Order(ulong.MaxValue, 2m), reader));
+Console.WriteLine(QueryFilterEvaluator.Evaluate(restored.Filter, new Order(ulong.MaxValue - 1, 2m), reader));
+
+record Order(ulong Id, decimal Price);
+```
+
+Text and JSON both preserve bare integers through `ulong.MaxValue`. Use `42u` in text to request
+an unsigned value even when the value fits in a signed integer. A decimal point or exponent
+selects a floating-point number. Use the `m` suffix for exact fixed-point amounts. The parser
+rejects exact literals that require rounding. JSON uses tagged objects for decimal and unsigned
+values when writing a document.
+
+`QueryFingerprint.Compute(document)` hashes the canonical JSON so reordering an `and`, `or` or
+`in` list leaves the fingerprint unchanged. Use `ComputeShort` for log messages. To see the
+subscription plan and counters for live events, see the [GameServer query sample](../../../samples/GameServer/Examples.GameServer.Server/Queries/DynamicQueries.cs).
+
 ## Comparison and logical operators
 
 Comparison translation checks the actual operator method as well as the expression's comparison kind.

@@ -21,6 +21,57 @@ public sealed class EventQueryPlanContractTests
         => AssertPlanBoundaryRejection(() => _ = CreateMalformedPlan(shape), expectedParamName);
 
     [Fact]
+    public void Direct_plan_and_with_expression_capture_their_own_predicate_lists()
+    {
+        var source = new List<IndexedPredicate> { Predicate("AttackerId") };
+        var plan = new EventQueryPlan
+        {
+            IndexedPredicates = source,
+            RoutingKeys = source.AsReadOnly(),
+            ResidualFilter = null,
+            Coverage = IndexCoverage.Full,
+        };
+        source[0] = Predicate("TargetId");
+        var copy = plan with { IndexedPredicates = source, RoutingKeys = source };
+        source.Clear();
+
+        Assert.Equal("AttackerId", Assert.Single(plan.IndexedPredicates).Path);
+        Assert.Equal("AttackerId", Assert.Single(plan.RoutingKeys).Path);
+        Assert.Equal("TargetId", Assert.Single(copy.IndexedPredicates).Path);
+        Assert.Equal("TargetId", Assert.Single(copy.RoutingKeys).Path);
+        Assert.True(copy.IsRoutable);
+    }
+
+    [Fact]
+    public void Planner_does_not_expose_writable_predicate_lists()
+    {
+        var plan = EventQueryPlanner.Plan(QueryFilter.Compare(
+            "AttackerId", QueryComparisonOperator.Equal, QueryValue.FromString("player-1")));
+
+        Assert.Throws<NotSupportedException>(() => ((IList<IndexedPredicate>)plan.IndexedPredicates).Clear());
+        Assert.Throws<NotSupportedException>(() => ((IList<IndexedPredicate>)plan.RoutingKeys)[0] = Predicate("TargetId"));
+        Assert.Single(EventQueryIndexAdapter.ToIndexedPredicates(plan));
+    }
+
+    [Fact]
+    public void Residual_filters_preserve_the_original_candidates_and_operands()
+    {
+        var candidates = new List<QueryValue> { QueryValue.FromInteger(5) };
+        var children = new List<QueryFilter> { QueryFilter.In("Damage", []) with { Values = candidates } };
+        var filter = new QueryFilter { Kind = QueryFilterKind.Not, Children = children };
+        var plan = EventQueryPlanner.Plan(filter);
+        var copy = plan with { ResidualFilter = filter };
+        candidates.Clear();
+        children.Clear();
+
+        foreach (var snapshot in new[] { plan, copy })
+        {
+            var membership = Assert.Single(snapshot.ResidualFilter!.Children);
+            Assert.Equal(5, Assert.Single(membership.Values).Integer);
+        }
+    }
+
+    [Fact]
     public void Direct_valid_plan_initializer_remains_supported()
     {
         var predicate = Predicate("AttackerId");

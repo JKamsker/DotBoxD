@@ -872,6 +872,8 @@ jobs:
             EnumerableBoundedCollectionTests = 63
             EnumerableMethodGroupPolicySurpriseTests = 6
             EnumerableRuntimeIdentitySurpriseTests = 32
+            EventQueryPlanContractTests = 19
+            EventQueryTerminalCancellationTests = 4
             HookFireAsyncPreviewFeatureAttributeSurpriseTests = 3
             MergeableIrStepGeneratorTests = 54
             PluginAnalyzerForbiddenApiEnumerableAggregateReachabilityTests = 2
@@ -914,6 +916,12 @@ jobs:
             PluginServerPreviewFeatureAttributeSurpriseTests = 4
             PluginServerSurpriseRegressionTests = 30
             QueryAstInitializerSnapshotTests = 6
+            QueryCanonicalSnapshotTests = 10
+            QueryCompiledMembershipTests = 15
+            QueryEnumJsonTests = 10
+            QueryFingerprintAllocationTests = 2
+            QueryNumericLiteralTests = 9
+            QueryScalarJsonTests = 10
             RemoteLocalHandlerRegistryCancellationTests = 9
             ResultHookSlotCancellationPrecedenceSurpriseTests = 2
             ServerExtensionClientPlatformGuardAttributeSurpriseTests = 3

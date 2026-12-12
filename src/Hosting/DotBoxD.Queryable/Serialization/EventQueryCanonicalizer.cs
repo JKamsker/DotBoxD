@@ -16,32 +16,50 @@ public static class EventQueryCanonicalizer
     {
         ArgumentNullException.ThrowIfNull(document);
         EventQueryDocumentInvariants.RequireValidShape(document);
-        return document with { Filter = Canonicalize(document.Filter) };
+        return document with
+        {
+            Filter = Sort(document.Filter),
+            Projection = QueryAstSnapshot.Projection(document.Projection),
+        };
     }
 
     /// <summary>Returns a canonicalized copy of <paramref name="filter"/>.</summary>
     public static QueryFilter Canonicalize(QueryFilter filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
+        QueryFilterInvariants.RequireValidShape(filter);
+        return Sort(filter);
+    }
+
+    private static QueryFilter Sort(QueryFilter filter)
+    {
         switch (filter.Kind)
         {
             case QueryFilterKind.And:
             case QueryFilterKind.Or:
                 var children = filter.Children
-                    .Select(Canonicalize)
+                    .Select(Sort)
                     .OrderBy(SortKey, StringComparer.Ordinal)
                     .ToArray();
-                return filter with { Children = children };
+                return new QueryFilter { Kind = filter.Kind, Children = Array.AsReadOnly(children) };
             case QueryFilterKind.Not:
-                return filter with { Children = [Canonicalize(filter.Children[0])] };
+                return QueryFilter.Not(Sort(filter.Children[0]));
             case QueryFilterKind.In:
                 var values = filter.Values
                     .OrderBy(v => v.Kind)
                     .ThenBy(v => v.ToCanonicalText(), StringComparer.Ordinal)
                     .ToArray();
-                return filter with { Values = values };
+                return new QueryFilter
+                {
+                    Kind = QueryFilterKind.In,
+                    Field = filter.Field,
+                    IgnoreCase = filter.IgnoreCase,
+                    Values = new QueryValueSnapshot(values),
+                };
+            case QueryFilterKind.MatchAll:
+                return QueryFilter.MatchAll;
             default:
-                return filter;
+                return QueryAstSnapshot.Filter(filter);
         }
     }
 

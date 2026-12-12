@@ -77,10 +77,15 @@ public static class EventQueryPlanner
         // Host-indexable predicates feed the host index AND are fully covered there; everything else stays
         // residual so the host re-verifies it. Equality of any non-null kind still becomes a routing key
         // for the dispatcher's own index, even when the host cannot carry that kind.
-        var hostIndexed = TryHostIndex(term, out var hostPredicate);
-        if (hostIndexed)
+        if (TryHostIndex(term, out var hostPredicate))
         {
             indexed.Add(hostPredicate);
+            if (hostPredicate.IsEquality)
+            {
+                routing.Add(hostPredicate);
+            }
+
+            return;
         }
 
         if (TryRoutingKey(term, out var routeKey))
@@ -88,10 +93,7 @@ public static class EventQueryPlanner
             routing.Add(routeKey);
         }
 
-        if (!hostIndexed)
-        {
-            residual.Add(term);
-        }
+        residual.Add(term);
     }
 
     private static IndexCoverage Coverage(

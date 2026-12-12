@@ -161,14 +161,6 @@ public sealed partial record QueryValue
     /// <summary>Creates a timestamp value, normalizing the input to a UTC instant.</summary>
     public static QueryValue FromTimestamp(DateTimeOffset value) => new(QueryValueKind.Timestamp, value.ToUniversalTime());
 
-    /// <summary>
-    /// Normalizes a CLR object into a <see cref="QueryValue"/>. Supported inputs are <c>null</c>, <c>bool</c>,
-    /// the integral types (<c>ulong</c> kept exact), <c>float</c>/<c>double</c>, <c>decimal</c> (kept exact),
-    /// <c>string</c>, <c>enum</c> (by its integral value), <see cref="System.Guid"/>, and the date/time types
-    /// (<c>DateTime</c>/<c>DateTimeOffset</c>/<c>DateOnly</c>, normalized to a UTC timestamp; a <c>DateTime</c>
-    /// keeps its clock ticks regardless of <see cref="DateTimeKind"/>, matching C# <c>DateTime</c> comparison). Returns
-    /// <see langword="false"/> for unsupported types.
-    /// </summary>
     /// <summary>Renders a stable, culture-invariant textual form used for In-list sort ordering and diagnostics.</summary>
     public string ToCanonicalText()
         => TryCoreCanonicalText(out var text) ? text : ToExactCanonicalText();
@@ -211,6 +203,20 @@ public sealed partial record QueryValue
 
         text = text.TrimEnd('0');
         return text.EndsWith('.') ? text[..^1] : text;
+    }
+
+    internal static bool TryParseExactDecimal(ReadOnlySpan<char> text, out decimal value)
+    {
+        const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+        if (!decimal.TryParse(text, style, CultureInfo.InvariantCulture, out value))
+        {
+            return false;
+        }
+
+        // TryParse can round to fit the 96-bit coefficient or scale limit. Only discarded
+        // trailing zeros preserve the exact value of a fixed-point literal.
+        var point = text.IndexOf('.');
+        return point < 0 || text[(point + 1)..].TrimEnd('0').Length <= value.Scale;
     }
 
     /// <summary>The canonical UTC ISO-8601 round-trip text of a timestamp instant.</summary>

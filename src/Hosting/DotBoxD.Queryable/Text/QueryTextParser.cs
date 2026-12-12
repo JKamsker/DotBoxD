@@ -144,11 +144,24 @@ internal static class QueryTextParser
         };
     }
 
-    private static QueryValue ParseNumber(string raw)
+    private static QueryValue ParseNumber(string raw) => raw[^1] switch
     {
-        if (TryParseSuffixedNumber(raw, out var suffixed))
+        'm' or 'M' => QueryValue.TryParseExactDecimal(raw.AsSpan()[..^1], out var dec)
+            ? QueryValue.FromDecimal(dec)
+            : throw new QueryTranslationException($"Invalid or inexact decimal '{raw}' in query text."),
+        'u' or 'U' => ulong.TryParse(raw.AsSpan()[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsigned)
+            ? QueryValue.FromUnsignedInteger(unsigned)
+            : throw new QueryTranslationException($"Invalid unsigned integer '{raw}' in query text."),
+        _ => ParseUnsuffixedNumber(raw),
+    };
+
+    private static QueryValue ParseUnsuffixedNumber(string raw)
+    {
+        if (raw.AsSpan().ContainsAny('.', 'e', 'E'))
         {
-            return suffixed;
+            return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+                ? QueryValue.FromNumber(number)
+                : throw new QueryTranslationException($"Invalid floating-point number '{raw}' in query text.");
         }
 
         if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
@@ -156,34 +169,9 @@ internal static class QueryTextParser
             return QueryValue.FromInteger(integer);
         }
 
-        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
-        {
-            return QueryValue.FromNumber(number);
-        }
-
-        throw new QueryTranslationException($"Invalid number '{raw}' in query text.");
-    }
-
-    private static bool TryParseSuffixedNumber(string raw, out QueryValue value)
-    {
-        if (raw.Length > 1 && raw[^1] is 'm' or 'M')
-        {
-            value = decimal.TryParse(raw[..^1], NumberStyles.Number, CultureInfo.InvariantCulture, out var dec)
-                ? QueryValue.FromDecimal(dec)
-                : throw new QueryTranslationException($"Invalid decimal '{raw}' in query text.");
-            return true;
-        }
-
-        if (raw.Length > 1 && raw[^1] is 'u' or 'U')
-        {
-            value = ulong.TryParse(raw[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsigned)
-                ? QueryValue.FromUnsignedInteger(unsigned)
-                : throw new QueryTranslationException($"Invalid unsigned integer '{raw}' in query text.");
-            return true;
-        }
-
-        value = null!;
-        return false;
+        return ulong.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var large)
+            ? QueryValue.FromUnsignedInteger(large)
+            : throw new QueryTranslationException($"Invalid 64-bit integer '{raw}' in query text.");
     }
 
     // Tag-prefixed value literals: guid("…") and ts("…"). The quoted form keeps the value's '-'/':' from

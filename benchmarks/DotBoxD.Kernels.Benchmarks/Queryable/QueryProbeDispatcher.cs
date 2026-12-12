@@ -16,7 +16,11 @@ internal static class QueryProbeDispatcher
         }
         else if (args.Contains("--probe-query-membership-linear", StringComparer.OrdinalIgnoreCase))
         {
-            QuerySpecializationProbe.RunMembership(prepare: false);
+            QuerySpecializationProbe.RunMembership(MembershipSource.Mutable);
+        }
+        else if (args.Contains("--probe-query-membership-document", StringComparer.OrdinalIgnoreCase))
+        {
+            QuerySpecializationProbe.RunMembership(MembershipSource.Document);
         }
         else if (args.Contains("--probe-query-churn", StringComparer.OrdinalIgnoreCase))
         {
