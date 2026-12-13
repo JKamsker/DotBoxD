@@ -7,7 +7,7 @@ namespace DotBoxD.Plugins.Analyzer.Analysis.UI;
 
 internal static class UiHandlerModelFactory
 {
-    public static UiHandlerModel Create(GeneratorAttributeSyntaxContext context, bool remote, CancellationToken token)
+    public static UiHandlerModel? Create(GeneratorAttributeSyntaxContext context, bool remote, CancellationToken token)
     {
         var method = (IMethodSymbol)context.TargetSymbol;
         var syntax = (MethodDeclarationSyntax)context.TargetNode;
@@ -16,6 +16,10 @@ internal static class UiHandlerModelFactory
         try
         {
             var attribute = context.Attributes[0];
+            var attributeMetadataName = "DotBoxD.UI.Authoring.Ui" + (remote ? "Remote" : "Local") + "HandlerAttribute";
+            if (context.SemanticModel.Compilation.GetTypeByMetadataName(attributeMetadataName) is not { } expectedAttribute ||
+                !SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, expectedAttribute))
+            { return null; }
             var facet = remote ? "GenerateEndpoint" : "GenerateKernel";
             if (attribute.NamedArguments.Any(a => a.Key == facet && a.Value.Value is false))
             { return Model(null, null); }
