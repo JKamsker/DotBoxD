@@ -51,7 +51,7 @@ required for resource authorization.
 
 | Operation | Required scope |
 | --- | --- |
-| Worker RPC and IR methods | `broker.read`, `broker.write` or `broker.get` on resource `worker`, with action `read`, `write` or `get`. |
+| Worker RPC and IR methods | `broker.read`, `broker.write` or `broker.get` on resource `worker`, with the exact wire method action such as `read`, `readBytes`, `write`, `writeBytes` or `get`. |
 | Worker IR submission | `kernel.execute` on `worker` with action `execute`. Async bindings also require `dotboxd.runtime.async`. |
 | Storage | `file.read` or `file.write` on an exact host-owned file or a private directory followed by `/*`, with action `read` or `write`. Only a portable leaf name crosses the wire. |
 | HTTP | `net.http.get` with action `get` on the exact HTTPS authority including any nondefault port. Numeric addresses and non-global destinations additionally require `net.http.get.ipLiteral` and `net.http.get.privateNetwork` respectively on that authority. |
