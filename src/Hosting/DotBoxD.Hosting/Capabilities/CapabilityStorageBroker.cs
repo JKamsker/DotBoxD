@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DotBoxD.Kernels.Runtime;
 using DotBoxD.Capabilities;
 
@@ -7,7 +8,7 @@ public sealed class CapabilityStorageBroker : IDisposable
 {
     private readonly ICapabilityAuditSink? _defaultAudit;
     // Quota calculation and commit are one operation across broker instances in this process.
-    private static readonly SemaphoreSlim[] WriteLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> WriteLocks = new(PathComparer);
     private readonly Dictionary<string, CapabilityUsage> _usage = new(StringComparer.Ordinal);
     private readonly object _limitsGate = new();
 
@@ -90,8 +91,7 @@ public sealed class CapabilityStorageBroker : IDisposable
             Acquire(context);
             gateAcquired = true;
             var quotaScope = CapabilityStorageQuota.GetQuotaScope(context, resolved);
-            var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(quotaScope) % WriteLocks.Length;
-            var writeLock = WriteLocks[index];
+            var writeLock = WriteLocks.GetOrAdd(quotaScope, static _ => new SemaphoreSlim(1, 1));
             await writeLock.WaitAsync(operationToken).ConfigureAwait(false);
             try
             {
@@ -199,6 +199,9 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private static IDisposable? PinDirectory(ref string path)
     {
