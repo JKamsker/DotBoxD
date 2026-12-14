@@ -48,8 +48,8 @@ try
     var identity = new PluginIdentity("sample.plugin", "1.0.0");
     CapabilityGrant[] grants =
     [
-        new("broker.read", "worker", ["read"]),
-        new("broker.write", "worker", ["write"]),
+        new("broker.read", "worker", ["read", "readBytes"]),
+        new("broker.write", "worker", ["write", "writeBytes"]),
         new("broker.get", "worker", ["get"]),
         new("kernel.execute", "worker", ["execute"]),
         new("dotboxd.runtime.async"),
