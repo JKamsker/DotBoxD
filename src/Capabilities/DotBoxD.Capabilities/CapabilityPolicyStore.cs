@@ -47,6 +47,10 @@ public sealed class CapabilityPolicyStore : IDisposable
         {
             // All callbacks have run. A failing observer cannot roll back revocation.
         }
+        catch (ObjectDisposedException)
+        {
+            // Disposal already invalidated the source and its sessions.
+        }
     }
 
     /// <summary>Opens a host-created session whose token is cancelled on revoke or policy replacement.</summary>
