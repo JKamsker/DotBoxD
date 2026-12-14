@@ -135,6 +135,9 @@ initializing with redirected handles. Windows ACL propagation and administrator 
 deployment concerns, so inspect the granted paths and run the adversarial isolation suite on
 every supported Windows image before enabling hostile multi-tenant use.
 
+The Windows isolation tests exercise host-secret filtering, unlisted-file denial, loopback
+network denial, protected-path rejection, redirected broker pipes and resource limits.
+
 CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
 can interact with other workloads. It is not a per-plugin cgroup. Set a .NET GC heap limit
 and leave room for runtime reservations. For aggregate resource containment deploy the broker
