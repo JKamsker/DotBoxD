@@ -6,7 +6,7 @@ namespace DotBoxD.Isolation;
 
 internal sealed class WindowsJobObject : IDisposable
 {
-    private const uint JobObjectBasicAndIoAccountingInformation = 1;
+    private const uint JobObjectBasicAndIoAccountingInformation = 8;
     private readonly WindowsNative.SafeWin32Handle _handle;
     private int _disposed;
 
@@ -29,13 +29,12 @@ internal sealed class WindowsJobObject : IDisposable
             {
                 limitFlags = WindowsNative.JobObjectLimitKillOnJobClose |
                     WindowsNative.JobObjectLimitActiveProcess |
-                    WindowsNative.JobObjectLimitProcessMemory |
+                    WindowsNative.JobObjectLimitJobMemory |
                     WindowsNative.JobObjectLimitJobTime,
                 activeProcessLimit = (uint)profile.MaxProcesses,
                 perJobUserTimeLimit = profile.EffectiveMaxCpuTime.Ticks
             },
-            jobMemoryLimit = UIntPtr.Zero,
-            processMemoryLimit = new UIntPtr((ulong)profile.MaxMemoryBytes)
+            jobMemoryLimit = new UIntPtr((ulong)profile.MaxMemoryBytes)
         };
         if (!WindowsNative.SetInformationJobObject(
                 handle,
@@ -51,14 +50,7 @@ internal sealed class WindowsJobObject : IDisposable
         return new WindowsJobObject(handle);
     }
 
-    public void Assign(IntPtr process)
-    {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (!WindowsNative.AssignProcessToJobObject(_handle, process))
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to assign the worker to its Job Object.");
-        }
-    }
+    public IntPtr Handle => _handle.DangerousGetHandle();
 
     public WorkerResourceUsage? Sample(Process process)
     {

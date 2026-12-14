@@ -73,12 +73,14 @@ jobs:
       - name: Build
         run: dotnet build DotBoxD.slnx -c Release --no-restore
 
-      - name: Linux capability worker security integration
+      - name: Install Linux worker isolation dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap util-linux libseccomp2
-          dotnet run --project samples/CapabilityBroker -c Release --no-build
+
+      - name: Capability worker security integration
+        run: dotnet run --project samples/CapabilityBroker -c Release --no-build
 
       - name: NativeAOT Services + MessagePack + TCP smoke
         if: matrix.os == 'ubuntu-latest'

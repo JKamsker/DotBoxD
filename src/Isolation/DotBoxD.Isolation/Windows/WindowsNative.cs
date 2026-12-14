@@ -5,7 +5,6 @@ namespace DotBoxD.Isolation;
 
 internal static class WindowsNative
 {
-    internal const int ErrorAlreadyExists = 183;
     internal const int ErrorSuccess = 0;
 
     internal const uint CreateNoWindow = 0x08000000;
@@ -14,11 +13,12 @@ internal static class WindowsNative
 
     internal static readonly IntPtr ProcThreadAttributeHandleList = new(0x00020002);
     internal static readonly IntPtr ProcThreadAttributeSecurityCapabilities = new(0x00020009);
+    internal static readonly IntPtr ProcThreadAttributeJobList = new(0x0002000D);
 
     internal const uint JobObjectExtendedLimitInformationClass = 9;
     internal const uint JobObjectLimitKillOnJobClose = 0x00002000;
     internal const uint JobObjectLimitActiveProcess = 0x00000008;
-    internal const uint JobObjectLimitProcessMemory = 0x00000100;
+    internal const uint JobObjectLimitJobMemory = 0x00000200;
     internal const uint JobObjectLimitJobTime = 0x00000004;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -70,15 +70,11 @@ internal static class WindowsNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool AssignProcessToJobObject(SafeWin32Handle job, IntPtr process);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
+    internal static extern bool GetExitCodeProcess(SafeWin32Handle process, out uint exitCode);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -100,11 +96,6 @@ internal static class WindowsNative
         string description,
         IntPtr capabilities,
         uint capabilityCount,
-        out IntPtr packageSid);
-
-    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
-    internal static extern int DeriveAppContainerSidFromAppContainerName(
-        string appContainerName,
         out IntPtr packageSid);
 
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)]

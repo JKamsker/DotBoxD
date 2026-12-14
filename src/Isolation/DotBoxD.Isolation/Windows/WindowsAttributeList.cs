@@ -5,28 +5,36 @@ namespace DotBoxD.Isolation;
 
 internal sealed class WindowsAttributeList : IDisposable
 {
+    private const int AttributeCount = 3;
     private readonly List<IntPtr> _values = [];
     private IntPtr _list;
 
     public WindowsAttributeList()
     {
         var size = IntPtr.Zero;
-        WindowsNative.InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
+        WindowsNative.InitializeProcThreadAttributeList(IntPtr.Zero, AttributeCount, 0, ref size);
         if (size == IntPtr.Zero)
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to size the worker process attribute list.");
         }
 
         _list = Marshal.AllocHGlobal(size);
-        if (!WindowsNative.InitializeProcThreadAttributeList(_list, 2, 0, ref size))
+        if (!WindowsNative.InitializeProcThreadAttributeList(_list, AttributeCount, 0, ref size))
         {
             var error = Marshal.GetLastWin32Error();
-            Dispose();
+            Marshal.FreeHGlobal(_list);
             throw new Win32Exception(error, "Unable to initialize the worker process attribute list.");
         }
     }
 
     public IntPtr Pointer => _list;
+
+    public void AddJob(WindowsJobObject job)
+    {
+        var value = Marshal.AllocHGlobal(IntPtr.Size);
+        Marshal.WriteIntPtr(value, job.Handle);
+        Add(WindowsNative.ProcThreadAttributeJobList, value, IntPtr.Size);
+    }
 
     public void AddSecurityCapabilities(IntPtr sid)
     {

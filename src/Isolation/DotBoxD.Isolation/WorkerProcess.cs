@@ -18,6 +18,8 @@ public sealed class WorkerProcess : IAsyncDisposable
     private readonly Stream? _standardError;
     private readonly IDisposable? _resources;
     private readonly Func<int>? _getExitCode;
+    private readonly Action? _terminateTree;
+    private readonly Action? _onExit;
     private int _disposed;
     private CapabilitySession? _authenticatedSession;
     private int _channelOpened;
@@ -39,7 +41,9 @@ public sealed class WorkerProcess : IAsyncDisposable
         Stream? standardOutput,
         Stream? standardError,
         IDisposable? resources,
-        Func<int>? getExitCode = null)
+        Func<int>? getExitCode = null,
+        Action? terminateTree = null,
+        Action? onExit = null)
     {
         ArgumentNullException.ThrowIfNull(process);
         if (maxLifetime <= TimeSpan.Zero || maxLifetime.TotalMilliseconds > int.MaxValue)
@@ -50,7 +54,14 @@ public sealed class WorkerProcess : IAsyncDisposable
         _standardError = standardError;
         _resources = resources;
         _getExitCode = getExitCode;
+        _terminateTree = terminateTree;
+        _onExit = onExit;
         _process = process;
+        if (onExit is not null)
+        {
+            _process.Exited += (_, _) => onExit();
+            _process.EnableRaisingEvents = true;
+        }
         _deadline = new CancellationTokenSource(maxLifetime);
         _timeoutRegistration = _deadline.Token.Register(static worker => ((WorkerProcess)worker!).KillTree(), this);
     }
@@ -75,6 +86,7 @@ public sealed class WorkerProcess : IAsyncDisposable
         try
         {
             await _process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            _onExit?.Invoke();
             return _getExitCode?.Invoke() ?? _process.ExitCode;
         }
         catch (OperationCanceledException)
@@ -98,6 +110,8 @@ public sealed class WorkerProcess : IAsyncDisposable
             throw new WorkerAuthenticationException("Worker authentication has already started.");
         }
         var challenge = authenticator.CreateChallenge(session);
+        // Synchronous pipe handles may keep an in-progress read blocked until the writer exits.
+        using var stop = cancellationToken.Register(static state => ((WorkerProcess)state!).KillTree(), this);
         try
         {
             await WorkerIpcProtocol.WriteChallengeAsync(StandardInput, challenge, cancellationToken).ConfigureAwait(false);
@@ -123,6 +137,7 @@ public sealed class WorkerProcess : IAsyncDisposable
         catch (Exception)
         {
             KillTree();
+            cancellationToken.ThrowIfCancellationRequested();
             throw new WorkerAuthenticationException("Worker authentication exchange failed.");
         }
     }
@@ -153,6 +168,12 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public void KillTree()
     {
+        if (_terminateTree is not null)
+        {
+            _terminateTree();
+            return;
+        }
+
         try
         {
             if (!_process.HasExited)

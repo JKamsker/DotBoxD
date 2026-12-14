@@ -98,6 +98,8 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
         };
         attributes.AddSecurityCapabilities(appContainer.SidPointer);
         attributes.AddHandleList(childHandles);
+        // Establish containment as part of CreateProcess, before any worker code can run.
+        attributes.AddJob(job);
         // AppContainer startup on legacy Win32 images can fail during DLL initialization when
         // the child-process-policy attribute is combined with redirected handles. The Job Object
         // still bounds process-tree membership and active process count.
@@ -139,7 +141,6 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
             }
 
             processCreated = true;
-            job.Assign(processInformation.process);
             standardInput.DisposeLocalCopyOfClientHandle();
             standardOutput.DisposeLocalCopyOfClientHandle();
             standardError.DisposeLocalCopyOfClientHandle();
@@ -159,12 +160,15 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
                     standardOutput,
                     standardError,
                     resources,
-                    resources.GetExitCode);
+                    resources.GetExitCode,
+                    job.Dispose,
+                    resources.ReleaseIsolation);
                 resourcesTransferred = true;
                 return worker;
             }
             catch
             {
+                process.Dispose();
                 resources.Dispose();
                 throw;
             }
@@ -196,18 +200,20 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
     {
         var executable = Path.GetFullPath(request.ExecutablePath);
         if (!Path.IsPathFullyQualified(request.ExecutablePath) ||
-            !File.Exists(executable) ||
-            (File.GetAttributes(executable) & FileAttributes.ReparsePoint) != 0 ||
             !profile.ReadPaths.Any(path => IsWithin(path, executable)))
         {
             throw new WorkerLaunchException("Worker executable must be a non-reparse file in an explicitly readable path.");
         }
 
-        if (profile.WorkingDirectory is { } workingDirectory &&
-            (!Directory.Exists(workingDirectory) ||
-             !profile.ReadPaths.Concat(profile.WritePaths).Any(path => IsWithin(path, workingDirectory))))
+        WindowsAclLease.ValidatePath(executable);
+        if (!File.Exists(executable))
+            throw new WorkerLaunchException("The worker executable must be a file.");
+        if (profile.WorkingDirectory is { } workingDirectory)
         {
-            throw new WorkerLaunchException("Worker working directory must be inside an explicitly granted path.");
+            WindowsAclLease.ValidatePath(workingDirectory);
+            if (!Directory.Exists(workingDirectory) ||
+                !profile.ReadPaths.Concat(profile.WritePaths).Any(path => IsWithin(path, workingDirectory)))
+                throw new WorkerLaunchException("Worker working directory must be inside an explicitly granted path.");
         }
 
         ValidateEnvironment(request.EnvironmentVariables);
@@ -219,7 +225,7 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
         foreach (var (name, value) in environment)
         {
             if (string.IsNullOrWhiteSpace(name) || name.Contains('=') || name.Contains('\0') || value.Contains('\0') ||
-                string.Equals(name, "DOTBOXD_WORKER_AUTH", StringComparison.Ordinal))
+                string.Equals(name, "DOTBOXD_WORKER_AUTH", StringComparison.OrdinalIgnoreCase))
             {
                 throw new WorkerLaunchException("Worker environment contains a reserved or invalid variable.");
             }
@@ -229,7 +235,7 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
     private static void ValidateLimits(IsolationProfile profile)
     {
         if (profile.MaxMemoryBytes < 1 || profile.MaxProcesses < 1 ||
-            profile.EffectiveMaxLifetime <= TimeSpan.Zero ||
+            profile.EffectiveMaxLifetime <= TimeSpan.Zero || profile.EffectiveMaxLifetime.TotalMilliseconds > int.MaxValue ||
             profile.EffectiveMaxCpuTime <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(profile), "Worker limits must be positive.");
@@ -250,9 +256,11 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
         WindowsJobObject job,
         WindowsNative.SafeWin32Handle processHandle) : IDisposable
     {
+        private readonly Lock _gate = new();
+
         public int GetExitCode()
         {
-            if (!WindowsNative.GetExitCodeProcess(processHandle.DangerousGetHandle(), out var exitCode))
+            if (!WindowsNative.GetExitCodeProcess(processHandle, out var exitCode))
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to read the worker exit code.");
             }
@@ -260,12 +268,20 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
             return unchecked((int)exitCode);
         }
 
+        public void ReleaseIsolation()
+        {
+            lock (_gate)
+            {
+                job.Dispose();
+                acls.Dispose();
+                appContainer.Dispose();
+            }
+        }
+
         public void Dispose()
         {
+            ReleaseIsolation();
             processHandle.Dispose();
-            job.Dispose();
-            acls.Dispose();
-            appContainer.Dispose();
         }
     }
 

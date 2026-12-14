@@ -53,7 +53,7 @@ required for resource authorization.
 | --- | --- |
 | Worker RPC and IR methods | `broker.read`, `broker.write` or `broker.get` on resource `worker`, with the exact wire method action such as `read`, `readBytes`, `write`, `writeBytes` or `get`. |
 | Worker IR submission | `kernel.execute` on `worker` with action `execute`. Async bindings also require `dotboxd.runtime.async`. |
-| Storage | `file.read` or `file.write` on an exact host-owned file or a private directory followed by `/*`, with action `read` or `write`. Only a portable leaf name crosses the wire. |
+| Storage | `file.read` or `file.write` on an exact host-owned file or a private directory followed by `/*`, with action `read` or `write`. Only a portable leaf name crosses the wire. Binary RPC requires `readBytes` or `writeBytes` at the method level and the same underlying file grant as text. |
 | HTTP | `net.http.get` with action `get` on the exact HTTPS authority including any nondefault port. Numeric addresses and non-global destinations additionally require `net.http.get.ipLiteral` and `net.http.get.privateNetwork` respectively on that authority. |
 | Other RPC services | `[RpcMethod(CapabilityId = "...")]` or a resolver selects the permission. Resource is the service name or nested instance ID, action is the wire method name. An additional authorizer must also approve when configured alongside policy. |
 | Outbound callbacks on a policy-bound peer | `rpc.callback` on the service or instance ID with the wire method as action. Each peer has a separate instance registry. |
@@ -85,7 +85,8 @@ Await peer disposal and worker exit for teardown completion. A completed write o
 request cannot be undone. Host implementations must honor cancellation.
 
 `WorkerSupervisor.GetUsage(pluginId)` samples CPU time, resident bytes and process count for the
-live Linux worker tree including bubblewrap. It returns null during teardown, when the tree
+live Linux worker tree including bubblewrap. On Windows the CPU time and process count cover
+the job and resident bytes reflect the primary process working set. It returns null during teardown, when the tree
 changes during sampling or when procfs is unavailable. Shared memory can count more than once.
 These live counters are for observation. Use cgroup accounting for aggregate enforcement.
 A custom `IWorkerIsolationBackend` can construct a `WorkerProcess` with its own measurement
@@ -116,7 +117,7 @@ Use the normal authenticated peer for streaming services.
 | Windows 10 version 1709 and newer | Preview. Uses an AppContainer with no network capabilities, temporary ACL grants for the explicit read/write paths, an inherited-handle allowlist and a Job Object for process-tree membership, process, memory and CPU limits. The host must run under an account allowed to create AppContainer profiles and modify the granted paths' ACLs. |
 | Other platforms | Unsupported. No ordinary process fallback. |
 
-The backend creates new user, PID, network, IPC, mount and UTS views, drops capabilities,
+The Linux backend creates new user, PID, network, IPC, mount and UTS views, drops capabilities,
 disables nested user namespaces and filters process creation while allowing runtime threads.
 It supplies a private procfs and devices, library paths, prlimit and a 16 MiB temporary filesystem.
 The operator must review the contents of all mounts, including system library trees. Never bind
@@ -126,19 +127,24 @@ The challenge binds one launch to a plugin identity and policy version. The work
 own startup secret. The private pipe pair and host session determine authority.
 
 The Windows backend launches the worker with an AppContainer package SID and no network
-capabilities. It grants that SID access only for the explicitly listed paths and restores the
-original ACLs after the worker exits. Standard input, output and error are the only inherited
-handles. A Job Object keeps descendants in the worker's process and resource boundary, limits
-active processes, memory and CPU time, and kills the tree during teardown. The optional Windows
+capabilities. It adds grants for explicitly listed local paths and removes only that worker's
+entries on exit. Existing OS permissions for AppContainers still apply. Keep the directory
+hierarchy under host control, exclude reparse points, and use one supervisor process for
+shared dependency directories. After a host crash, check for orphaned profiles and ACLs.
+Standard input, output and error are the only inherited handles. Windows assigns the process
+to a Job Object at creation. The job bounds active processes, total committed memory and
+user-mode CPU time, and kills remaining descendants on primary exit or stop. The optional Windows
 child-process policy is not enabled because it prevents some legacy Win32 images from
-initializing with redirected handles. Windows ACL propagation and administrator policy remain
+initializing with redirected handles. The process count is a ceiling. Local policy can still
+deny child creation. Windows ACL propagation and administrator policy remain
 deployment concerns, so inspect the granted paths and run the adversarial isolation suite on
 every supported Windows image before enabling hostile multi-tenant use.
 
-The Windows isolation tests exercise host-secret filtering, unlisted-file denial, loopback
-network denial, protected-path rejection, redirected broker pipes and resource limits.
+The Windows isolation tests exercise host-secret filtering, cross-worker reads, unlisted files,
+host named pipes, loopback connections, protected paths, lease cleanup and process limits.
+CI runs the authenticated worker and broker sample on both Windows and Linux.
 
-CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
+On Linux, CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
 can interact with other workloads. It is not a per-plugin cgroup. Set a .NET GC heap limit
 and leave room for runtime reservations. For aggregate resource containment deploy the broker
 and workers under appropriate cgroup and service-manager limits. The supervisor starts a

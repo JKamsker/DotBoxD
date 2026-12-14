@@ -9,7 +9,6 @@ namespace DotBoxD.Isolation;
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsAppContainerProfile : IDisposable
 {
-    private const int AlreadyExistsHResult = unchecked((int)0x800700B7);
     private readonly IntPtr _sid;
     private int _disposed;
 
@@ -66,12 +65,6 @@ internal sealed class WindowsAppContainerProfile : IDisposable
         if (sid != IntPtr.Zero)
         {
             WindowsNative.FreeSid(sid);
-        }
-
-        if (result == AlreadyExistsHResult &&
-            WindowsNative.DeriveAppContainerSidFromAppContainerName(name, out sid) == WindowsNative.ErrorSuccess)
-        {
-            return CreateCompleted(name, sid);
         }
 
         throw new Win32Exception(result, "Unable to create the worker AppContainer profile.");

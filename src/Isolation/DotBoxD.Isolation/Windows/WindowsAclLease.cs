@@ -4,225 +4,131 @@ using System.Security.Principal;
 
 namespace DotBoxD.Isolation;
 
+/// <summary>Each launch owns only the explicit grants for its newly created package SID.</summary>
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsAclLease : IDisposable
 {
-    private readonly List<SecurityDescriptorBackup> _backups;
-    private int _disposed;
+    // Serialize read/modify/write across launches that share a dependency directory.
+    private static readonly Lock Gate = new();
+    private readonly SecurityIdentifier _sid;
+    private readonly List<FileSystemInfo> _granted = [];
 
-    private WindowsAclLease(List<SecurityDescriptorBackup> backups) => _backups = backups;
+    private WindowsAclLease(SecurityIdentifier sid) => _sid = sid;
 
     public static WindowsAclLease Create(IsolationProfile profile, SecurityIdentifier appContainerSid)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        ArgumentNullException.ThrowIfNull(appContainerSid);
-        var backups = new List<SecurityDescriptorBackup>();
+        var lease = new WindowsAclLease(appContainerSid);
         try
         {
             foreach (var path in profile.ReadPaths)
-            {
-                AddPath(path, appContainerSid, writable: false, backups);
-            }
-
+                lease.AddPath(path, writable: false);
             foreach (var path in profile.WritePaths)
-            {
-                AddPath(path, appContainerSid, writable: true, backups);
-            }
-
-            return new WindowsAclLease(backups);
+                lease.AddPath(path, writable: true);
+            return lease;
         }
         catch
         {
-            Restore(backups);
+            lease.Dispose();
             throw;
         }
     }
 
-    public void Dispose()
+    private static bool RequiresGrant(string fullPath, bool writable)
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
-        {
-            Restore(_backups);
-        }
-    }
-
-    private static void AddPath(
-        string path,
-        SecurityIdentifier appContainerSid,
-        bool writable,
-        ICollection<SecurityDescriptorBackup> backups)
-    {
-        var fullPath = Path.GetFullPath(path);
         ValidatePath(fullPath);
-        if (ShouldSkipAcl(fullPath, writable))
-        {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var systemPath = IsWithin(windows, fullPath);
+        var programFiles = IsWithin(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), fullPath) ||
+            IsWithin(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), fullPath);
+        if (!writable && (programFiles || (systemPath && File.Exists(fullPath))))
+            return false;
+
+        if (systemPath || programFiles || Path.GetPathRoot(fullPath) == fullPath)
+            throw new WorkerLaunchException("Cannot change permissions on protected system paths.");
+
+        return true;
+    }
+
+    private void AddPath(string path, bool writable)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (!RequiresGrant(fullPath, writable))
             return;
-        }
 
-        if (IsReservedPath(fullPath))
-        {
-            throw new WorkerLaunchException("Windows isolation paths must be existing, non-reparse paths outside protected system roots.");
-        }
-
-        if (Directory.Exists(fullPath))
-        {
-            AddDirectoryAcl(fullPath, appContainerSid, writable, backups);
-            return;
-        }
-
-        AddFileAcl(fullPath, appContainerSid, writable, backups);
-    }
-
-    private static void ValidatePath(string path)
-    {
-        if (!Path.Exists(path) || HasReparsePoint(path))
-        {
-            throw new WorkerLaunchException("Windows isolation paths must be existing, non-reparse paths outside protected system roots.");
-        }
-    }
-
-    private static bool ShouldSkipAcl(string path, bool writable)
-        => !writable && (IsSystemFile(path) || IsDefaultReadablePath(path));
-
-    private static void AddDirectoryAcl(
-        string path,
-        SecurityIdentifier appContainerSid,
-        bool writable,
-        ICollection<SecurityDescriptorBackup> backups)
-    {
-        var info = new DirectoryInfo(path);
-        var security = info.GetAccessControl(AccessControlSections.Access);
-        backups.Add(SecurityDescriptorBackup.ForDirectory(path, security.GetSecurityDescriptorBinaryForm()));
-        security.AddAccessRule(CreateRule(appContainerSid, writable, isDirectory: true));
-        SetAccessControl(() => info.SetAccessControl(security), path);
-    }
-
-    private static void AddFileAcl(
-        string path,
-        SecurityIdentifier appContainerSid,
-        bool writable,
-        ICollection<SecurityDescriptorBackup> backups)
-    {
-        var file = new FileInfo(path);
-        var fileSecurity = file.GetAccessControl(AccessControlSections.Access);
-        backups.Add(SecurityDescriptorBackup.ForFile(path, fileSecurity.GetSecurityDescriptorBinaryForm()));
-        fileSecurity.AddAccessRule(CreateRule(appContainerSid, writable, isDirectory: false));
-        SetAccessControl(() => file.SetAccessControl(fileSecurity), path);
-    }
-
-    private static void SetAccessControl(Action apply, string fullPath)
-    {
-        try
-        {
-            apply();
-        }
-        catch (UnauthorizedAccessException exception)
-        {
-            throw new WorkerLaunchException($"Unable to grant the AppContainer read/write lease for '{fullPath}'.", exception);
-        }
-    }
-
-    private static FileSystemAccessRule CreateRule(
-        SecurityIdentifier appContainerSid,
-        bool writable,
-        bool isDirectory)
-    {
+        FileSystemInfo entry = Directory.Exists(fullPath) ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
         var rights = writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute;
-        var inheritance = isDirectory
+        var inheritance = entry is DirectoryInfo
             ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
             : InheritanceFlags.None;
-        return new FileSystemAccessRule(
-            appContainerSid,
-            rights | FileSystemRights.Synchronize,
-            inheritance,
-            PropagationFlags.None,
-            AccessControlType.Allow);
-    }
-
-    private static bool IsReservedPath(string path)
-    {
-        var systemDirectory = Path.GetFullPath(Environment.SystemDirectory);
-        var windowsRoot = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
-        return string.Equals(path, Path.GetPathRoot(path), StringComparison.OrdinalIgnoreCase) ||
-            IsWithin(windowsRoot, path) ||
-            IsWithin(systemDirectory, path);
-    }
-
-    private static bool IsSystemFile(string path)
-    {
-        var windowsRoot = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
-        return File.Exists(path) && IsWithin(windowsRoot, path);
-    }
-
-    private static bool IsDefaultReadablePath(string path)
-    {
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        return (!string.IsNullOrEmpty(programFiles) && IsWithin(programFiles, path)) ||
-            (!string.IsNullOrEmpty(programFilesX86) && IsWithin(programFilesX86, path));
-    }
-
-    private static bool HasReparsePoint(string path)
-        => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-
-    private static bool IsWithin(string root, string path)
-    {
-        var normalizedRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return path.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static void Restore(IEnumerable<SecurityDescriptorBackup> backups)
-    {
-        foreach (var backup in backups.Reverse())
+        var grant = new FileSystemAccessRule(_sid, rights | FileSystemRights.Synchronize,
+            inheritance, PropagationFlags.None, AccessControlType.Allow);
+        lock (Gate)
         {
             try
             {
-                backup.Restore();
+                var security = ReadAccess(entry);
+                security.AddAccessRule(grant);
+                _granted.Add(entry);
+                WriteAccess(entry, security);
             }
-            catch (IOException)
+            catch (UnauthorizedAccessException exception)
             {
-                // The worker never receives an ACL lease after a failed restore attempt.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Best effort cleanup cannot replace the host's current ACL policy.
+                throw new WorkerLaunchException("Unable to grant the AppContainer path lease.", exception);
             }
         }
     }
 
-    private sealed class SecurityDescriptorBackup
+    internal static void ValidatePath(string path)
     {
-        private readonly string _path;
-        private readonly byte[] _descriptor;
-        private readonly bool _directory;
+        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
+            !Path.Exists(path))
+            throw new WorkerLaunchException("Windows isolation requires existing absolute local paths.");
 
-        private SecurityDescriptorBackup(string path, byte[] descriptor, bool directory)
+        for (string? current = path; current is not null; current = Path.GetDirectoryName(current))
         {
-            _path = path;
-            _descriptor = descriptor;
-            _directory = directory;
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new WorkerLaunchException("Windows isolation paths cannot traverse reparse points.");
         }
+    }
 
-        public static SecurityDescriptorBackup ForDirectory(string path, byte[] descriptor)
-            => new(path, descriptor, directory: true);
+    private static bool IsWithin(string root, string path) =>
+        !string.IsNullOrEmpty(root) && (string.Equals(root, path, StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
 
-        public static SecurityDescriptorBackup ForFile(string path, byte[] descriptor)
-            => new(path, descriptor, directory: false);
+    private static FileSystemSecurity ReadAccess(FileSystemInfo entry) =>
+        entry is DirectoryInfo directory
+            ? directory.GetAccessControl(AccessControlSections.Access)
+            : ((FileInfo)entry).GetAccessControl(AccessControlSections.Access);
 
-        public void Restore()
+    private static void WriteAccess(FileSystemInfo entry, FileSystemSecurity security)
+    {
+        if (entry is DirectoryInfo directory)
+            directory.SetAccessControl((DirectorySecurity)security);
+        else
+            ((FileInfo)entry).SetAccessControl((FileSecurity)security);
+    }
+
+    public void Dispose()
+    {
+        lock (Gate)
         {
-            if (_directory)
+            foreach (var entry in _granted)
             {
-                var security = new DirectorySecurity();
-                security.SetSecurityDescriptorBinaryForm(_descriptor);
-                new DirectoryInfo(_path).SetAccessControl(security);
+                try
+                {
+                    ValidatePath(entry.FullName);
+                    var current = ReadAccess(entry);
+                    current.PurgeAccessRules(_sid);
+                    WriteAccess(entry, current);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WorkerLaunchException
+                    or System.Security.SecurityException or InvalidOperationException)
+                {
+                    // Best effort on exit. Never restore an old descriptor over other workers' grants.
+                }
             }
-            else
-            {
-                var security = new FileSecurity();
-                security.SetSecurityDescriptorBinaryForm(_descriptor);
-                new FileInfo(_path).SetAccessControl(security);
-            }
+
+            _granted.Clear();
         }
     }
 }
