@@ -78,7 +78,9 @@ try
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["DOTNET_EnableDiagnostics"] = "0",
-            ["DOTNET_GCHeapHardLimit"] = "8000000",
+            // Keep the worker bounded without starving the .NET runtime before its RPC
+            // handshake completes.
+            ["DOTNET_GCHeapHardLimit"] = "67108864",
             ["DOTNET_PROCESSOR_COUNT"] = "2",
             ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1"
         })
