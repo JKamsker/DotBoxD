@@ -99,7 +99,10 @@ try
     }
     if (worker.HasExited)
     {
-        throw new InvalidOperationException($"Worker failed with exit code {await worker.WaitForExitAsync()}.");
+        var exitCode = await worker.WaitForExitAsync();
+        using var errorReader = new StreamReader(worker.StandardError);
+        var error = await errorReader.ReadToEndAsync();
+        throw new InvalidOperationException($"Worker failed with exit code {exitCode}. {RedactWorkerError(error)}");
     }
     var usage = broker.GetUsage(identity);
     Console.WriteLine($"Worker RPC and submitted IR read the same private state. Total bytes read {usage.BytesRead}.");
@@ -149,6 +152,11 @@ static async Task<int> RunWorkerAsync(string sentinel, int port, string endpoint
     await proxy.WriteAsync("state.txt", "worker state");
     if (await proxy.ReadAsync("state.txt") != "worker state")
         return 3;
+    var binary = new byte[] { 0, 1, 127, 255 };
+    await proxy.WriteBytesAsync("state.bin", binary);
+    var binaryRoundTrip = await proxy.ReadBytesAsync("state.bin");
+    if (!binary.SequenceEqual(binaryRoundTrip))
+        return 3;
     if (await proxy.GetAsync("https://127.0.0.1/resource") != "broker response")
         return 4;
     if (await proxy.ExecuteAsync(readKernel) != "worker state")
@@ -178,6 +186,13 @@ static async Task<bool> CanConnectAsync(EndPoint address)
     {
         return false;
     }
+}
+
+static string RedactWorkerError(string error)
+{
+    const int MaxDiagnosticLength = 1024;
+    var trimmed = error.Trim();
+    return trimmed.Length <= MaxDiagnosticLength ? trimmed : trimmed[..MaxDiagnosticLength] + "...";
 }
 
 static string FindDotnetHost()
