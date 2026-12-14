@@ -1,17 +1,19 @@
 namespace DotBoxD.Capabilities;
 
 /// <summary>Thread-safe host-owned policy store with monotonic versions and revocation.</summary>
-public sealed class CapabilityPolicyStore
+public sealed class CapabilityPolicyStore : IDisposable
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, CapabilityPolicy> _policies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> _cancellations = new(StringComparer.Ordinal);
+    private int _disposed;
 
     public CapabilityPolicy Publish(
         PluginIdentity identity,
         IEnumerable<CapabilityRequest> requested,
         IEnumerable<CapabilityGrant> grants)
     {
+        ThrowIfDisposed();
         if (identity is null)
         {
             throw new ArgumentNullException(nameof(identity));
@@ -22,6 +24,7 @@ public sealed class CapabilityPolicyStore
         CancellationTokenSource? previous;
         lock (_gate)
         {
+            ThrowIfDisposed();
             var version = _policies.TryGetValue(identity.Id, out var current) ? checked(current.Version + 1) : 1;
             var source = new CancellationTokenSource();
             policy = new CapabilityPolicy(identity, version, requests, permissions) { RevocationToken = source.Token };
@@ -49,6 +52,7 @@ public sealed class CapabilityPolicyStore
     /// <summary>Opens a host-created session whose token is cancelled on revoke or policy replacement.</summary>
     public CapabilitySessionLease OpenSession(PluginIdentity identity)
     {
+        ThrowIfDisposed();
         if (identity is null)
         {
             throw new ArgumentNullException(nameof(identity));
@@ -68,6 +72,7 @@ public sealed class CapabilityPolicyStore
 
     public bool TryGet(string pluginId, out CapabilityPolicy policy)
     {
+        ThrowIfDisposed();
         if (string.IsNullOrWhiteSpace(pluginId))
         {
             policy = null!;
@@ -82,6 +87,7 @@ public sealed class CapabilityPolicyStore
 
     public bool Revoke(string pluginId)
     {
+        ThrowIfDisposed();
         CancellationTokenSource? cancellation;
         lock (_gate)
         {
@@ -96,5 +102,35 @@ public sealed class CapabilityPolicyStore
 
         Cancel(cancellation);
         return true;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        CancellationTokenSource[] cancellations;
+        lock (_gate)
+        {
+            cancellations = _cancellations.Values.ToArray();
+            _policies.Clear();
+            _cancellations.Clear();
+        }
+
+        foreach (var cancellation in cancellations)
+        {
+            Cancel(cancellation);
+            cancellation.Dispose();
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(CapabilityPolicyStore));
+        }
     }
 }
