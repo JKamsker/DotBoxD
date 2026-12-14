@@ -14,7 +14,7 @@ internal static class CapabilityStorageQuota
             throw new CapabilityStorageException("Storage quota configuration is invalid.");
         }
 
-        var stored = EnumerateStored(context, FindQuotaScope(context, path));
+        var stored = EnumerateStored(context, GetQuotaScope(context, path));
 
         var exists = File.Exists(path);
         var existingBytes = exists ? new FileInfo(path).Length : 0;
@@ -32,7 +32,7 @@ internal static class CapabilityStorageQuota
         return (nextBytes, stored.Files + (exists ? 0 : 1));
     }
 
-    private static string FindQuotaScope(CapabilityBrokerContext context, string path)
+    internal static string GetQuotaScope(CapabilityBrokerContext context, string path)
     {
         var normalizedPath = NormalizePath(path);
         var scope = Path.GetDirectoryName(path)!;

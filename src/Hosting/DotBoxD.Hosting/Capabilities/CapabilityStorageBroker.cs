@@ -89,7 +89,8 @@ public sealed class CapabilityStorageBroker : IDisposable
 
             Acquire(context);
             gateAcquired = true;
-            var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetDirectoryName(resolved)!) % WriteLocks.Length;
+            var quotaScope = CapabilityStorageQuota.GetQuotaScope(context, resolved);
+            var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(quotaScope) % WriteLocks.Length;
             var writeLock = WriteLocks[index];
             if (!await writeLock.WaitAsync(0, operationToken).ConfigureAwait(false))
             {
