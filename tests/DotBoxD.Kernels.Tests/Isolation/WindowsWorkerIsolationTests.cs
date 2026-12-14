@@ -115,14 +115,19 @@ public sealed class WindowsWorkerIsolationTests
             var file = Path.Combine(root.FullName, "data.txt");
             await File.WriteAllTextAsync(file, "shared");
             var before = AccessRules(root);
+            var child = new FileInfo(file);
+            var childBefore = AccessRules(child);
             await using var first = await LaunchAsync(Command, ["/d", "/q"], root.FullName);
             await using var second = await LaunchAsync(Command, ["/d", "/q"], root.FullName);
             Assert.NotEqual(before, AccessRules(root));
+            Assert.NotEqual(childBefore, AccessRules(child));
             first.KillTree();
             await first.WaitForExitAsync();
             Assert.NotEqual(before, AccessRules(root));
+            Assert.NotEqual(childBefore, AccessRules(child));
             await CheckReadsAsync(second, file, Path.Combine(root.FullName, "absent.txt"), "shared", "unavailable");
             Assert.Equal(before, AccessRules(root));
+            Assert.Equal(childBefore, AccessRules(child));
         }
         finally
         {
@@ -216,8 +221,17 @@ public sealed class WindowsWorkerIsolationTests
         Assert.Empty(await output.ReadToEndAsync());
     }
 
-    private static string AccessRules(DirectoryInfo directory) =>
-        directory.GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+    private static string AccessRules(FileSystemInfo entry)
+    {
+        FileSystemSecurity security = entry is DirectoryInfo directory
+            ? directory.GetAccessControl(AccessControlSections.Access)
+            : ((FileInfo)entry).GetAccessControl(AccessControlSections.Access);
+        var descriptor = new RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0);
+        // Windows may mark the DACL as auto-inherited on its first write. Compare all
+        // access entries (including their inheritance flags) and retain DACL protection.
+        descriptor.SetFlags(descriptor.ControlFlags & ~ControlFlags.DiscretionaryAclAutoInherited);
+        return descriptor.GetSddlForm(AccessControlSections.Access);
+    }
 
     private static ValueTask<WorkerProcess> LaunchAsync(string executable, string[] arguments, string? root = null)
     {
