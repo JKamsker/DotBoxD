@@ -29,6 +29,22 @@ public sealed class WorkerSupervisorTests
     }
 
     [Fact]
+    public void DefaultBackendNeverFallsBackToAnOrdinaryProcess()
+    {
+        var backend = WorkerIsolationBackendFactory.CreateDefault();
+        var profile = new IsolationProfile("required");
+
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.IsType<LinuxBubblewrapBackend>(backend);
+        }
+        else
+        {
+            Assert.False(backend.IsSupported(profile));
+        }
+    }
+
+    [Fact]
     public async Task WorkerAuthenticationBindsTheProofToIdentityAndPolicyVersion()
     {
         var identity = new PluginIdentity("worker.plugin", "1.0.0");

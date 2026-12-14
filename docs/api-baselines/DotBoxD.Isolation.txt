@@ -36,6 +36,8 @@ public sealed class WorkerLaunchException(string message, Exception? innerExcept
 public sealed class WorkerProcess : IAsyncDisposable
 public sealed class WorkerRpcChannel : IRpcChannel
 public sealed class WorkerSupervisor
+public static class WorkerIsolationBackendFactory
+public static IWorkerIsolationBackend CreateDefault()
 public sealed record IsolationProfile( string Name, bool RequireNetworkIsolation = true, IReadOnlyList<string>? AllowedReadPaths = null, IReadOnlyList<string>? AllowedWritePaths = null, string? WorkingDirectory = null, long MaxMemoryBytes = 512L * 1024 * 1024, int MaxProcesses = 32, TimeSpan? MaxLifetime = null)
 public sealed record WorkerIpcChallenge( Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, byte[] Nonce)
 public sealed record WorkerIpcProof( Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, byte[] Mac)
