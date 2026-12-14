@@ -161,7 +161,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         var fullPath = Path.GetFullPath(path);
         var root = Path.GetDirectoryName(fullPath);
         if (root is null || !CapabilityAuthorizer.AuthorizeRequested(context.Policy, context.Session, capability).Allowed ||
-            !context.Policy.Grants.Any(grant => CoversFile(grant, capability, fullPath, root, action)) ||
+            !context.Policy.Grants.Any(grant => CoversFile(grant, capability, fullPath, action)) ||
             !Directory.Exists(root) || CapabilityStorageQuota.HasReparsePoint(fullPath))
         {
             throw new CapabilityStorageException("Storage path is not authorized.");
@@ -170,7 +170,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         return fullPath;
     }
 
-    private static bool CoversFile(DotBoxD.Capabilities.CapabilityGrant grant, string capability, string path, string root, string action)
+    private static bool CoversFile(DotBoxD.Capabilities.CapabilityGrant grant, string capability, string path, string action)
     {
         if (!string.Equals(grant.Id, capability, StringComparison.Ordinal) || !grant.IsActive(DateTimeOffset.UtcNow))
         {
@@ -178,10 +178,26 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
 
         // Grant patterns use a slash even on hosts whose native path separator is a backslash.
-        return string.Equals(grant.Resource, root + "/*", StringComparison.Ordinal)
-            ? grant.Allows(root + "/" + Path.GetFileName(path), action)
-            : string.Equals(grant.Resource, path, StringComparison.Ordinal) && grant.Allows(path, action);
+        // Normalize both values before comparing so a root grant covers descendants as well as
+        // direct children. The path resolver still rejects traversal and reparse points.
+        var normalizedPath = NormalizePath(path);
+        var normalizedResource = NormalizePath(grant.Resource);
+        if (normalizedResource.EndsWith("/*", StringComparison.Ordinal))
+        {
+            var prefix = normalizedResource[..^1];
+            return normalizedPath.StartsWith(prefix, StringComparison.Ordinal) &&
+                   AllowsAction(grant, action);
+        }
+
+        return string.Equals(normalizedResource, normalizedPath, StringComparison.Ordinal) &&
+               AllowsAction(grant, action);
     }
+
+    private static bool AllowsAction(DotBoxD.Capabilities.CapabilityGrant grant, string action)
+        => grant.Actions.Contains("*", StringComparer.Ordinal) || grant.Actions.Contains(action, StringComparer.Ordinal);
+
+    private static string NormalizePath(string path)
+        => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
 
     private static IDisposable? PinDirectory(ref string path)
     {

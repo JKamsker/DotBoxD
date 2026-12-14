@@ -151,4 +151,42 @@ public sealed class CapabilityBrokerTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task StorageRootGrantCoversNestedFilesWithoutAllowingSiblingPaths()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "dotboxd-nested-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "nested"));
+        try
+        {
+            var identity = new PluginIdentity("nested.plugin", "1.0.0");
+            var policy = new SharedCapabilityPolicy(
+                identity,
+                1,
+                new[] { new SharedCapabilityRequest("file.write") },
+                new[] { new SharedCapabilityGrant("file.write", root + "/*", new[] { "write" }) });
+            var context = new CapabilityBrokerContext(
+                new CapabilitySession(identity, 1),
+                policy,
+                new CapabilityResourceLimits(MaxBytesWritten: 16, MaxStoredFiles: 1));
+            using var broker = new CapabilityBroker();
+
+            var nestedPath = Path.Combine(root, "nested", "state.txt");
+            await broker.WriteFileAsync(context, nestedPath, "ok"u8.ToArray());
+            Assert.Equal("ok"u8.ToArray(), await File.ReadAllBytesAsync(nestedPath));
+            await Assert.ThrowsAnyAsync<Exception>(() => broker.WriteFileAsync(
+                context,
+                Path.Combine(root, "nested", "second.txt"),
+                "no"u8.ToArray()).AsTask());
+
+            await Assert.ThrowsAnyAsync<Exception>(() => broker.WriteFileAsync(
+                context,
+                Path.Combine(Path.GetDirectoryName(root)!, "sibling.txt"),
+                "no"u8.ToArray()).AsTask());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
