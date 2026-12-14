@@ -7,14 +7,15 @@ internal static class CapabilityStorageQuota
     public static (long StoredBytes, int StoredFiles) Ensure(
         CapabilityBrokerContext context,
         string path,
-        int incomingBytes)
+        int incomingBytes,
+        string scope)
     {
         if (context.Limits.MaxStoredBytes < 0 || context.Limits.MaxStoredFiles < 1)
         {
             throw new CapabilityStorageException("Storage quota configuration is invalid.");
         }
 
-        var stored = EnumerateStored(context, GetQuotaScope(context, path));
+        var stored = EnumerateStored(context, scope);
 
         var exists = File.Exists(path);
         var existingBytes = exists ? new FileInfo(path).Length : 0;

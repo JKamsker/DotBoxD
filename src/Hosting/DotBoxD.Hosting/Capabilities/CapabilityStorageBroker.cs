@@ -96,7 +96,7 @@ public sealed class CapabilityStorageBroker : IDisposable
             try
             {
                 using var directory = PinDirectory(ref resolved);
-                var stored = CapabilityStorageQuota.Ensure(context, resolved, contents.Length);
+                var stored = CapabilityStorageQuota.Ensure(context, resolved, contents.Length, quotaScope);
                 var temporary = Path.Combine(Path.GetDirectoryName(resolved)!, Path.GetRandomFileName());
                 var stream = SafeFileNoFollow.CreateNewWrite(temporary);
                 try
