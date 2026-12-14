@@ -92,10 +92,7 @@ public sealed class CapabilityStorageBroker : IDisposable
             var quotaScope = CapabilityStorageQuota.GetQuotaScope(context, resolved);
             var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(quotaScope) % WriteLocks.Length;
             var writeLock = WriteLocks[index];
-            if (!await writeLock.WaitAsync(0, operationToken).ConfigureAwait(false))
-            {
-                throw new CapabilityStorageException("Storage root is busy.");
-            }
+            await writeLock.WaitAsync(operationToken).ConfigureAwait(false);
             try
             {
                 using var directory = PinDirectory(ref resolved);
