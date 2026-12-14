@@ -81,6 +81,8 @@ real UTC time, independent of the IR logical clock. Expiry is checked at admissi
 resource use. In-flight work may finish across an expiry. Explicit revoke and replacement signal
 cancellation, start peer teardown, terminate the worker and revoke registered kernels. This
 removes kernel subscriptions, releases nested services and cancels cooperative producers.
+Policy-bound callbacks recheck the declared event and its grants before delivery. Pending pushes
+and result requests receive cancellation on revocation. A result returned after cancellation is discarded.
 Await peer disposal and worker exit for teardown completion. A completed write or a sent HTTP
 request cannot be undone. Host implementations must honor cancellation.
 
@@ -95,9 +97,13 @@ callback and an isolated process with redirected standard streams.
 `CapabilityBroker.GetUsage` reports broker bytes, active operations and the most recently committed storage
 totals. HTTP includes request and response metadata. HTTP uses a rolling one-minute admission
 budget per plugin and a separate concurrency bound. Storage admission is bounded separately.
-Busy writes fail immediately. One broker process must own each private root because quota locks are
-process-local and cover the complete granted scope, including nested directories. Linux pins directory
-components and uses no-follow opens, exclusive temporary files and atomic replacement.
+Excess operations fail at admission. Admitted writes wait for the scope lock within their deadline.
+One broker process must own each private root because quota locks are process-local. Overlapping
+writable directory grants share the outermost root's lock and byte and file-count limits.
+Linux walks directory descriptors without following links. Windows holds directory handles
+without delete sharing to prevent renames of the parent or its ancestors. Both use exclusive
+temporary files and atomic replacement. Other platforms reject broker storage operations.
+Write audits count committed bytes only.
 A crash can leave a temporary file. Quota scans include it. Reconcile private roots offline
 before reuse and delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
