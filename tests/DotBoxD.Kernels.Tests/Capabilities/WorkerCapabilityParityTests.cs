@@ -148,6 +148,52 @@ public sealed class WorkerCapabilityParityTests : IDisposable
     }
 
     [Fact]
+    public async Task RpcAndSubmittedIrShareHttpAuthorityAccountingAndRateBudget()
+    {
+        const string allowed = "https://127.0.0.1/resource?private=query";
+        const string denied = "https://127.0.0.1:8080/resource?private=query";
+        Grant[] grants =
+        [
+            new("kernel.execute", "worker", ["execute"]),
+            new("dotboxd.runtime.async"),
+            new("broker.get", "worker", ["get"]),
+            new("net.http.get", "127.0.0.1", ["get"]),
+            new("net.http.get.ipLiteral", "127.0.0.1", ["get"]),
+            new("net.http.get.privateNetwork", "127.0.0.1", ["get"])
+        ];
+        var policy = _store.Publish(_identity, grants.Select(g => new Request(g.Id)), grants);
+        using var lease = _store.OpenSession(_identity);
+        var audit = new CapabilityAuditBuffer();
+        var context = new CapabilityBrokerContext(lease.Session, policy, new(MaxHttpRequestsPerMinute: 2), audit);
+        using var transport = new SafeInMemoryHttpMessageInvoker("approved");
+        using var broker = new CapabilityBroker(transport);
+        var service = new WorkerCapabilities(context, broker, _root.FullName);
+        var (host, worker) = InMemoryRpcChannel.CreatePair();
+        await using var server = RpcPeer.Over(host, new MessagePackRpcSerializer(), service.CreatePeerOptions())
+            .Provide<IWorkerCapabilities>(service).Start();
+        await using var client = RpcPeer.Over(worker, new MessagePackRpcSerializer()).Start();
+        var proxy = client.Get<IWorkerCapabilities>();
+
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.GetAsync(denied));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.ExecuteAsync(Module(denied, "broker.get")));
+        Assert.Equal(new CapabilityUsage(), broker.GetUsage(_identity));
+        Assert.Equal("approved", await proxy.GetAsync(allowed));
+        var first = broker.GetUsage(_identity);
+        Assert.True(first.BytesRead > 0 && first.BytesWritten > 0);
+        Assert.Equal("approved", await proxy.ExecuteAsync(Module(allowed, "broker.get")));
+        var both = broker.GetUsage(_identity);
+        Assert.Equal(first.BytesRead * 2, both.BytesRead);
+        Assert.Equal(first.BytesWritten * 2, both.BytesWritten);
+
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.GetAsync(allowed));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.ExecuteAsync(Module(allowed, "broker.get")));
+        Assert.Equal(both, broker.GetUsage(_identity));
+        var decisions = audit.Snapshot().Where(entry => entry.Operation == "net.http.get").ToArray();
+        Assert.Equal([false, false, true, true, false, false], decisions.Select(entry => entry.Allowed));
+        Assert.All(decisions, entry => Assert.DoesNotContain("private", entry.Resource, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ParallelWritersCannotOvercommitTheLastSlot()
     {
         var attempts = Enumerable.Range(0, 20).Select(async index =>
@@ -184,13 +230,13 @@ public sealed class WorkerCapabilityParityTests : IDisposable
         Assert.Equal(0, _broker.GetUsage(_identity).BytesRead);
     }
 
-    private static string Module(string name) => $$"""
+    private static string Module(string name, string operation = "broker.read") => $$"""
         {
           "id": "reader", "version": "1.0.0",
-          "capabilityRequests": [{ "id": "broker.read", "reason": "read state" }],
+          "capabilityRequests": [{ "id": "{{operation}}", "reason": "read state" }],
           "functions": [{
             "id": "main", "visibility": "entrypoint", "parameters": [], "returnType": "String",
-            "body": [{ "op": "return", "value": { "call": "broker.read", "args": [{ "string": "{{name}}" }] } }]
+            "body": [{ "op": "return", "value": { "call": "{{operation}}", "args": [{ "string": "{{name}}" }] } }]
           }]
         }
         """;

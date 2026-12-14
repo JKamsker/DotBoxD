@@ -82,6 +82,11 @@ jobs:
       - name: Capability worker security integration
         run: dotnet run --project samples/CapabilityBroker -c Release --no-build
 
+      # The ordinary test matrix runs on separate machines where bubblewrap is optional.
+      # Run the OS tests here too, after the sample has proved the backend can launch.
+      - name: Worker isolation and broker tests
+        run: dotnet test tests/DotBoxD.Kernels.Tests -c Release --no-build --filter "FullyQualifiedName~Tests.Isolation.|FullyQualifiedName~Tests.Capabilities."
+
       - name: NativeAOT Services + MessagePack + TCP smoke
         if: matrix.os == 'ubuntu-latest'
         run: |

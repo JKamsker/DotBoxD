@@ -148,7 +148,9 @@ every supported Windows image before enabling hostile multi-tenant use.
 
 The Windows isolation tests exercise host-secret filtering, cross-worker reads, unlisted files,
 host named pipes, loopback connections, protected paths, lease cleanup and process limits.
-CI runs the authenticated worker and broker sample on both Windows and Linux.
+CI runs the authenticated sample and the isolation tests in the same job on each operating
+system. The Linux tests include two live workers with separate private mounts, process
+creation restrictions, lifetime enforcement, crash recovery and usage accounting.
 
 On Linux, CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
 can interact with other workloads. It is not a per-plugin cgroup. Set a .NET GC heap limit

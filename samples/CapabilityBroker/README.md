@@ -15,6 +15,10 @@ restricted IR module that reads the same state. The HTTP response comes from the
 in-memory transport so the sample needs no external service. The storage and isolation
 checks run against the operating system.
 
+The host verifies that a different lease for the same identity cannot claim the authenticated
+channel and that even the original lease cannot claim it twice. It discards worker stderr
+without buffering it in memory or printing it to host logs.
+
 The host revokes the live policy, waits for the worker and peer to stop, verifies that the
 stale IR submission fails and prints a redacted audit history. Setup failures and unexpected
 access fail the run. See the [deployment and threat model](../../docs/design/plugin-capability-policy/README.md)

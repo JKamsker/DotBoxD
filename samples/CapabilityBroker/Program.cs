@@ -44,7 +44,7 @@ try
     }
     Environment.SetEnvironmentVariable("DOTBOXD_HOST_SENTINEL", "host-only");
 
-    var store = new CapabilityPolicyStore();
+    using var store = new CapabilityPolicyStore();
     var identity = new PluginIdentity("sample.plugin", "1.0.0");
     CapabilityGrant[] grants =
     [
@@ -90,7 +90,14 @@ try
     };
     var supervisor = new WorkerSupervisor();
     await using var worker = await supervisor.StartAsync(request, profile);
+    // Drain untrusted diagnostics without storing them or copying them into host logs.
+    var drain = worker.StandardError.CopyToAsync(Stream.Null);
+    using (var otherLease = store.OpenSession(identity))
+    {
+        await RequireChannelDeniedAsync(worker, otherLease.Session);
+    }
     var channel = worker.OpenRpcChannel(context.Session);
+    await RequireChannelDeniedAsync(worker, context.Session);
     await using var server = RpcPeer.Over(channel, new MessagePackRpcSerializer(), service.CreatePeerOptions())
         .Provide<IWorkerCapabilities>(service).Start();
     // A final brokered write marks successful completion of the worker's checks.
@@ -102,14 +109,14 @@ try
     if (worker.HasExited)
     {
         var exitCode = await worker.WaitForExitAsync();
-        using var errorReader = new StreamReader(worker.StandardError);
-        var error = await errorReader.ReadToEndAsync();
-        throw new InvalidOperationException($"Worker failed with exit code {exitCode}. {RedactWorkerError(error)}");
+        await drain.WaitAsync(deadline.Token);
+        throw new InvalidOperationException($"Worker failed with exit code {exitCode}.");
     }
     var usage = broker.GetUsage(identity);
     Console.WriteLine($"Worker RPC and submitted IR read the same private state. Total bytes read {usage.BytesRead}.");
     store.Revoke(identity.Id);
     await worker.WaitForExitAsync(deadline.Token);
+    await drain.WaitAsync(deadline.Token);
     await server.CloseAsync(deadline.Token);
     Console.WriteLine("Revocation stopped the live worker and closed its RPC peer.");
     try
@@ -197,11 +204,17 @@ static async Task<bool> CanConnectAsync(EndPoint address)
     }
 }
 
-static string RedactWorkerError(string error)
+static async Task RequireChannelDeniedAsync(WorkerProcess worker, CapabilitySession session)
 {
-    const int MaxDiagnosticLength = 1024;
-    var trimmed = error.Trim();
-    return trimmed.Length <= MaxDiagnosticLength ? trimmed : trimmed[..MaxDiagnosticLength] + "...";
+    try
+    {
+        await using var unexpected = worker.OpenRpcChannel(session);
+        throw new InvalidOperationException("The worker channel allowed a foreign or duplicate claim.");
+    }
+    catch (WorkerAuthenticationException)
+    {
+        // Only the session used during startup can claim the channel, and only once.
+    }
 }
 
 static string FindDotnetHost()
