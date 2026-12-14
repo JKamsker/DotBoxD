@@ -8,6 +8,7 @@ internal static partial class SafeFileNoFollow
     private const uint WindowsGenericRead = 0x80000000;
     private const uint WindowsGenericWrite = 0x40000000;
     private const uint WindowsFileShareRead = 0x00000001;
+    private const uint WindowsFileShareWrite = 0x00000002;
     private const uint WindowsFileShareNone = 0x00000000;
     private const uint WindowsCreateNew = 1;
     private const uint WindowsOpenExisting = 3;
@@ -15,6 +16,8 @@ internal static partial class SafeFileNoFollow
     private const uint WindowsFileAttributeNormal = 0x00000080;
     private const uint WindowsFileFlagOverlapped = 0x40000000;
     private const uint WindowsFileFlagOpenReparsePoint = 0x00200000;
+    private const uint WindowsFileFlagBackupSemantics = 0x02000000;
+    private const uint WindowsListDirectory = 0x00000001;
     private const uint WindowsFileFlagSequentialScan = 0x08000000;
     private const uint WindowsOpenFlags =
         WindowsFileAttributeNormal |
@@ -29,6 +32,31 @@ internal static partial class SafeFileNoFollow
 
     private const int UnixOpenWriteOnly = 0x1;
     private const uint UnixOwnerReadWriteMode = 384; // 0600
+
+    // Deny delete sharing to prevent renames, but permit committing files within the directory.
+    // Callers hold all ancestor handles until the leaf operation has completed.
+    internal static SafeFileHandle PinWindowsDirectory(string path)
+    {
+        // Attribute-only opens do not participate in Windows share checks.
+        var handle = CreateFileW(path, WindowsListDirectory, WindowsFileShareRead | WindowsFileShareWrite, IntPtr.Zero,
+            WindowsOpenExisting, WindowsFileFlagBackupSemantics | WindowsFileFlagOpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info))
+        {
+            var error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw WindowsOpenError(error);
+        }
+
+        var attributes = (FileAttributes)info.FileAttributes;
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+        {
+            handle.Dispose();
+            throw Denied();
+        }
+
+        return handle;
+    }
+
     // Pin each directory component before using it as the parent for the next open.
     internal static SafeFileHandle PinLinuxDirectory(string directory)
     {

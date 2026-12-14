@@ -96,7 +96,7 @@ public sealed class CapabilityStorageBroker : IDisposable
             try
             {
                 using var directory = PinDirectory(ref resolved);
-                var stored = CapabilityStorageQuota.Ensure(context, resolved, contents.Length, quotaScope);
+                var stored = CapabilityStorageQuota.Ensure(context, resolved, contents.Length, quotaScope, operationToken);
                 var temporary = Path.Combine(Path.GetDirectoryName(resolved)!, Path.GetRandomFileName());
                 var stream = SafeFileNoFollow.CreateNewWrite(temporary);
                 try
@@ -133,7 +133,7 @@ public sealed class CapabilityStorageBroker : IDisposable
             {
                 RecordActive(context.Session.Identity.Id, -1);
             }
-            Audit(context, correlationId, started, "file.write", allowed, reason, 0, contents.Length);
+            Audit(context, correlationId, started, "file.write", allowed, reason, 0, allowed ? contents.Length : 0);
         }
     }
 
@@ -203,11 +203,15 @@ public sealed class CapabilityStorageBroker : IDisposable
     private static StringComparer PathComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private static IDisposable? PinDirectory(ref string path)
+    private static IDisposable PinDirectory(ref string path)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsStorageDirectory.Pin(Path.GetDirectoryName(path)!);
+        }
         if (!OperatingSystem.IsLinux())
         {
-            return null;
+            throw new PlatformNotSupportedException("Broker storage requires directory pinning on Windows or Linux.");
         }
 
         var directory = SafeFileNoFollow.PinLinuxDirectory(Path.GetDirectoryName(path)!);
