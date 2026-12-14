@@ -23,7 +23,7 @@ public sealed class WorkerSupervisorTests
         var profile = new IsolationProfile("default", AllowedReadPaths: new[] { "/usr" });
 
         Assert.True(profile.RequireNetworkIsolation);
-        Assert.Equal("/usr", profile.ReadPaths.Single());
+        Assert.Equal(Path.GetFullPath("/usr"), profile.ReadPaths.Single());
         Assert.Equal(TimeSpan.FromMinutes(5), profile.EffectiveMaxLifetime);
         Assert.True(profile.RequireAuthenticatedIpc);
     }
