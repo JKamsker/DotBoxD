@@ -74,7 +74,21 @@ public sealed class WorkerSupervisor
         {
             _workers.TryGetValue(pluginId, out process);
         }
-        return process?.GetUsage();
+
+        if (process is null || !process.HasExited)
+        {
+            return process?.GetUsage();
+        }
+
+        lock (_gate)
+        {
+            if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
+            {
+                _workers.Remove(pluginId);
+            }
+        }
+
+        return null;
     }
 
     public async ValueTask StopAsync(string pluginId)

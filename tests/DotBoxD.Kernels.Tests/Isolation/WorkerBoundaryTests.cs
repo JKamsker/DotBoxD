@@ -56,6 +56,7 @@ public sealed class WorkerBoundaryTests
         Assert.Equal("ready", await output.ReadLineAsync());
         Assert.NotEqual(0, await worker.WaitForExitAsync());
         Assert.Null(await output.ReadLineAsync());
+        Assert.Null(supervisor.GetUsage("boundary"));
 
         await using var restarted = await supervisor.StartAsync(Shell("exit 0"), profile);
         Assert.Equal(0, await restarted.WaitForExitAsync());
