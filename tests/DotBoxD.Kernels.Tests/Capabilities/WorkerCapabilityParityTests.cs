@@ -32,7 +32,11 @@ public sealed class WorkerCapabilityParityTests : IDisposable
         ];
         var policy = _store.Publish(_identity, grants.Select(g => new Request(g.Id)), grants);
         _lease = _store.OpenSession(_identity);
-        _context = new CapabilityBrokerContext(_lease.Session, policy, new CapabilityResourceLimits(MaxStoredFiles: 1), _audit);
+        _context = new CapabilityBrokerContext(
+            _lease.Session,
+            policy,
+            new CapabilityResourceLimits(MaxBytesWritten: 128, MaxStoredFiles: 1),
+            _audit);
         _service = new WorkerCapabilities(_context, _broker, _root.FullName);
     }
 
@@ -83,6 +87,19 @@ public sealed class WorkerCapabilityParityTests : IDisposable
         Assert.Equal(0, _broker.GetUsage(_identity).BytesRead);
         Assert.Equal(2, _audit.Snapshot().Count(entry => entry.Operation == "file.read" && !entry.Allowed));
         Assert.All(_audit.Snapshot(), entry => Assert.DoesNotContain(_root.FullName, entry.Resource, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BinaryOperationsUseTheSameBoundedCapabilityPath()
+    {
+        var expected = new byte[] { 0, 1, 127, 255 };
+
+        await _service.WriteBytesAsync("data.txt", expected);
+
+        Assert.Equal(expected, await _service.ReadBytesAsync("data.txt"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.WriteBytesAsync(
+            "data.txt",
+            new byte[129]));
     }
 
     [Fact]

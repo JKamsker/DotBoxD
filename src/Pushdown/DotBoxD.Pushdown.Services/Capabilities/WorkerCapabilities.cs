@@ -12,7 +12,7 @@ using DotBoxD.Services.Peer;
 
 namespace DotBoxD.Pushdown.Services.Capabilities;
 
-/// <summary>One trusted implementation per authenticated session. Only text operations are exported.</summary>
+/// <summary>One trusted implementation per authenticated session with bounded text and binary operations.</summary>
 public sealed class WorkerCapabilities : IWorkerCapabilities
 {
     private readonly CapabilityBrokerContext _context;
@@ -50,6 +50,12 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
         return Encoding.UTF8.GetString(data);
     }
 
+    public async Task<byte[]> ReadBytesAsync(string name, CancellationToken ct = default)
+    {
+        Require("broker.read", "read");
+        return await _broker.ReadFileAsync(_context, Resolve(name), ct).ConfigureAwait(false);
+    }
+
     public async Task WriteAsync(string name, string text, CancellationToken ct = default)
     {
         Require("broker.write", "write");
@@ -59,6 +65,17 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
             throw new InvalidDataException("Storage write is too large.");
         }
         await _broker.WriteFileAsync(_context, Resolve(name), Encoding.UTF8.GetBytes(text), ct).ConfigureAwait(false);
+    }
+
+    public async Task WriteBytesAsync(string name, byte[] contents, CancellationToken ct = default)
+    {
+        Require("broker.write", "write");
+        ArgumentNullException.ThrowIfNull(contents);
+        if (contents.LongLength > _context.Limits.MaxBytesWritten)
+        {
+            throw new InvalidDataException("Storage write is too large.");
+        }
+        await _broker.WriteFileAsync(_context, Resolve(name), contents, ct).ConfigureAwait(false);
     }
 
     public async Task<string> GetAsync(string url, CancellationToken ct = default)

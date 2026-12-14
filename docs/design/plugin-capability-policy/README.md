@@ -34,7 +34,7 @@ accept a caller's policy, session, credential, runtime mode or list of trusted t
    session, an absolute executable and an explicit allowlist. Open the RPC channel once via
    `worker.OpenRpcChannel(context.Session)`. Provide `IWorkerCapabilities` with the service's
    `CreatePeerOptions()`. Use one peer and one trusted service instance per lease.
-5. The generated proxy can read, write, GET and submit a JSON module. The submission gateway
+5. The generated proxy can read and write text or bounded binary data, GET and submit a JSON module. The submission gateway
    accepts at most 64 KiB of UTF-8 IR and exposes just the three broker bindings. It imports,
    prepares and executes a metered `main` returning a string. No recursive submission binding
    exists. An IR-only host can register the same descriptors with `CreateBindings()` and use
