@@ -57,6 +57,8 @@ public sealed class WorkerSupervisor
                 _workers.Add(request.Identity.Id, process);
             }
 
+            _ = ObserveExitAsync(request.Identity.Id, process);
+
             if (previous is not null)
             {
                 await previous.DisposeAsync().ConfigureAwait(false);
@@ -106,6 +108,32 @@ public sealed class WorkerSupervisor
         }
 
         return null;
+    }
+
+    private async Task ObserveExitAsync(string pluginId, WorkerProcess process)
+    {
+        try
+        {
+            await process.WaitForExitAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The lifetime deadline terminated the worker.
+        }
+        catch (InvalidOperationException)
+        {
+            // Disposal and exit can race while the supervisor is replacing a worker.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
+                {
+                    _workers.Remove(pluginId);
+                }
+            }
+        }
     }
 
     public async ValueTask StopAsync(string pluginId)
