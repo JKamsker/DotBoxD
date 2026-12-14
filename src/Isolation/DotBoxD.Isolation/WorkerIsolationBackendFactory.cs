@@ -10,7 +10,12 @@ public static class WorkerIsolationBackendFactory
             return new LinuxBubblewrapBackend();
         }
 
-        var platform = OperatingSystem.IsWindows() ? "Windows" : "this operating system";
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299))
+        {
+            return new WindowsAppContainerBackend();
+        }
+
+        var platform = "this operating system";
         return new UnsupportedBackend($"No supported worker isolation backend is registered for {platform}.");
     }
 

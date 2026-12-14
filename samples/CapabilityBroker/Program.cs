@@ -24,11 +24,6 @@ if (args is ["--worker", var sentinel, var port, var endpoint])
     return await RunWorkerAsync(sentinel, int.Parse(port, System.Globalization.CultureInfo.InvariantCulture), endpoint);
 }
 
-if (!OperatingSystem.IsLinux())
-{
-    throw new PlatformNotSupportedException("The sample requires Linux worker isolation.");
-}
-
 var directory = Directory.CreateTempSubdirectory("dotboxd-");
 try
 {
@@ -38,10 +33,15 @@ try
     using var listener = new TcpListener(IPAddress.Loopback, 0);
     listener.Start();
     var hostPort = ((IPEndPoint)listener.LocalEndpoint).Port;
-    var socketPath = Path.Combine(directory.FullName, "management.sock");
-    using var management = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-    management.Bind(new UnixDomainSocketEndPoint(socketPath));
-    management.Listen(1);
+    var socketPath = OperatingSystem.IsLinux() ? Path.Combine(directory.FullName, "management.sock") : string.Empty;
+    using var management = OperatingSystem.IsLinux()
+        ? new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+        : null;
+    if (management is not null)
+    {
+        management.Bind(new UnixDomainSocketEndPoint(socketPath));
+        management.Listen(1);
+    }
     Environment.SetEnvironmentVariable("DOTBOXD_HOST_SENTINEL", "host-only");
 
     var store = new CapabilityPolicyStore();
@@ -88,7 +88,7 @@ try
         Session = lease.Session,
         Authenticator = WorkerIpcAuthenticator.CreateRandom()
     };
-    var supervisor = new WorkerSupervisor(new LinuxBubblewrapBackend());
+    var supervisor = new WorkerSupervisor();
     await using var worker = await supervisor.StartAsync(request, profile);
     var channel = worker.OpenRpcChannel(context.Session);
     await using var server = RpcPeer.Over(channel, new MessagePackRpcSerializer(), service.CreatePeerOptions())
@@ -140,10 +140,12 @@ static async Task<int> RunWorkerAsync(string sentinel, int port, string endpoint
     var challenge = await WorkerIpcProtocol.ReadChallengeAsync(input);
     await WorkerIpcProtocol.WriteProofAsync(output, auth.CreateProof(challenge));
 
+    var reachedHost = await CanConnectAsync(new IPEndPoint(IPAddress.Loopback, port));
+    var reachedManagement = OperatingSystem.IsLinux() &&
+        await CanConnectAsync(new UnixDomainSocketEndPoint(endpoint));
     if (Environment.GetEnvironmentVariable("DOTBOXD_HOST_SENTINEL") is not null ||
-        File.Exists(sentinel) || File.Exists("/etc/passwd") ||
-        await CanConnectAsync(new IPEndPoint(IPAddress.Loopback, port)) ||
-        await CanConnectAsync(new UnixDomainSocketEndPoint(endpoint)))
+        File.Exists(sentinel) || (OperatingSystem.IsLinux() && File.Exists("/etc/passwd")) ||
+        reachedHost || reachedManagement)
     {
         return 2;
     }
@@ -179,12 +181,17 @@ static async Task<int> RunWorkerAsync(string sentinel, int port, string endpoint
 static async Task<bool> CanConnectAsync(EndPoint address)
 {
     using var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Unspecified);
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
     try
     {
-        await socket.ConnectAsync(address);
+        await socket.ConnectAsync(address, timeout.Token);
         return true;
     }
     catch (SocketException)
+    {
+        return false;
+    }
+    catch (OperationCanceledException)
     {
         return false;
     }
@@ -202,7 +209,7 @@ static string FindDotnetHost()
     var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
     foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
     {
-        var candidate = Path.Combine(directory, "dotnet");
+        var candidate = Path.Combine(directory, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
         if (File.Exists(candidate))
         {
             return File.ResolveLinkTarget(candidate, returnFinalTarget: true)?.FullName ?? candidate;

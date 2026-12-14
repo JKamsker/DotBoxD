@@ -13,6 +13,11 @@ public sealed class WorkerProcess : IAsyncDisposable
     private readonly CancellationTokenSource _deadline;
     private readonly CancellationTokenRegistration _timeoutRegistration;
     private CancellationTokenRegistration _revocationRegistration;
+    private readonly Stream? _standardInput;
+    private readonly Stream? _standardOutput;
+    private readonly Stream? _standardError;
+    private readonly IDisposable? _resources;
+    private readonly Func<int>? _getExitCode;
     private int _disposed;
     private CapabilitySession? _authenticatedSession;
     private int _channelOpened;
@@ -22,11 +27,29 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     /// <summary>Transfers ownership of a started process with redirected standard streams to the supervisor.</summary>
     public WorkerProcess(Process process, TimeSpan maxLifetime, Func<Process, WorkerResourceUsage?>? measureUsage = null)
+        : this(process, maxLifetime, measureUsage, null, null, null, null)
+    {
+    }
+
+    internal WorkerProcess(
+        Process process,
+        TimeSpan maxLifetime,
+        Func<Process, WorkerResourceUsage?>? measureUsage,
+        Stream? standardInput,
+        Stream? standardOutput,
+        Stream? standardError,
+        IDisposable? resources,
+        Func<int>? getExitCode = null)
     {
         ArgumentNullException.ThrowIfNull(process);
         if (maxLifetime <= TimeSpan.Zero || maxLifetime.TotalMilliseconds > int.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(maxLifetime));
         _measureUsage = measureUsage;
+        _standardInput = standardInput;
+        _standardOutput = standardOutput;
+        _standardError = standardError;
+        _resources = resources;
+        _getExitCode = getExitCode;
         _process = process;
         _deadline = new CancellationTokenSource(maxLifetime);
         _timeoutRegistration = _deadline.Token.Register(static worker => ((WorkerProcess)worker!).KillTree(), this);
@@ -37,11 +60,11 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public int ProcessId => _process.Id;
 
-    public Stream StandardInput => _process.StandardInput.BaseStream;
+    public Stream StandardInput => _standardInput ?? _process.StandardInput.BaseStream;
 
-    public Stream StandardOutput => _process.StandardOutput.BaseStream;
+    public Stream StandardOutput => _standardOutput ?? _process.StandardOutput.BaseStream;
 
-    public Stream StandardError => _process.StandardError.BaseStream;
+    public Stream StandardError => _standardError ?? _process.StandardError.BaseStream;
 
     public bool HasExited => _process.HasExited;
 
@@ -52,7 +75,7 @@ public sealed class WorkerProcess : IAsyncDisposable
         try
         {
             await _process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            return _process.ExitCode;
+            return _getExitCode?.Invoke() ?? _process.ExitCode;
         }
         catch (OperationCanceledException)
         {
@@ -153,9 +176,19 @@ public sealed class WorkerProcess : IAsyncDisposable
         _revocationRegistration.Dispose();
         _timeoutRegistration.Dispose();
         _deadline.Dispose();
-        KillTree();
-        await _process.WaitForExitAsync().ConfigureAwait(false);
-        _process.Dispose();
+        try
+        {
+            KillTree();
+            await _process.WaitForExitAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _process.Dispose();
+            _standardInput?.Dispose();
+            _standardOutput?.Dispose();
+            _standardError?.Dispose();
+            _resources?.Dispose();
+        }
     }
 
     private void ThrowIfDisposed()

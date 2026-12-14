@@ -1,6 +1,6 @@
 # Shared plugin capability policy
 
-This preview implements the Linux path in [#1609](https://github.com/JKamsker/DotBoxD/issues/1609).
+This preview implements Linux and Windows worker paths in [#1609](https://github.com/JKamsker/DotBoxD/issues/1609).
 It uses the peer, transport, verifier, metering and isolation boundaries tracked in
 [#670](https://github.com/JKamsker/DotBoxD/issues/670). It has not had an independent security
 review. Do not rely on it for production isolation between hostile tenants.
@@ -113,7 +113,7 @@ Use the normal authenticated peer for streaming services.
 | Platform | Status |
 | --- | --- |
 | Linux x64 and arm64 | Preview. Requires non-root execution, user and PID namespaces, procfs, bubblewrap with `--disable-userns` and `--size`, util-linux prlimit, libseccomp.so.2 and compatible system policy. CI exercises Linux x64. |
-| Windows | Unsupported. A follow-up should combine an AppContainer or restricted token with filesystem ACLs, network restrictions, a handle allowlist and a Job Object for process-tree limits. A Job Object alone leaves filesystem and network access. |
+| Windows 10 version 1709 and newer | Preview. Uses an AppContainer with no network capabilities, temporary ACL grants for the explicit read/write paths, an inherited-handle allowlist and a Job Object for process-tree membership, process, memory and CPU limits. The host must run under an account allowed to create AppContainer profiles and modify the granted paths' ACLs. |
 | Other platforms | Unsupported. No ordinary process fallback. |
 
 The backend creates new user, PID, network, IPC, mount and UTS views, drops capabilities,
@@ -124,6 +124,16 @@ home directories, management sockets, credentials or shared writable scratch. Us
 runtime distribution practical. Leave network isolation and startup authentication enabled.
 The challenge binds one launch to a plugin identity and policy version. The worker knows its
 own startup secret. The private pipe pair and host session determine authority.
+
+The Windows backend launches the worker with an AppContainer package SID and no network
+capabilities. It grants that SID access only for the explicitly listed paths and restores the
+original ACLs after the worker exits. Standard input, output and error are the only inherited
+handles. A Job Object keeps descendants in the worker's process and resource boundary, limits
+active processes, memory and CPU time, and kills the tree during teardown. The optional Windows
+child-process policy is not enabled because it prevents some legacy Win32 images from
+initializing with redirected handles. Windows ACL propagation and administrator policy remain
+deployment concerns, so inspect the granted paths and run the adversarial isolation suite on
+every supported Windows image before enabling hostile multi-tenant use.
 
 CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
 can interact with other workloads. It is not a per-plugin cgroup. Set a .NET GC heap limit
