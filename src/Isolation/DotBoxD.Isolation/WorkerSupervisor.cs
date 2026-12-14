@@ -7,6 +7,11 @@ public sealed class WorkerSupervisor
     private readonly object _gate = new();
     private readonly Dictionary<string, WorkerProcess> _workers = new(StringComparer.Ordinal);
 
+    public WorkerSupervisor()
+        : this(WorkerIsolationBackendFactory.CreateDefault())
+    {
+    }
+
     public WorkerSupervisor(IWorkerIsolationBackend backend)
         => _backend = backend ?? throw new ArgumentNullException(nameof(backend));
 

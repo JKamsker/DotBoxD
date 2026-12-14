@@ -30,7 +30,7 @@ accept a caller's policy, session, credential, runtime mode or list of trusted t
    between sessions for usage and rate accounting.
 3. Create a private directory per plugin, writable only by the broker. Pass its absolute path
    to `WorkerCapabilities`. Give the worker no mount of this directory or its ancestors.
-4. Select `WorkerIsolationBackendFactory.CreateDefault()` or an explicitly reviewed backend, then launch through `WorkerSupervisor.StartAsync` with a fresh `WorkerIpcAuthenticator`, the
+4. Construct `WorkerSupervisor` with its default fail-closed backend or an explicitly reviewed backend, then launch through `WorkerSupervisor.StartAsync` with a fresh `WorkerIpcAuthenticator`, the
    session, an absolute executable and an explicit allowlist. Open the RPC channel once via
    `worker.OpenRpcChannel(context.Session)`. Provide `IWorkerCapabilities` with the service's
    `CreatePeerOptions()`. Use one peer and one trusted service instance per lease.
