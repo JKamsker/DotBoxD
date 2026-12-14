@@ -63,6 +63,28 @@ public sealed class PluginCapabilityPolicyTests
     }
 
     [Fact]
+    public void FrozenLogicalTimeCannotReviveAnExpiredHostGrant()
+    {
+        var identity = new PluginIdentity("clock.plugin", "1");
+        var expiry = DateTimeOffset.UnixEpoch.AddDays(1);
+        var shared = new SharedCapabilityPolicy(identity, 1,
+            [new SharedCapabilityRequest("file.read")],
+            [new SharedCapabilityGrant("file.read", "private/*", ["read"], expiresAt: expiry)]);
+        var policy = SandboxPolicyBuilder.Create().WithCapabilityPolicy(shared).Build() with
+        {
+            Deterministic = true,
+            LogicalNow = DateTimeOffset.UnixEpoch
+        };
+        using var context = new SandboxContext(
+            SandboxRunId.New(), policy, new ResourceMeter(policy.ResourceLimits),
+            new BindingRegistry([]), new InMemoryAuditSink(), CancellationToken.None,
+            capabilitySession: new CapabilitySession(identity, shared.Version));
+
+        Assert.True(policy.GrantClock < expiry);
+        Assert.False(context.AuthorizeCapability("file.read", "private/data.txt", "read").Allowed);
+    }
+
+    [Fact]
     public void SharedCapabilitySessionRevocationCancelsIRContextOperations()
     {
         var identity = new PluginIdentity("revoked.ir.plugin", "1.0.0");

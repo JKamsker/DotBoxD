@@ -145,8 +145,11 @@ public sealed record SandboxPolicy(
     private static readonly IReadOnlySet<string> EmptyOpaqueIdTypes =
         Array.Empty<string>().ToFrozenSet(StringComparer.Ordinal);
 
+    // Shared permissions expire on the host even when a deterministic run freezes logical time.
+    internal static DateTimeOffset HostGrantClock => DateTimeOffset.UtcNow;
+
     public DateTimeOffset GrantClock
-        => Deterministic && LogicalNow is not null ? LogicalNow.Value : DateTimeOffset.UtcNow;
+        => Deterministic && LogicalNow is not null ? LogicalNow.Value : HostGrantClock;
 
     public bool GrantsCapability(string capabilityId)
     {

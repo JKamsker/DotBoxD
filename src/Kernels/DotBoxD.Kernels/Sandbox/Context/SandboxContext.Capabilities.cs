@@ -15,7 +15,7 @@ public sealed partial class SandboxContext : IDisposable
                 capabilityId,
                 resource,
                 action,
-                DateTimeOffset.UtcNow)
+                SandboxPolicy.HostGrantClock)
             : throw new InvalidOperationException("No shared capability policy is attached to this sandbox policy.");
 
     private void AuthorizeSharedCapability(string capabilityId)
