@@ -101,9 +101,10 @@ A crash can leave a temporary file. Quota scans include it. Reconcile private ro
 before reuse and delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
 
-The audit buffer drops its oldest entry at capacity. Decisions include an operation, redacted
-resource, plugin ID, policy version, correlation ID, timestamp, outcome and observed bytes or
-duration when available. Bound downstream sinks too. Worker RPC uses a finite dispatch queue,
+The audit buffer drops its oldest entry at capacity and bounds its diagnostic text fields.
+Decisions include an operation, redacted resource, plugin ID, policy version, correlation ID,
+timestamp, outcome and observed bytes or duration when available. Bound downstream sinks too.
+Worker RPC uses a finite dispatch queue,
 a frame size cap and an inbound frame rate cap. It accepts unary calls and cancellation.
 Use the normal authenticated peer for streaming services.
 
