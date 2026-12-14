@@ -186,11 +186,11 @@ public sealed class CapabilityStorageBroker : IDisposable
         if (normalizedResource.EndsWith("/*", StringComparison.Ordinal))
         {
             var prefix = normalizedResource[..^1];
-            return normalizedPath.StartsWith(prefix, StringComparison.Ordinal) &&
+            return normalizedPath.StartsWith(prefix, PathComparison) &&
                    AllowsAction(grant, action);
         }
 
-        return string.Equals(normalizedResource, normalizedPath, StringComparison.Ordinal) &&
+        return string.Equals(normalizedResource, normalizedPath, PathComparison) &&
                AllowsAction(grant, action);
     }
 
@@ -199,6 +199,9 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     private static string NormalizePath(string path)
         => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static IDisposable? PinDirectory(ref string path)
     {

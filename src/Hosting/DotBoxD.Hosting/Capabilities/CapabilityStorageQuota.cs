@@ -46,7 +46,7 @@ internal static class CapabilityStorageQuota
             }
 
             var normalizedRoot = NormalizePath(grant.Resource[..^1]);
-            if (normalizedPath.StartsWith(normalizedRoot, StringComparison.Ordinal) &&
+            if (normalizedPath.StartsWith(normalizedRoot, PathComparison) &&
                 normalizedRoot.Length > selectedLength)
             {
                 scope = grant.Resource[..^2];
@@ -136,6 +136,9 @@ internal static class CapabilityStorageQuota
 
     private static string NormalizePath(string path)
         => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
 }
 

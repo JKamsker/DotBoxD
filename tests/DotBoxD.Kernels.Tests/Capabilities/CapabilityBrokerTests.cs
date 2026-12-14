@@ -236,4 +236,41 @@ public sealed class CapabilityBrokerTests
             }
         }
     }
+
+    [Fact]
+    public async Task StorageGrantFollowsWindowsFilesystemCaseRules()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "dotboxd-case-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var identity = new PluginIdentity("case.plugin", "1.0.0");
+            var policy = new SharedCapabilityPolicy(
+                identity,
+                1,
+                new[] { new SharedCapabilityRequest("file.write") },
+                new[] { new SharedCapabilityGrant("file.write", root.ToUpperInvariant() + "/*", new[] { "write" }) });
+            var context = new CapabilityBrokerContext(
+                new CapabilitySession(identity, 1),
+                policy,
+                new CapabilityResourceLimits(MaxBytesWritten: 16));
+            using var broker = new CapabilityBroker();
+
+            await broker.WriteFileAsync(
+                context,
+                Path.Combine(root.ToLowerInvariant(), "state.bin"),
+                new byte[] { 1, 2, 3 });
+
+            Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(Path.Combine(root, "state.bin")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
