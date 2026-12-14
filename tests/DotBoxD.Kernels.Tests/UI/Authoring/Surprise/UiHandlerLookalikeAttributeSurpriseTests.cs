@@ -55,6 +55,26 @@ public sealed class UiHandlerLookalikeAttributeSurpriseTests
         Assert.DoesNotContain(result.Output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
+    [Fact]
+    public void Genuine_remote_handler_after_lookalike_attribute_still_generates_an_endpoint()
+    {
+        var result = UiGeneratorFixture.Generate("""
+            extern alias Lookalike;
+            using DotBoxD.UI.Authoring;
+
+            public static partial class Handlers
+            {
+                [Lookalike::DotBoxD.UI.Authoring.UiRemoteHandler(7)]
+                [UiRemoteHandler(8)]
+                public static string Search(string value) => value;
+            }
+            """, CreateLookalikeRemoteHandlerReference());
+
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "DBXU001");
+        Assert.Contains("SearchUiEndpoint = 8", string.Join("\n", result.Result.GeneratedTrees), StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
     private static MetadataReference CreateLookalikeRemoteHandlerReference()
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
