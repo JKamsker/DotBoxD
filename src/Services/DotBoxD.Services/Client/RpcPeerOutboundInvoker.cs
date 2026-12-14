@@ -16,6 +16,8 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
     private readonly int _maxPendingRequests;
     private readonly bool _enableLowAllocationValueTaskInvocations;
     private readonly Action _ensureStarted;
+    private readonly Capabilities.CapabilitySession? _session;
+    private readonly Capabilities.CapabilityPolicy? _policy;
     private readonly Func<ReadOnlyMemory<byte>, CancellationToken, Task> _sendAsync;
     private readonly Func<PooledBufferWriter, CancellationToken, ValueTask>? _sendFrameAsync;
     private readonly RpcStreamManager _streams;
@@ -49,6 +51,8 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
         _maxPendingRequests = options.MaxPendingRequests;
         _enableLowAllocationValueTaskInvocations = options.EnableLowAllocationValueTaskInvocations;
         _ensureStarted = ensureStarted;
+        _session = options.InboundCapabilitySession;
+        _policy = options.InboundCapabilityPolicy;
         _sendAsync = sendAsync;
         _sendFrameAsync = sendFrameAsync;
         _streams = streams;
@@ -178,7 +182,7 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
     {
         try
         {
-            ValidateTargetAndStart(service, method, ct);
+            ValidateTargetAndStart(service, method, instanceId, ct);
         }
         catch (Exception ex)
         {
@@ -238,7 +242,7 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
         string? instanceId,
         CancellationToken ct)
     {
-        ValidateTargetAndStart(service, method, ct);
+        ValidateTargetAndStart(service, method, instanceId, ct);
         var pending = ReservePendingRequest(ct);
         try
         {

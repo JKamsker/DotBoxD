@@ -36,6 +36,7 @@ internal static class SafePinnedHttpTransport
         {
             AllowAutoRedirect = false,
             UseProxy = false,
+            UseCookies = false,
             ConnectCallback = async (context, cancellationToken) =>
             {
                 foreach (var address in vettedAddresses)

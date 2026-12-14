@@ -55,6 +55,8 @@ public sealed partial class RpcPeer
             _cts = new CancellationTokenSource();
             _inbound.Start(_cts.Token);
             _readLoop = Task.Run(() => _readLoopRunner.RunAsync(_cts.Token));
+            _sessionRegistration = _sessionRevocation.Register(static peer => ((RpcPeer)peer!).CloseOnRevocation(), this);
+            _policyRegistration = _policyRevocation.Register(static peer => ((RpcPeer)peer!).CloseOnRevocation(), this);
             RpcTelemetry.PeerStarted();
             Volatile.Write(ref _startCompleted, 1);
         }
@@ -118,6 +120,7 @@ public sealed partial class RpcPeer
         Exception? failure = null;
         try
         {
+            ReleaseCapabilityRegistrations();
             RpcPeerCancellation.CancelReadLoop(cts);
             await DisposeCoreAsync(readLoop, cts).ConfigureAwait(false);
         }

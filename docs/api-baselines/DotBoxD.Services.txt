@@ -120,6 +120,7 @@ public IAsyncEnumerable<T> InvokeAsyncEnumerable<TRequest, T>(string service, st
 public IAsyncEnumerable<T> InvokeAsyncEnumerableOnInstance<T>(string service, string instanceId, string method, CancellationToken ct = default) =>
 public IAsyncEnumerable<T> InvokeAsyncEnumerableOnInstance<TRequest, T>( string service, string instanceId, string method, TRequest request, RpcStreamAttachment stream, CancellationToken ct = default) =>
 public IAsyncEnumerable<T> InvokeAsyncEnumerableOnInstance<TRequest, T>(string service, string instanceId, string method, TRequest request, RpcStreamAttachment[]? streams = null, CancellationToken ct = default) =>
+public ICapabilityAuditSink? CapabilityAudit { get; init; }
 public InstanceRegistry() : this(DefaultMaxInstances) { }
 public InstanceRegistry(int maxInstances)
 public int FormatVersion { get; init; } = CurrentFormatVersion
@@ -383,3 +384,11 @@ public void ReleaseStream(RpcStreamHandle handle) =>
 public void SetResponse(Pipe pipe)
 public void SetResponse(Stream stream)
 public void SetResponse<T>(IAsyncEnumerable<T> items)
+public CapabilityPolicy? InboundCapabilityPolicy { get; init; }
+public CapabilitySession? InboundCapabilitySession { get; init; }
+public const string CapabilityDenied = "RpcCapabilityDenied"
+public Func<CapabilitySession, string, string, string?, CapabilityDecision>? InboundCapabilityAuthorizer { get; init; }
+public Func<string, string, string?, string?>? InboundCapabilityResolver { get; init; }
+public interface ICapabilityMetadataDispatcher
+public string? CapabilityId { get; init; }
+public string? CapabilityId { get; set; }

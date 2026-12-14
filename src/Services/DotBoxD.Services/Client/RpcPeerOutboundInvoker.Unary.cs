@@ -17,7 +17,7 @@ internal sealed partial class RpcPeerOutboundInvoker
         PendingUnaryResponse<TResponse> pending;
         try
         {
-            ValidateTargetAndStart(service, method, ct);
+            ValidateTargetAndStart(service, method, instanceId, ct);
             pending = ReservePendingUnaryRequest<TResponse>(service, method, ct);
         }
         catch (Exception ex)
@@ -61,7 +61,7 @@ internal sealed partial class RpcPeerOutboundInvoker
         PendingUnaryResponse<TResponse> pending;
         try
         {
-            ValidateTargetAndStart(service, method, ct);
+            ValidateTargetAndStart(service, method, instanceId, ct);
             pending = ReservePendingUnaryRequest<TResponse>(service, method, ct);
         }
         catch (Exception ex)

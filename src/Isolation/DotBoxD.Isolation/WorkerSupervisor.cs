@@ -1,0 +1,129 @@
+namespace DotBoxD.Isolation;
+
+/// <summary>Starts and supervises workers using a required isolation backend.</summary>
+public sealed class WorkerSupervisor
+{
+    private readonly IWorkerIsolationBackend _backend;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, WorkerProcess> _workers = new(StringComparer.Ordinal);
+
+    public WorkerSupervisor(IWorkerIsolationBackend backend)
+        => _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+
+    public async ValueTask<WorkerProcess> StartAsync(
+        WorkerLaunchRequest request,
+        IsolationProfile profile,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(profile);
+        if (!_backend.IsSupported(profile))
+        {
+            throw new WorkerIsolationUnavailableException($"Isolation profile '{profile.Name}' is unsupported.");
+        }
+
+        ValidateSessionBinding(request, profile);
+        using var startup = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken, request.Session?.RevocationToken ?? default);
+        startup.CancelAfter(TimeSpan.FromSeconds(10));
+        var process = await _backend.LaunchAsync(request, profile, startup.Token).ConfigureAwait(false);
+        try
+        {
+            if (profile.RequireAuthenticatedIpc || request.Session is not null)
+            {
+                await process.AuthenticateAsync(
+                    request.Authenticator!,
+                    request.Session!,
+                    cancellationToken: startup.Token).ConfigureAwait(false);
+                startup.Token.ThrowIfCancellationRequested();
+            }
+
+            process.BindRevocation(request.Session?.RevocationToken ?? default);
+
+            WorkerProcess? previous = null;
+            lock (_gate)
+            {
+                if (_workers.TryGetValue(request.Identity.Id, out previous))
+                {
+                    previous.KillTree();
+                    _workers.Remove(request.Identity.Id);
+                }
+
+                _workers.Add(request.Identity.Id, process);
+            }
+
+            if (previous is not null)
+            {
+                await previous.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            await process.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return process;
+    }
+
+    /// <summary>Samples the current worker for a host-assigned plugin ID.</summary>
+    public WorkerResourceUsage? GetUsage(string pluginId)
+    {
+        WorkerProcess? process;
+        lock (_gate)
+        {
+            _workers.TryGetValue(pluginId, out process);
+        }
+        return process?.GetUsage();
+    }
+
+    public async ValueTask StopAsync(string pluginId)
+    {
+        WorkerProcess? process;
+        lock (_gate)
+        {
+            _workers.Remove(pluginId, out process);
+        }
+
+        if (process is not null)
+        {
+            await process.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    public async ValueTask StopAllAsync()
+    {
+        WorkerProcess[] processes;
+        lock (_gate)
+        {
+            processes = _workers.Values.ToArray();
+            _workers.Clear();
+        }
+
+        foreach (var process in processes)
+        {
+            await process.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static void ValidateSessionBinding(WorkerLaunchRequest request, IsolationProfile profile)
+    {
+        if (!profile.RequireAuthenticatedIpc && request.Session is null && request.Authenticator is null)
+        {
+            return;
+        }
+
+        if (request.Session is null || request.Authenticator is null)
+        {
+            throw new WorkerAuthenticationException("An authenticated worker session and authenticator are required.");
+        }
+
+        if (!string.Equals(request.Identity.Id, request.Session.Identity.Id, StringComparison.Ordinal) ||
+            !string.Equals(request.Identity.Version, request.Session.Identity.Version, StringComparison.Ordinal))
+        {
+            throw new WorkerAuthenticationException("Worker identity does not match the authenticated session.");
+        }
+
+        request.Session.RevocationToken.ThrowIfCancellationRequested();
+    }
+}

@@ -39,3 +39,13 @@ sandbox and does **not** make loading untrusted compiled assemblies safe.
 For the full threat model, capability/binding model, and the verifier's guarantees, see
 [Sandbox caveats](https://dotboxd.kamsker.at/security/sandbox-caveats/) and the kernel sandbox specification under
 [`docs/Specs/`](https://github.com/JKamsker/DotBoxD/tree/main/docs/Specs).
+
+## Native worker preview
+
+The optional Linux launcher and capability broker are experimental. Treat all worker input,
+including IR, callback targets and resource identifiers, as untrusted. Keep permission grants,
+session identity, credentials and private storage in the trusted broker. Approved destinations
+can still receive information a plugin can read. The [deployment and threat model](docs/design/plugin-capability-policy/README.md)
+describes the OS prerequisites, residual risks, cancellation semantics and unsupported platforms.
+An independent security review is outstanding. No production guarantee for hostile multi-tenant
+deployment is made.

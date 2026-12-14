@@ -140,6 +140,23 @@ public static class SafeHttpClient
         }
         RequireAllowedScheme(grantOptions, uri);
         RequireAllowedHost(grantOptions, uri);
+        if (context.Policy.CapabilityPolicy is { } policy)
+        {
+            if (context.CapabilitySession is not { } session || uri.Scheme != Uri.UriSchemeHttps ||
+                !CapabilityHttpBrokerPolicy.Granted(policy, session, "net.http.get", uri.Authority))
+            {
+                throw Error(SandboxErrorCode.PermissionDenied, "net.http.get denied: authority is not granted");
+            }
+
+            grantOptions = grantOptions with
+            {
+                AllowIpLiterals = grantOptions.AllowIpLiterals && CapabilityHttpBrokerPolicy.Granted(
+                    policy, session, CapabilityHttpBrokerPolicy.IpLiteralCapabilityId, uri.Authority),
+                AllowPrivateNetwork = grantOptions.AllowPrivateNetwork && CapabilityHttpBrokerPolicy.Granted(
+                    policy, session, CapabilityHttpBrokerPolicy.PrivateNetworkCapabilityId, uri.Authority)
+            };
+        }
+
         return new SafeHttpRequest(
             grantOptions,
             uri,

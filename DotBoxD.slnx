@@ -6,6 +6,9 @@
     <Project Path="samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj" />
   </Folder>
   <Folder Name="/samples/SandboxedUi/" />
+  <Folder Name="/samples/CapabilityBroker/">
+    <Project Path="samples/CapabilityBroker/DotBoxD.CapabilityBroker.Sample.csproj" />
+  </Folder>
   <Folder Name="/samples/SandboxedUi/BlazorHost/">
     <Project Path="samples/SandboxedUi/BlazorHost/Examples.SandboxedUi.BlazorHost.csproj" />
   </Folder>
@@ -29,6 +32,12 @@
 
   <Folder Name="/src/Services/">
     <Project Path="src/Services/DotBoxD.Services/DotBoxD.Services.csproj" />
+  </Folder>
+  <Folder Name="/src/Capabilities/">
+    <Project Path="src/Capabilities/DotBoxD.Capabilities/DotBoxD.Capabilities.csproj" />
+  </Folder>
+  <Folder Name="/src/Isolation/">
+    <Project Path="src/Isolation/DotBoxD.Isolation/DotBoxD.Isolation.csproj" />
   </Folder>
 
   <Folder Name="/src/Meta/">

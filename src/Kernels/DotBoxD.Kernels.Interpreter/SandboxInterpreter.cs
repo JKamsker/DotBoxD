@@ -34,7 +34,8 @@ public sealed class SandboxInterpreter : ISandboxInterpreter
                 cancellationToken,
                 allowedBindings,
                 plan.ModuleHash,
-                plan.PolicyHash)
+                plan.PolicyHash,
+                options.CapabilitySession)
             : new SandboxContext(
                 options.RunId ?? SandboxRunId.New(),
                 plan.Policy,
@@ -44,7 +45,8 @@ public sealed class SandboxInterpreter : ISandboxInterpreter
                 cancellationToken,
                 allowedBindings,
                 plan.ModuleHash,
-                plan.PolicyHash);
+                plan.PolicyHash,
+                options.CapabilitySession);
         var startedAt = AuditTime(plan);
 
         try

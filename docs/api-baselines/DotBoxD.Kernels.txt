@@ -43,8 +43,11 @@ public bool TryGetCapabilityGrantValidator(string capabilityId, out CapabilityGr
 public bool TryGetGrant(string capabilityId, out CapabilityGrant grant)
 public CancellationToken CancellationToken { get; }
 public CancellationTokenSource CreateWallTimeToken()
+public CapabilityDecision AuthorizeCapability(string capabilityId, string resource, string action)
 public CapabilityGrant GetCapability(string capabilityId)
 public CapabilityGrant GetGrant(string capabilityId)
+public CapabilitySession? CapabilitySession
+public CapabilitySession? CapabilitySession { get; init; }
 public const int MaxTextLiteralLength = 65_536
 public const SandboxEffect Pure = SandboxEffect.Cpu | SandboxEffect.Alloc
 public const string Async = "dotboxd.runtime.async"
@@ -62,6 +65,8 @@ public delegate bool BindingAuditResourceValidator( CapabilityGrant grant, Sandb
 public delegate ValueTask<SandboxValue> BindingInvoker( SandboxContext context, IReadOnlyList<SandboxValue> args, CancellationToken cancellationToken)
 public delegate void CapabilityGrantValidator( CapabilityGrant grant, ICollection<SandboxDiagnostic> diagnostics)
 public DiagnosticSeverity Severity { get => _severity; init => _severity = ValidateSeverity(value); }
+public DotBoxD.Capabilities.CapabilityPolicy? CapabilityPolicy { get; init; }
+public DotBoxD.Capabilities.PluginIdentity? PluginIdentity { get; init; }
 public enum AuditLevel
 public enum AuditLevel.FullInputOutput
 public enum AuditLevel.None
@@ -177,6 +182,7 @@ public long NetworkBytesRead { get => _networkBytesRead; init => _networkBytesRe
 public long NetworkBytesRead => _networkBytesRead
 public long NetworkBytesWritten { get => _networkBytesWritten; init => _networkBytesWritten = RequireNonNegative(value, nameof(NetworkBytesWritten)); }
 public long NetworkBytesWritten => _networkBytesWritten
+public long PolicyVersion { get; init; }
 public long StringBytes { get => _stringBytes; init => _stringBytes = RequireNonNegative(value, nameof(StringBytes)); }
 public long StringBytes { get; private set; }
 public long? Bytes { get => _bytes; init => _bytes = RequireNonNegative(value, nameof(Bytes)); }
@@ -215,7 +221,7 @@ public ResourceLimits Limits { get; }
 public ResourceLimits ResourceLimits { get => _resourceLimits; init { _resourceLimits = value; ResetHash(); } }
 public ResourceMeter Budget { get; }
 public ResourceMeter(ResourceLimits limits)
-public SandboxContext( SandboxRunId runId, SandboxPolicy policy, ResourceMeter budget, BindingRegistry bindings, IAuditSink audit, CancellationToken cancellationToken, IReadOnlySet<string>? allowedBindingIds = null, string? moduleHash = null, string? policyHash = null)
+public SandboxContext( SandboxRunId runId, SandboxPolicy policy, ResourceMeter budget, BindingRegistry bindings, IAuditSink audit, CancellationToken cancellationToken, IReadOnlySet<string>? allowedBindingIds = null, string? moduleHash = null, string? policyHash = null, CapabilitySession? capabilitySession = null)
 public SandboxEffect AllowedEffects { get => _allowedEffects; init { _allowedEffects = value; ResetHash(); } }
 public SandboxEffect Effect { get => _effect; init => _effect = RequireKnownEffect(value, nameof(Effect)); }
 public SandboxError Error { get; }
@@ -233,6 +239,7 @@ public SandboxPolicyBuilder AllowRuntimeAsync()
 public SandboxPolicyBuilder DeclareOpaqueIdType(string name)
 public SandboxPolicyBuilder DeclareOpaqueIdTypes(IEnumerable<string> names)
 public SandboxPolicyBuilder Deterministic(DateTimeOffset logicalNow, ulong randomSeed)
+public SandboxPolicyBuilder ForPlugin(PluginIdentity identity)
 public SandboxPolicyBuilder Grant( string capabilityId, object parameters, SandboxEffect allowedEffects, Func<ResourceLimits, ResourceLimits>? configureLimits = null)
 public SandboxPolicyBuilder Grant(string capabilityId, object parameters)
 public SandboxPolicyBuilder GrantFileRead(string root, long maxBytesPerRun)
@@ -240,6 +247,7 @@ public SandboxPolicyBuilder GrantFileWrite( string root, long maxBytesPerRun, bo
 public SandboxPolicyBuilder GrantLogging()
 public SandboxPolicyBuilder GrantRandom()
 public SandboxPolicyBuilder GrantTimeNow()
+public SandboxPolicyBuilder WithCapabilityPolicy(CapabilityPolicy policy)
 public SandboxPolicyBuilder WithFuel(long maxFuel)
 public SandboxPolicyBuilder WithMaxAllocatedBytes(long bytes)
 public SandboxPolicyBuilder WithMaxCallDepth(int depth)
@@ -254,6 +262,7 @@ public SandboxPolicyBuilder WithMaxStringLength(int length)
 public SandboxPolicyBuilder WithMaxTotalCollectionElements(long elements)
 public SandboxPolicyBuilder WithMaxTotalStringBytes(long bytes)
 public SandboxPolicyBuilder WithPolicyId(string policyId)
+public SandboxPolicyBuilder WithPolicyVersion(long version)
 public SandboxPolicyBuilder WithWallTime(TimeSpan maxWallTime)
 public SandboxResourceUsage Snapshot()
 public SandboxRunId RunId { get => _runId; init => _runId = value ?? throw new ArgumentNullException(nameof(RunId)); }
@@ -312,7 +321,7 @@ public sealed record SandboxFunction( string Id, bool IsEntrypoint, IReadOnlyLis
 public sealed record SandboxModule( string Id, SemVersion Version, SemVersion TargetSandboxVersion, IReadOnlyList<CapabilityRequest> CapabilityRequests, IReadOnlyList<SandboxFunction> Functions, IReadOnlyDictionary<string, string> Metadata)
 public sealed record SandboxPath(string RelativePath)
 public sealed record SandboxPathValue(SandboxPath Value) : SandboxValue
-public sealed record SandboxPolicy( string PolicyId, SandboxEffect AllowedEffects, IReadOnlyList<CapabilityGrant> Grants, ResourceLimits ResourceLimits, bool Deterministic = false, DateTimeOffset? LogicalNow = null, ulong? RandomSeed = null, IReadOnlySet<string>? DeclaredOpaqueIdTypes = null)
+public sealed record SandboxPolicy( string PolicyId, SandboxEffect AllowedEffects, IReadOnlyList<CapabilityGrant> Grants, ResourceLimits ResourceLimits, bool Deterministic = false, DateTimeOffset? LogicalNow = null, ulong? RandomSeed = null, IReadOnlySet<string>? DeclaredOpaqueIdTypes = null, PluginIdentity? PluginIdentity = null, long PolicyVersion = 1)
 public sealed record SandboxResourceUsage( long FuelUsed, long MaxFuel, long LoopIterations, long AllocatedBytes, int HostCalls, long FileBytesRead, long FileBytesWritten, long NetworkBytesRead, long NetworkBytesWritten, int LogEvents, long CollectionElements, long StringBytes)
 public sealed record SandboxRunId(Guid Value)
 public sealed record SandboxType(string Name, IReadOnlyList<SandboxType> Arguments)

@@ -65,7 +65,8 @@ internal static class CompiledExecutionRunner
             cancellationToken,
             allowedBindings,
             plan.ModuleHash,
-            plan.PolicyHash);
+            plan.PolicyHash,
+            options.CapabilitySession);
         var startedAt = AuditTime(plan);
         try
         {

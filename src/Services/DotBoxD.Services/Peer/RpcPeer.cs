@@ -14,6 +14,20 @@ namespace DotBoxD.Services.Peer;
 /// </summary>
 public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
 {
+    private readonly CancellationToken _sessionRevocation;
+    private readonly CancellationToken _policyRevocation;
+    private CancellationTokenRegistration _sessionRegistration;
+    private CancellationTokenRegistration _policyRegistration;
+
+    private void ReleaseCapabilityRegistrations()
+    {
+        _sessionRegistration.Dispose();
+        _policyRegistration.Dispose();
+    }
+
+    private void CloseOnRevocation()
+        => _ = Task.Run(async () => await DisposeAsync().ConfigureAwait(false));
+
     private readonly IRpcChannel _channel;
     private readonly RpcPeerInboundDispatcher _inbound;
     private readonly RpcPeerOutboundInvoker _outbound;
@@ -34,6 +48,8 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
 
     private RpcPeer(IRpcChannel channel, ISerializer serializer, RpcPeerOptions options)
     {
+        _sessionRevocation = options.InboundCapabilitySession?.RevocationToken ?? default;
+        _policyRevocation = options.InboundCapabilityPolicy?.RevocationToken ?? default;
         _channel = channel;
         _sender = new RpcPeerSender(channel, () => Volatile.Read(ref _closed) != 0);
         var validatedFrameSender = _sender.ValidatedFrameSender;

@@ -97,14 +97,33 @@ internal static class GeneratedFactoryMetadataEmitter
 
         if (method.Parameters.Count == 0)
         {
-            sb.AppendLine("                s_emptyParameters),");
+            AppendCapabilityInitializer(sb, method, "                s_emptyParameters", closesConstructor: true);
             return;
         }
 
         sb.AppendLine($"                {ServicesGeneratorTypeNames.GlobalArray}.AsReadOnly(new {ServicesGeneratorTypeNames.ArrayOf(ServicesGeneratorTypeNames.GlobalGeneratedParameter)}");
         sb.AppendLine("                {");
         AppendParameters(sb, method.Parameters, ct);
-        sb.AppendLine("                })),");
+        AppendCapabilityInitializer(sb, method, "                }))", closesConstructor: false);
+    }
+
+    private static void AppendCapabilityInitializer(
+        StringBuilder sb,
+        MethodModel method,
+        string constructorEnd,
+        bool closesConstructor)
+    {
+        if (method.CapabilityId is null)
+        {
+            sb.AppendLine(constructorEnd + (closesConstructor ? ")," : ","));
+            return;
+        }
+
+        sb.AppendLine(constructorEnd + (closesConstructor ? ")" : string.Empty));
+        sb.AppendLine("            {");
+        sb.AppendLine("                CapabilityId = \"" +
+            LiteralHelpers.EscapeStringLiteral(method.CapabilityId) + "\"");
+        sb.AppendLine("            },");
     }
 
     private static bool HasParameterlessSupportedMethod(

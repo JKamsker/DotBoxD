@@ -49,6 +49,7 @@ internal static partial class MethodModelFactory
         // An explicit empty/whitespace [RpcMethod(Name = "")] compiles but throws ArgumentException on
         // the first call (the empty wire name fails validation), so reject it at build time.
         var configuredMethodName = GetConfiguredMethodName(methodSymbol);
+        var configuredCapabilityId = GetConfiguredCapabilityId(methodSymbol);
         if (configuredMethodName is not null && string.IsNullOrWhiteSpace(configuredMethodName))
         {
             SetUnsupported(
@@ -119,6 +120,7 @@ internal static partial class MethodModelFactory
             UnsupportedReason: unsupportedReason,
             SubService: subService,
             RawRpcName: configuredRpcName,
+            CapabilityId: configuredCapabilityId,
             MetadataReturnType: metadataTypes.ReturnType,
             MetadataResultType: metadataTypes.ResultType,
             IsLookalikeTaskLike: isLookalikeTaskLike);
@@ -152,6 +154,27 @@ internal static partial class MethodModelFactory
                 if (namedArg.Key == "Name" && namedArg.Value.Value is string s)
                 {
                     return s;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetConfiguredCapabilityId(IMethodSymbol methodSymbol)
+    {
+        foreach (var attr in methodSymbol.GetAttributes())
+        {
+            if (!ServicesGeneratorTypeNames.IsRpcMethodAttribute(attr.AttributeClass))
+            {
+                continue;
+            }
+
+            foreach (var namedArg in attr.NamedArguments)
+            {
+                if (namedArg.Key == "CapabilityId" && namedArg.Value.Value is string capabilityId)
+                {
+                    return string.IsNullOrWhiteSpace(capabilityId) ? null : capabilityId.Trim();
                 }
             }
         }

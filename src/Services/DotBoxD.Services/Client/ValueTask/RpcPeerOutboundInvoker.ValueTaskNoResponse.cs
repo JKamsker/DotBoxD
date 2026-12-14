@@ -65,7 +65,7 @@ internal sealed partial class RpcPeerOutboundInvoker
         PendingValueTaskNoResponse pending;
         try
         {
-            ValidateTargetAndStart(service, method, ct);
+            ValidateTargetAndStart(service, method, instanceId, ct);
             pending = ReservePendingValueTaskNoResponseRequest(service, method, ct);
         }
         catch (Exception ex)
@@ -110,7 +110,7 @@ internal sealed partial class RpcPeerOutboundInvoker
         PendingValueTaskNoResponse pending;
         try
         {
-            ValidateTargetAndStart(service, method, ct);
+            ValidateTargetAndStart(service, method, instanceId, ct);
             pending = ReservePendingValueTaskNoResponseRequest(service, method, ct);
         }
         catch (Exception ex)

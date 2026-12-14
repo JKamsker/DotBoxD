@@ -18,7 +18,7 @@ internal static class CompiledNoAuditValueRunner
     {
         var artifact = executable.Artifact;
         var budget = reusableState?.Budget ?? new ResourceMeter(plan.Budget);
-        var context = reusableState?.ContextFor(allowedBindings, cancellationToken) ??
+        var context = reusableState?.ContextFor(allowedBindings, cancellationToken, options.CapabilitySession) ??
             new SandboxContext(
                 SandboxRunId.Suppressed,
                 plan.Policy,
@@ -28,7 +28,8 @@ internal static class CompiledNoAuditValueRunner
                 cancellationToken,
                 allowedBindings,
                 plan.ModuleHash,
-                plan.PolicyHash);
+                plan.PolicyHash,
+                options.CapabilitySession);
 
         try
         {

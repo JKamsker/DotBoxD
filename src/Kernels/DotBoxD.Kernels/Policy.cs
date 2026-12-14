@@ -1,6 +1,7 @@
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
+using DotBoxD.Capabilities;
 
 namespace DotBoxD.Kernels;
 
@@ -35,7 +36,9 @@ public sealed record SandboxPolicy(
     bool Deterministic = false,
     DateTimeOffset? LogicalNow = null,
     ulong? RandomSeed = null,
-    IReadOnlySet<string>? DeclaredOpaqueIdTypes = null)
+    IReadOnlySet<string>? DeclaredOpaqueIdTypes = null,
+    PluginIdentity? PluginIdentity = null,
+    long PolicyVersion = 1)
 {
     internal const string OpaqueIdTypeNameValidationMessage =
         "An opaque-id type name must be a well-formed brand identifier that is not a built-in scalar.";
@@ -48,6 +51,9 @@ public sealed record SandboxPolicy(
     private readonly DateTimeOffset? _logicalNow = LogicalNow;
     private readonly ulong? _randomSeed = RandomSeed;
     private IReadOnlySet<string> _declaredOpaqueIdTypes = NormalizeOpaqueIdTypes(DeclaredOpaqueIdTypes);
+    private readonly DotBoxD.Capabilities.PluginIdentity? _pluginIdentity = PluginIdentity;
+    private readonly long _policyVersion = ValidatePolicyVersion(PolicyVersion);
+    private DotBoxD.Capabilities.CapabilityPolicy? _capabilityPolicy;
 
     // Lazily computed and cached so the canonical hash is built at most once per distinct
     // policy instance. Every hash-relevant property resets this so `with` copies recompute,
@@ -91,6 +97,27 @@ public sealed record SandboxPolicy(
     {
         get => _declaredOpaqueIdTypes;
         init { _declaredOpaqueIdTypes = NormalizeOpaqueIdTypes(value); ResetHash(); }
+    }
+
+    /// <summary>Host-authenticated plugin identity associated with this policy, when it is plugin-scoped.</summary>
+    public DotBoxD.Capabilities.PluginIdentity? PluginIdentity
+    {
+        get => _pluginIdentity;
+        init { _pluginIdentity = value; ResetHash(); }
+    }
+
+    /// <summary>Monotonic host policy version used to reject stale sessions.</summary>
+    public long PolicyVersion
+    {
+        get => _policyVersion;
+        init { _policyVersion = ValidatePolicyVersion(value); ResetHash(); }
+    }
+
+    /// <summary>Optional shared host capability policy used to authorize IR resource access.</summary>
+    public DotBoxD.Capabilities.CapabilityPolicy? CapabilityPolicy
+    {
+        get => _capabilityPolicy;
+        init { _capabilityPolicy = value; ResetHash(); }
     }
 
     public string Hash => (_hash ??= CreateHashCache()).Value;
@@ -244,6 +271,9 @@ public sealed record SandboxPolicy(
     }
 
     private void ResetHash() => _hash = null;
+
+    private static long ValidatePolicyVersion(long version)
+        => version > 0 ? version : throw new ArgumentOutOfRangeException(nameof(PolicyVersion));
 
     private Lazy<string> CreateHashCache()
         => new(() => PolicyHash.Compute(this), LazyThreadSafetyMode.ExecutionAndPublication);

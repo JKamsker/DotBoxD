@@ -106,12 +106,23 @@ internal static partial class HostServiceBindingFactory
     {
         cancellationToken.ThrowIfCancellationRequested();
         var startedAt = DateTimeOffset.UtcNow;
+        RequireSharedMethod(context, capability, bindingId);
         var values = ConvertArguments(callTarget.ParameterTypes, args, startIndex: 0);
         var result = callTarget.Invoke(target, values);
         var payload = await callTarget.ReadReturnAsync(result, cancellationToken).ConfigureAwait(false);
         var value = MarshalReturn(payload, payloadType);
         WriteAudit(context, bindingId, capability, effects, startedAt, values.Length > 0 ? values[0] : null);
         return value;
+    }
+
+    private static void RequireSharedMethod(SandboxContext context, string capability, string bindingId)
+    {
+        if (context.Policy.CapabilityPolicy is not null &&
+            !context.AuthorizeCapability(capability, bindingId, "invoke").Allowed)
+        {
+            throw new SandboxRuntimeException(new SandboxError(
+                SandboxErrorCode.PermissionDenied, "Host service invocation denied."));
+        }
     }
 
     private static SandboxValue MarshalReturn(object? payload, Type? payloadType)

@@ -7,7 +7,7 @@ namespace Snap.Renamed
     /// <summary>
     /// Server dispatcher for IHello.
     /// </summary>
-    public sealed class HelloDispatcher : global::DotBoxD.Services.Server.IServiceDispatcher, global::DotBoxD.Services.Server.INonStreamingServiceDispatcher
+    public sealed class HelloDispatcher : global::DotBoxD.Services.Server.IServiceDispatcher, global::DotBoxD.Services.Server.INonStreamingServiceDispatcher, global::DotBoxD.Services.Server.ICapabilityMetadataDispatcher
     {
         private readonly global::Snap.Renamed.IHello? _service;
 
@@ -21,6 +21,16 @@ namespace Snap.Renamed
         }
 
         public string ServiceName => "Greeter";
+
+        public bool TryGetCapabilityId(string methodName, out string? capabilityId)
+        {
+            switch (methodName)
+            {
+                default:
+                    capabilityId = null;
+                    return false;
+            }
+        }
 
         public global::System.Threading.Tasks.Task DispatchAsync(string method, global::System.ReadOnlyMemory<byte> payload, global::DotBoxD.Services.Serialization.ISerializer serializer, global::DotBoxD.Services.Server.IInstanceRegistry registry, global::System.Buffers.IBufferWriter<byte> output, global::System.Threading.CancellationToken ct = default) =>
             DispatchAsync(method, payload, serializer, registry, output, global::DotBoxD.Services.Streaming.Remote.RpcStreamingContext.Disabled, ct);

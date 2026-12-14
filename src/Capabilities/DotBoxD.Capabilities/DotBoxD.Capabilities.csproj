@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Description>Shared plugin identity and capability authorization primitives for DotBoxD RPC and IR runtimes.</Description>
+    <PackageTags>dotboxd;capabilities;authorization;plugins;security</PackageTags>
+  </PropertyGroup>
+</Project>

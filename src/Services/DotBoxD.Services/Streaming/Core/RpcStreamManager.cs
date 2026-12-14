@@ -13,7 +13,9 @@ internal sealed partial class RpcStreamManager
     private readonly ConcurrentDictionary<int, RpcStreamReceiver> _receivers = new();
     private readonly ConcurrentDictionary<int, byte> _canceledOutbound = new();
     private readonly RpcCanceledInboundStreams _canceledInbound = new();
-    private readonly object _inboundGate = new();
+    // A terminal frame and local cancellation must agree on receiver state and the
+    // cancellation tombstone in one critical section, regardless of which arrives first.
+    internal object InboundGate { get; } = new();
     private readonly ConcurrentDictionary<int, int> _pendingCredits = new();
     private readonly ConcurrentDictionary<int, byte> _reservedOutbound = new();
     private readonly ConcurrentDictionary<int, RpcStreamSendState> _senders = new();
@@ -83,7 +85,7 @@ internal sealed partial class RpcStreamManager
     public void Stop()
     {
         var receivers = new List<RpcStreamReceiver>();
-        lock (_inboundGate)
+        lock (InboundGate)
         {
             _canceledInbound.Clear();
             foreach (var pair in _receivers)

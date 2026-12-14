@@ -54,6 +54,15 @@ public sealed partial class InstalledKernel
         _rpcCallerArgumentCount = _rpcEntrypointFunction is null
             ? 0
             : _rpcEntrypointFunction.Parameters.Count - Manifest.LiveSettings.Count;
+        if (plan.Policy.CapabilityPolicy is { } policy)
+        {
+            _executionOptions = _executionOptions with
+            {
+                CapabilitySession = new(policy.Identity, policy.Version, policy.RevocationToken)
+            };
+            var registration = policy.RevocationToken.UnsafeRegister(static value => ((InstalledKernel)value!).Revoke(), this);
+            RegisterRevocationCallback(_ => registration.Unregister());
+        }
     }
 
     public PluginPackage Package { get; }
