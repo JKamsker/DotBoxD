@@ -80,9 +80,21 @@ public sealed class WorkerSupervisor
             _workers.TryGetValue(pluginId, out process);
         }
 
-        if (process is null || !process.HasExited)
+        if (process is null)
         {
-            return process?.GetUsage();
+            return null;
+        }
+
+        try
+        {
+            if (!process.HasExited)
+            {
+                return process.GetUsage();
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
         }
 
         lock (_gate)
