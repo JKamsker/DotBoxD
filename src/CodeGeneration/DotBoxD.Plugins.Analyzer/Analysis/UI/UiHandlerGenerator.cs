@@ -58,7 +58,7 @@ public sealed class UiHandlerGenerator : IIncrementalGenerator
             target is MethodDeclarationSyntax)
         { return null; }
         if (context.SemanticModel.GetSymbolInfo(syntax, token).Symbol is not IMethodSymbol constructor ||
-            context.SemanticModel.Compilation.GetTypeByMetadataName(attribute) is not { } expectedAttribute ||
+            UiHandlerAttributeResolver.Get(context.SemanticModel.Compilation, attribute) is not { } expectedAttribute ||
             !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, expectedAttribute))
         { return null; }
         var name = (context.SemanticModel.GetDeclaredSymbol(target, token) as IMethodSymbol)?.Name ?? target.GetType().Name;

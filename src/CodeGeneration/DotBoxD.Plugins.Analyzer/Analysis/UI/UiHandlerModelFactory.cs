@@ -17,7 +17,7 @@ internal static class UiHandlerModelFactory
         {
             var attribute = context.Attributes[0];
             var attributeMetadataName = "DotBoxD.UI.Authoring.Ui" + (remote ? "Remote" : "Local") + "HandlerAttribute";
-            if (context.SemanticModel.Compilation.GetTypeByMetadataName(attributeMetadataName) is not { } expectedAttribute ||
+            if (UiHandlerAttributeResolver.Get(context.SemanticModel.Compilation, attributeMetadataName) is not { } expectedAttribute ||
                 !SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, expectedAttribute))
             { return null; }
             var facet = remote ? "GenerateEndpoint" : "GenerateKernel";

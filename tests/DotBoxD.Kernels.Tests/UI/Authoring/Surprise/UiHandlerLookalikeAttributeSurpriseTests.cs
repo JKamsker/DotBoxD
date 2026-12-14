@@ -6,6 +6,31 @@ namespace DotBoxD.Kernels.Tests.UI.Authoring;
 public sealed class UiHandlerLookalikeAttributeSurpriseTests
 {
     [Fact]
+    public void Source_defined_lookalike_remote_handler_does_not_opt_into_endpoint_generation()
+    {
+        var result = UiGeneratorFixture.Generate("""
+            using System;
+
+            namespace DotBoxD.UI.Authoring
+            {
+                [AttributeUsage(AttributeTargets.Method)]
+                public sealed class UiRemoteHandlerAttribute(int endpointId) : Attribute { }
+            }
+
+            public static partial class Handlers
+            {
+                [DotBoxD.UI.Authoring.UiRemoteHandler(7)]
+                public static int Increment(int value) => value + 1;
+            }
+            """);
+
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "DBXU001");
+        var generated = string.Join("\n", result.Result.GeneratedTrees.Select(tree => tree.ToString()));
+        Assert.DoesNotContain("IncrementUiEndpoint", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
     public void Extern_aliased_lookalike_remote_handler_does_not_opt_into_endpoint_generation()
     {
         var result = UiGeneratorFixture.Generate("""
