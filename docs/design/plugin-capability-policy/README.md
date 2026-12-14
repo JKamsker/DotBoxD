@@ -94,8 +94,9 @@ callback and an isolated process with redirected standard streams.
 `CapabilityBroker.GetUsage` reports broker bytes, active operations and the most recently committed storage
 totals. HTTP includes request and response metadata. HTTP uses a rolling one-minute admission
 budget per plugin and a separate concurrency bound. Storage admission is bounded separately.
-Busy writes fail immediately. One broker process must own each flat directory. Linux pins
-directory components and uses no-follow opens, exclusive temporary files and atomic replacement.
+Busy writes fail immediately. One broker process must own each private root because quota locks are
+process-local and cover the complete granted scope, including nested directories. Linux pins directory
+components and uses no-follow opens, exclusive temporary files and atomic replacement.
 A crash can leave a temporary file. Quota scans include it. Reconcile private roots offline
 before reuse and delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
