@@ -52,7 +52,7 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
 
     public async Task<byte[]> ReadBytesAsync(string name, CancellationToken ct = default)
     {
-        Require("broker.read", "read");
+        Require("broker.read", "readBytes");
         return await _broker.ReadFileAsync(_context, Resolve(name), ct).ConfigureAwait(false);
     }
 
@@ -69,7 +69,7 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
 
     public async Task WriteBytesAsync(string name, byte[] contents, CancellationToken ct = default)
     {
-        Require("broker.write", "write");
+        Require("broker.write", "writeBytes");
         ArgumentNullException.ThrowIfNull(contents);
         if (contents.LongLength > _context.Limits.MaxBytesWritten)
         {

@@ -1,8 +1,12 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Serialization.Json.Hosting;
 using DotBoxD.Pushdown.Services.Capabilities;
+using DotBoxD.Services.Exceptions;
+using DotBoxD.Services.Peer;
+using DotBoxD.Services.Testing;
 using Grant = DotBoxD.Capabilities.CapabilityGrant;
 using Request = DotBoxD.Capabilities.CapabilityRequest;
 
@@ -90,16 +94,57 @@ public sealed class WorkerCapabilityParityTests : IDisposable
     }
 
     [Fact]
-    public async Task BinaryOperationsUseTheSameBoundedCapabilityPath()
+    public async Task BinaryActionsAreIndependentOfTextActionsAcrossRpcAndIr()
     {
         var expected = new byte[] { 0, 1, 127, 255 };
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.WriteBytesAsync("data.txt", expected));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.ReadBytesAsync("data.txt"));
 
-        await _service.WriteBytesAsync("data.txt", expected);
+        var binaryGrants = _context.Policy.Grants.Select(grant => grant.Id switch
+        {
+            "broker.read" => new Grant(grant.Id, "worker", ["readBytes"]),
+            "broker.write" => new Grant(grant.Id, "worker", ["writeBytes"]),
+            _ => grant
+        });
+        var policy = _store.Publish(_identity, _context.Policy.Requested, binaryGrants);
+        using var lease = _store.OpenSession(_identity);
+        var service = new WorkerCapabilities(new CapabilityBrokerContext(lease.Session, policy, _context.Limits, _audit),
+            _broker, _root.FullName);
+        var (host, worker) = InMemoryRpcChannel.CreatePair();
+        await using var server = RpcPeer.Over(host, new MessagePackRpcSerializer(), service.CreatePeerOptions())
+            .Provide<IWorkerCapabilities>(service).Start();
+        await using var client = RpcPeer.Over(worker, new MessagePackRpcSerializer()).Start();
+        var proxy = client.Get<IWorkerCapabilities>();
 
-        Assert.Equal(expected, await _service.ReadBytesAsync("data.txt"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => _service.WriteBytesAsync(
-            "data.txt",
-            new byte[129]));
+        await proxy.WriteBytesAsync("data.txt", expected);
+        Assert.Equal(expected, await proxy.ReadBytesAsync("data.txt"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.WriteBytesAsync("data.txt", new byte[129]));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.ReadAsync("data.txt"));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.WriteAsync("data.txt", "overwrite"));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.ExecuteAsync(Module("data.txt")));
+        var usage = _broker.GetUsage(_identity);
+        Assert.Equal(expected.Length, usage.BytesRead);
+        Assert.Equal(expected.Length, usage.BytesWritten);
+    }
+
+    [Fact]
+    public async Task RpcAndSubmittedIrChargeTheSameResourceAndDenyTheSameUnlistedFile()
+    {
+        var (host, worker) = InMemoryRpcChannel.CreatePair();
+        await using var server = RpcPeer.Over(host, new MessagePackRpcSerializer(), _service.CreatePeerOptions())
+            .Provide<IWorkerCapabilities>(_service).Start();
+        await using var client = RpcPeer.Over(worker, new MessagePackRpcSerializer()).Start();
+        var proxy = client.Get<IWorkerCapabilities>();
+        await proxy.WriteAsync("data.txt", "hello");
+        Assert.Equal("hello", await proxy.ReadAsync("data.txt"));
+        Assert.Equal(5, _broker.GetUsage(_identity).BytesRead);
+        Assert.Equal("hello", await proxy.ExecuteAsync(Module("data.txt")));
+        Assert.Equal(10, _broker.GetUsage(_identity).BytesRead);
+        await File.WriteAllTextAsync(Path.Combine(_root.FullName, "other.txt"), "private");
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.ReadAsync("other.txt"));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => proxy.ExecuteAsync(Module("other.txt")));
+        Assert.Equal(10, _broker.GetUsage(_identity).BytesRead);
+        Assert.Equal(2, _audit.Snapshot().Count(entry => entry.Operation == "file.read" && !entry.Allowed));
     }
 
     [Fact]
@@ -154,6 +199,7 @@ public sealed class WorkerCapabilityParityTests : IDisposable
     {
         _broker.Dispose();
         _lease.Dispose();
+        _store.Dispose();
         _root.Delete(recursive: true);
     }
 }
