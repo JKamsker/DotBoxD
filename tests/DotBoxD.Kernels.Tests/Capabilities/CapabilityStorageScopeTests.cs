@@ -1,5 +1,6 @@
 using DotBoxD.Capabilities;
 using DotBoxD.Hosting.Capabilities;
+using DotBoxD.Hosting.Capabilities.Storage;
 using Grant = DotBoxD.Capabilities.CapabilityGrant;
 
 namespace DotBoxD.Kernels.Tests.Capabilities;
