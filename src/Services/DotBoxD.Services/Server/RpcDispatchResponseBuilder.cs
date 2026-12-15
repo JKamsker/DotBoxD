@@ -1,12 +1,12 @@
 using System.Collections.Frozen;
+using DotBoxD.Capabilities;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
+using DotBoxD.Services.Peer;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Streaming.Remote;
-using DotBoxD.Capabilities;
-using DotBoxD.Services.Peer;
 
 namespace DotBoxD.Services.Server;
 
@@ -82,7 +82,8 @@ internal sealed class RpcDispatchResponseBuilder
         IInstanceRegistry registry,
         RpcStreamingContext streaming,
         IServiceDispatcher? dispatcher,
-        CancellationToken ct)
+        CancellationToken ct,
+        CancellationTokenSource? requestCancellation = null)
     {
         using var telemetry = RpcTelemetry.StartServerRequest();
 
@@ -108,7 +109,8 @@ internal sealed class RpcDispatchResponseBuilder
             return new RpcDispatchResult(BuildErrorFrame(messageId, error), stream: null);
         }
 
-        if (!IsCapabilityAllowed(request, dispatcher))
+        var dispatchRegistry = AdmitCapability(request, dispatcher, registry, requestCancellation);
+        if (dispatchRegistry is null)
         {
             await streaming.AbandonResponseAsync().ConfigureAwait(false);
             return new RpcDispatchResult(
@@ -131,7 +133,7 @@ internal sealed class RpcDispatchResponseBuilder
                 dispatcher,
                 request,
                 payload,
-                registry,
+                dispatchRegistry,
                 writer,
                 streaming,
                 ct).ConfigureAwait(false);
@@ -205,8 +207,14 @@ internal sealed class RpcDispatchResponseBuilder
         return new RpcDispatchResult(writer, stream: null);
     }
 
-    private bool IsCapabilityAllowed(RpcRequest request, IServiceDispatcher dispatcher)
-        => _capabilityAuthorization?.IsAllowed(request, dispatcher) ?? true;
+    private IInstanceRegistry? AdmitCapability(
+        RpcRequest request,
+        IServiceDispatcher dispatcher,
+        IInstanceRegistry registry,
+        CancellationTokenSource? requestCancellation)
+        => _capabilityAuthorization is null
+            ? registry
+            : _capabilityAuthorization.Admit(request, dispatcher, registry, requestCancellation);
 
     public Payload BuildProtocolErrorFrame(int messageId, string errorMessage) =>
         BuildErrorFrame(messageId, RpcErrors.Protocol(errorMessage));

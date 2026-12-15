@@ -153,7 +153,7 @@ public sealed class WorkerProcess : IAsyncDisposable
         {
             throw new WorkerAuthenticationException("Worker channel is unavailable for this session.");
         }
-        return new WorkerRpcChannel(StandardOutput, StandardInput, maxFrameBytes, maxFramesPerSecond);
+        return new WorkerRpcChannel(StandardOutput, StandardInput, session, maxFrameBytes, maxFramesPerSecond);
     }
 
     internal void BindRevocation(CancellationToken revocationToken)
