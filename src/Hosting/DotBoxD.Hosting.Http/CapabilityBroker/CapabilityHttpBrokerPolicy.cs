@@ -14,8 +14,10 @@ internal static class CapabilityHttpBrokerPolicy
         var now = DateTimeOffset.UtcNow;
         return CapabilityAuthorizer.AuthorizeRequested(policy, session, id).Allowed &&
             policy.Grants.Any(grant => string.Equals(grant.Id, id, StringComparison.Ordinal) &&
-                string.Equals(grant.Resource, authority, StringComparison.Ordinal) &&
-                grant.IsActive(now) && grant.Allows(authority, "get"));
+                string.Equals(grant.Resource, authority, StringComparison.OrdinalIgnoreCase) &&
+                grant.IsActive(now) &&
+                (grant.Actions.Contains("*", StringComparer.Ordinal) ||
+                 grant.Actions.Contains("get", StringComparer.Ordinal)));
     }
 
     public static void EnsureCapability(CapabilityBrokerContext context, string resource)

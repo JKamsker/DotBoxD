@@ -48,8 +48,8 @@ try
     var identity = new PluginIdentity("sample.plugin", "1.0.0");
     CapabilityGrant[] grants =
     [
-        new("broker.read", "worker", ["read"]),
-        new("broker.write", "worker", ["write"]),
+        new("broker.read", "worker", ["read", "readBytes"]),
+        new("broker.write", "worker", ["write", "writeBytes"]),
         new("broker.get", "worker", ["get"]),
         new("kernel.execute", "worker", ["execute"]),
         new("dotboxd.runtime.async"),
@@ -78,7 +78,9 @@ try
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["DOTNET_EnableDiagnostics"] = "0",
-            ["DOTNET_GCHeapHardLimit"] = "8000000",
+            // Keep the worker bounded without starving the .NET runtime before its RPC
+            // handshake completes.
+            ["DOTNET_GCHeapHardLimit"] = "67108864",
             ["DOTNET_PROCESSOR_COUNT"] = "2",
             ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1"
         })
@@ -99,7 +101,10 @@ try
     }
     if (worker.HasExited)
     {
-        throw new InvalidOperationException($"Worker failed with exit code {await worker.WaitForExitAsync()}.");
+        var exitCode = await worker.WaitForExitAsync();
+        using var errorReader = new StreamReader(worker.StandardError);
+        var error = await errorReader.ReadToEndAsync();
+        throw new InvalidOperationException($"Worker failed with exit code {exitCode}. {RedactWorkerError(error)}");
     }
     var usage = broker.GetUsage(identity);
     Console.WriteLine($"Worker RPC and submitted IR read the same private state. Total bytes read {usage.BytesRead}.");
@@ -149,6 +154,11 @@ static async Task<int> RunWorkerAsync(string sentinel, int port, string endpoint
     await proxy.WriteAsync("state.txt", "worker state");
     if (await proxy.ReadAsync("state.txt") != "worker state")
         return 3;
+    var binary = new byte[] { 0, 1, 127, 255 };
+    await proxy.WriteBytesAsync("state.bin", binary);
+    var binaryRoundTrip = await proxy.ReadBytesAsync("state.bin");
+    if (!binary.SequenceEqual(binaryRoundTrip))
+        return 3;
     if (await proxy.GetAsync("https://127.0.0.1/resource") != "broker response")
         return 4;
     if (await proxy.ExecuteAsync(readKernel) != "worker state")
@@ -178,6 +188,13 @@ static async Task<bool> CanConnectAsync(EndPoint address)
     {
         return false;
     }
+}
+
+static string RedactWorkerError(string error)
+{
+    const int MaxDiagnosticLength = 1024;
+    var trimmed = error.Trim();
+    return trimmed.Length <= MaxDiagnosticLength ? trimmed : trimmed[..MaxDiagnosticLength] + "...";
 }
 
 static string FindDotnetHost()

@@ -32,7 +32,7 @@ public PluginIdentity Identity { get; }
 public PluginIdentity Identity { get; } = Identity ?? throw new ArgumentNullException(nameof(Identity))
 public PluginIdentity(string id, string version)
 public sealed class CapabilityAuditBuffer : ICapabilityAuditSink
-public sealed class CapabilityPolicyStore
+public sealed class CapabilityPolicyStore : IDisposable
 public sealed class CapabilitySessionLease : IDisposable
 public sealed class NullCapabilityAuditSink : ICapabilityAuditSink
 public sealed record CapabilityAuditEvent( DateTimeOffset Timestamp, Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, string Operation, string Resource, bool Allowed, string Reason, long BytesRead = 0, long BytesWritten = 0, TimeSpan? Duration = null)

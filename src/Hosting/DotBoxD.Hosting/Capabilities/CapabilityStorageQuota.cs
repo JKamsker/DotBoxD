@@ -7,14 +7,15 @@ internal static class CapabilityStorageQuota
     public static (long StoredBytes, int StoredFiles) Ensure(
         CapabilityBrokerContext context,
         string path,
-        int incomingBytes)
+        int incomingBytes,
+        string scope)
     {
         if (context.Limits.MaxStoredBytes < 0 || context.Limits.MaxStoredFiles < 1)
         {
             throw new CapabilityStorageException("Storage quota configuration is invalid.");
         }
 
-        var stored = EnumerateStored(context, Path.GetDirectoryName(path)!);
+        var stored = EnumerateStored(context, scope);
 
         var exists = File.Exists(path);
         var existingBytes = exists ? new FileInfo(path).Length : 0;
@@ -32,6 +33,31 @@ internal static class CapabilityStorageQuota
         return (nextBytes, stored.Files + (exists ? 0 : 1));
     }
 
+    internal static string GetQuotaScope(CapabilityBrokerContext context, string path)
+    {
+        var normalizedPath = NormalizePath(path);
+        var scope = Path.GetDirectoryName(path)!;
+        var selectedLength = 0;
+        foreach (var grant in context.Policy.Grants)
+        {
+            if (!string.Equals(grant.Id, "file.write", StringComparison.Ordinal) ||
+                !grant.Resource.EndsWith("/*", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var normalizedRoot = NormalizePath(grant.Resource[..^1]);
+            if (normalizedPath.StartsWith(normalizedRoot, PathComparison) &&
+                normalizedRoot.Length > selectedLength)
+            {
+                scope = grant.Resource[..^2];
+                selectedLength = normalizedRoot.Length;
+            }
+        }
+
+        return scope;
+    }
+
     private static (long Bytes, int Files) EnumerateStored(CapabilityBrokerContext context, string scope)
     {
         if (!Directory.Exists(scope))
@@ -41,9 +67,27 @@ internal static class CapabilityStorageQuota
 
         long bytes = 0;
         var files = 0;
-        foreach (var file in Directory.EnumerateFileSystemEntries(scope))
+        var pending = new Stack<string>();
+        pending.Push(scope);
+        while (pending.TryPop(out var directory))
         {
-            ValidateFile(context, file, ref bytes, ref files);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new CapabilityStorageException("Storage quota scope contains a reparse point.");
+                }
+
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    pending.Push(entry);
+                }
+                else
+                {
+                    ValidateFile(context, entry, ref bytes, ref files);
+                }
+            }
         }
 
         return (bytes, files);
@@ -90,6 +134,12 @@ internal static class CapabilityStorageQuota
 
         return false;
     }
+
+    private static string NormalizePath(string path)
+        => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
 }
 

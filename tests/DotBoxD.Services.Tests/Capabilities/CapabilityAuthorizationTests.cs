@@ -160,4 +160,22 @@ public sealed class CapabilityAuthorizationTests
             DateTimeOffset.UtcNow).Allowed);
         Assert.Equal(first.Version + 1, next.Version);
     }
+
+    [Fact]
+    public void DisposingTheStoreCancelsLeasesAndRejectsNewPolicies()
+    {
+        var store = new CapabilityPolicyStore();
+        var identity = new PluginIdentity("disposed.plugin", "1.0.0");
+        store.Publish(identity, [new CapabilityRequest("file.read")], Array.Empty<CapabilityGrant>());
+        using var lease = store.OpenSession(identity);
+
+        store.Dispose();
+
+        Assert.True(lease.CancellationToken.IsCancellationRequested);
+        Assert.Throws<ObjectDisposedException>(() => store.Publish(
+            identity,
+            [new CapabilityRequest("file.read")],
+            Array.Empty<CapabilityGrant>()));
+        Assert.Throws<ObjectDisposedException>(() => store.TryGet(identity.Id, out _));
+    }
 }

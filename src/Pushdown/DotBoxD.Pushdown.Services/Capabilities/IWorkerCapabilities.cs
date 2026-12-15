@@ -9,8 +9,14 @@ public interface IWorkerCapabilities
     [RpcMethod(Name = "read", CapabilityId = "broker.read")]
     Task<string> ReadAsync(string name, CancellationToken ct = default);
 
+    [RpcMethod(Name = "readBytes", CapabilityId = "broker.read")]
+    Task<byte[]> ReadBytesAsync(string name, CancellationToken ct = default);
+
     [RpcMethod(Name = "write", CapabilityId = "broker.write")]
     Task WriteAsync(string name, string text, CancellationToken ct = default);
+
+    [RpcMethod(Name = "writeBytes", CapabilityId = "broker.write")]
+    Task WriteBytesAsync(string name, byte[] contents, CancellationToken ct = default);
 
     [RpcMethod(Name = "get", CapabilityId = "broker.get")]
     Task<string> GetAsync(string url, CancellationToken ct = default);

@@ -30,11 +30,11 @@ accept a caller's policy, session, credential, runtime mode or list of trusted t
    between sessions for usage and rate accounting.
 3. Create a private directory per plugin, writable only by the broker. Pass its absolute path
    to `WorkerCapabilities`. Give the worker no mount of this directory or its ancestors.
-4. Launch through `WorkerSupervisor.StartAsync` with a fresh `WorkerIpcAuthenticator`, the
+4. Construct `WorkerSupervisor` with its default fail-closed backend or an explicitly reviewed backend, then launch through `WorkerSupervisor.StartAsync` with a fresh `WorkerIpcAuthenticator`, the
    session, an absolute executable and an explicit allowlist. Open the RPC channel once via
    `worker.OpenRpcChannel(context.Session)`. Provide `IWorkerCapabilities` with the service's
    `CreatePeerOptions()`. Use one peer and one trusted service instance per lease.
-5. The generated proxy can read, write, GET and submit a JSON module. The submission gateway
+5. The generated proxy can read and write text or bounded binary data, GET and submit a JSON module. The submission gateway
    accepts at most 64 KiB of UTF-8 IR and exposes just the three broker bindings. It imports,
    prepares and executes a metered `main` returning a string. No recursive submission binding
    exists. An IR-only host can register the same descriptors with `CreateBindings()` and use
@@ -51,7 +51,7 @@ required for resource authorization.
 
 | Operation | Required scope |
 | --- | --- |
-| Worker RPC and IR methods | `broker.read`, `broker.write` or `broker.get` on resource `worker`, with action `read`, `write` or `get`. |
+| Worker RPC and IR methods | `broker.read`, `broker.write` or `broker.get` on resource `worker`, with the exact wire method action such as `read`, `readBytes`, `write`, `writeBytes` or `get`. |
 | Worker IR submission | `kernel.execute` on `worker` with action `execute`. Async bindings also require `dotboxd.runtime.async`. |
 | Storage | `file.read` or `file.write` on an exact host-owned file or a private directory followed by `/*`, with action `read` or `write`. Only a portable leaf name crosses the wire. |
 | HTTP | `net.http.get` with action `get` on the exact HTTPS authority including any nondefault port. Numeric addresses and non-global destinations additionally require `net.http.get.ipLiteral` and `net.http.get.privateNetwork` respectively on that authority. |
@@ -94,15 +94,17 @@ callback and an isolated process with redirected standard streams.
 `CapabilityBroker.GetUsage` reports broker bytes, active operations and the most recently committed storage
 totals. HTTP includes request and response metadata. HTTP uses a rolling one-minute admission
 budget per plugin and a separate concurrency bound. Storage admission is bounded separately.
-Busy writes fail immediately. One broker process must own each flat directory. Linux pins
-directory components and uses no-follow opens, exclusive temporary files and atomic replacement.
+Busy writes fail immediately. One broker process must own each private root because quota locks are
+process-local and cover the complete granted scope, including nested directories. Linux pins directory
+components and uses no-follow opens, exclusive temporary files and atomic replacement.
 A crash can leave a temporary file. Quota scans include it. Reconcile private roots offline
 before reuse and delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
 
-The audit buffer drops its oldest entry at capacity. Decisions include an operation, redacted
-resource, plugin ID, policy version, correlation ID, timestamp, outcome and observed bytes or
-duration when available. Bound downstream sinks too. Worker RPC uses a finite dispatch queue,
+The audit buffer drops its oldest entry at capacity and bounds its diagnostic text fields.
+Decisions include an operation, redacted resource, plugin ID, policy version, correlation ID,
+timestamp, outcome and observed bytes or duration when available. Bound downstream sinks too.
+Worker RPC uses a finite dispatch queue,
 a frame size cap and an inbound frame rate cap. It accepts unary calls and cancellation.
 Use the normal authenticated peer for streaming services.
 

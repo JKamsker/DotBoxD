@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DotBoxD.Kernels.Runtime;
 using DotBoxD.Capabilities;
 
@@ -7,7 +8,7 @@ public sealed class CapabilityStorageBroker : IDisposable
 {
     private readonly ICapabilityAuditSink? _defaultAudit;
     // Quota calculation and commit are one operation across broker instances in this process.
-    private static readonly SemaphoreSlim[] WriteLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> WriteLocks = new(PathComparer);
     private readonly Dictionary<string, CapabilityUsage> _usage = new(StringComparer.Ordinal);
     private readonly object _limitsGate = new();
 
@@ -89,16 +90,13 @@ public sealed class CapabilityStorageBroker : IDisposable
 
             Acquire(context);
             gateAcquired = true;
-            var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetDirectoryName(resolved)!) % WriteLocks.Length;
-            var writeLock = WriteLocks[index];
-            if (!await writeLock.WaitAsync(0, operationToken).ConfigureAwait(false))
-            {
-                throw new CapabilityStorageException("Storage root is busy.");
-            }
+            var quotaScope = CapabilityStorageQuota.GetQuotaScope(context, resolved);
+            var writeLock = WriteLocks.GetOrAdd(quotaScope, static _ => new SemaphoreSlim(1, 1));
+            await writeLock.WaitAsync(operationToken).ConfigureAwait(false);
             try
             {
                 using var directory = PinDirectory(ref resolved);
-                var stored = CapabilityStorageQuota.Ensure(context, resolved, contents.Length);
+                var stored = CapabilityStorageQuota.Ensure(context, resolved, contents.Length, quotaScope);
                 var temporary = Path.Combine(Path.GetDirectoryName(resolved)!, Path.GetRandomFileName());
                 var stream = SafeFileNoFollow.CreateNewWrite(temporary);
                 try
@@ -161,7 +159,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         var fullPath = Path.GetFullPath(path);
         var root = Path.GetDirectoryName(fullPath);
         if (root is null || !CapabilityAuthorizer.AuthorizeRequested(context.Policy, context.Session, capability).Allowed ||
-            !context.Policy.Grants.Any(grant => CoversFile(grant, capability, fullPath, root, action)) ||
+            !context.Policy.Grants.Any(grant => CoversFile(grant, capability, fullPath, action)) ||
             !Directory.Exists(root) || CapabilityStorageQuota.HasReparsePoint(fullPath))
         {
             throw new CapabilityStorageException("Storage path is not authorized.");
@@ -170,7 +168,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         return fullPath;
     }
 
-    private static bool CoversFile(DotBoxD.Capabilities.CapabilityGrant grant, string capability, string path, string root, string action)
+    private static bool CoversFile(DotBoxD.Capabilities.CapabilityGrant grant, string capability, string path, string action)
     {
         if (!string.Equals(grant.Id, capability, StringComparison.Ordinal) || !grant.IsActive(DateTimeOffset.UtcNow))
         {
@@ -178,10 +176,32 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
 
         // Grant patterns use a slash even on hosts whose native path separator is a backslash.
-        return string.Equals(grant.Resource, root + "/*", StringComparison.Ordinal)
-            ? grant.Allows(root + "/" + Path.GetFileName(path), action)
-            : string.Equals(grant.Resource, path, StringComparison.Ordinal) && grant.Allows(path, action);
+        // Normalize both values before comparing so a root grant covers descendants as well as
+        // direct children. The path resolver still rejects traversal and reparse points.
+        var normalizedPath = NormalizePath(path);
+        var normalizedResource = NormalizePath(grant.Resource);
+        if (normalizedResource.EndsWith("/*", StringComparison.Ordinal))
+        {
+            var prefix = normalizedResource[..^1];
+            return normalizedPath.StartsWith(prefix, PathComparison) &&
+                   AllowsAction(grant, action);
+        }
+
+        return string.Equals(normalizedResource, normalizedPath, PathComparison) &&
+               AllowsAction(grant, action);
     }
+
+    private static bool AllowsAction(DotBoxD.Capabilities.CapabilityGrant grant, string action)
+        => grant.Actions.Contains("*", StringComparer.Ordinal) || grant.Actions.Contains(action, StringComparer.Ordinal);
+
+    private static string NormalizePath(string path)
+        => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private static IDisposable? PinDirectory(ref string path)
     {

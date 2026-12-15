@@ -33,6 +33,7 @@ public sealed class NullCapabilityAuditSink : ICapabilityAuditSink
 /// <summary>Thread-safe rolling history for the administrative view of a broker.</summary>
 public sealed class CapabilityAuditBuffer : ICapabilityAuditSink
 {
+    private const int MaxTextLength = 256;
     private readonly Queue<CapabilityAuditEvent> _entries = new();
     private readonly int _capacity;
 
@@ -41,13 +42,23 @@ public sealed class CapabilityAuditBuffer : ICapabilityAuditSink
 
     public void Record(CapabilityAuditEvent auditEvent)
     {
+        if (auditEvent is null)
+        {
+            throw new ArgumentNullException(nameof(auditEvent));
+        }
+        var bounded = auditEvent with
+        {
+            Operation = Bound(auditEvent.Operation),
+            Resource = Bound(auditEvent.Resource),
+            Reason = Bound(auditEvent.Reason)
+        };
         lock (_entries)
         {
             if (_entries.Count == _capacity)
             {
                 _entries.Dequeue();
             }
-            _entries.Enqueue(auditEvent);
+            _entries.Enqueue(bounded);
         }
     }
 
@@ -58,4 +69,9 @@ public sealed class CapabilityAuditBuffer : ICapabilityAuditSink
             return _entries.ToArray();
         }
     }
+
+    private static string Bound(string? value)
+        => string.IsNullOrEmpty(value) || value.Length <= MaxTextLength
+            ? value ?? string.Empty
+            : value[..MaxTextLength];
 }

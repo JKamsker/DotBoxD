@@ -23,9 +23,25 @@ public sealed class WorkerSupervisorTests
         var profile = new IsolationProfile("default", AllowedReadPaths: new[] { "/usr" });
 
         Assert.True(profile.RequireNetworkIsolation);
-        Assert.Equal("/usr", profile.ReadPaths.Single());
+        Assert.Equal(Path.GetFullPath("/usr"), profile.ReadPaths.Single());
         Assert.Equal(TimeSpan.FromMinutes(5), profile.EffectiveMaxLifetime);
         Assert.True(profile.RequireAuthenticatedIpc);
+    }
+
+    [Fact]
+    public void DefaultBackendNeverFallsBackToAnOrdinaryProcess()
+    {
+        var backend = WorkerIsolationBackendFactory.CreateDefault();
+        var profile = new IsolationProfile("required");
+
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.IsType<LinuxBubblewrapBackend>(backend);
+        }
+        else
+        {
+            Assert.False(backend.IsSupported(profile));
+        }
     }
 
     [Fact]

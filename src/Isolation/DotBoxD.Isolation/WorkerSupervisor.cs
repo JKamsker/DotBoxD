@@ -7,6 +7,11 @@ public sealed class WorkerSupervisor
     private readonly object _gate = new();
     private readonly Dictionary<string, WorkerProcess> _workers = new(StringComparer.Ordinal);
 
+    public WorkerSupervisor()
+        : this(WorkerIsolationBackendFactory.CreateDefault())
+    {
+    }
+
     public WorkerSupervisor(IWorkerIsolationBackend backend)
         => _backend = backend ?? throw new ArgumentNullException(nameof(backend));
 
@@ -52,6 +57,8 @@ public sealed class WorkerSupervisor
                 _workers.Add(request.Identity.Id, process);
             }
 
+            _ = ObserveExitAsync(request.Identity.Id, process);
+
             if (previous is not null)
             {
                 await previous.DisposeAsync().ConfigureAwait(false);
@@ -74,7 +81,59 @@ public sealed class WorkerSupervisor
         {
             _workers.TryGetValue(pluginId, out process);
         }
-        return process?.GetUsage();
+
+        if (process is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (!process.HasExited)
+            {
+                return process.GetUsage();
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
+            {
+                _workers.Remove(pluginId);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task ObserveExitAsync(string pluginId, WorkerProcess process)
+    {
+        try
+        {
+            await process.WaitForExitAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The lifetime deadline terminated the worker.
+        }
+        catch (InvalidOperationException)
+        {
+            // Disposal and exit can race while the supervisor is replacing a worker.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
+                {
+                    _workers.Remove(pluginId);
+                }
+            }
+        }
     }
 
     public async ValueTask StopAsync(string pluginId)
