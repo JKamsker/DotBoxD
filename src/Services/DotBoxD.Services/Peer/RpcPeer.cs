@@ -108,7 +108,16 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
             throw new ArgumentNullException(nameof(serializer));
         }
 
-        return new RpcPeer(channel, serializer, options ?? new RpcPeerOptions());
+        options ??= new RpcPeerOptions();
+        if (channel is IAuthenticatedRpcChannel { AuthenticatedSession: { } authenticated } &&
+            options.InboundCapabilitySession is { } session && !Equals(authenticated, session))
+        {
+            throw new ArgumentException(
+                "The peer options capability session differs from the session the channel was authenticated for.",
+                nameof(options));
+        }
+
+        return new RpcPeer(channel, serializer, options);
     }
 
     /// <summary>Gets whether the underlying channel is still connected.</summary>

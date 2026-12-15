@@ -16,6 +16,7 @@ public bool IsConnected => _reader.IsConnected && _writer.IsConnected
 public bool IsSupported(IsolationProfile profile)
 public bool RequireAuthenticatedIpc { get; init; } = true
 public bool Verify( WorkerIpcChallenge challenge, WorkerIpcProof proof, CapabilitySession session)
+public CapabilitySession? AuthenticatedSession => _authenticatedSession
 public CapabilitySession? Session { get; init; }
 public const int DefaultMaxFrameBytes = 1_048_576
 public double? MaxCpus { get; init; }
@@ -40,7 +41,7 @@ public sealed class WorkerIpcProtocolException(string message, Exception? innerE
 public sealed class WorkerIsolationUnavailableException(string message) : Exception(message)
 public sealed class WorkerLaunchException(string message, Exception? innerException = null)
 public sealed class WorkerProcess : IAsyncDisposable
-public sealed class WorkerRpcChannel : IRpcChannel
+public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
 public sealed class WorkerSupervisor
 public sealed record IsolationProfile( string Name, bool RequireNetworkIsolation = true, IReadOnlyList<string>? AllowedReadPaths = null, IReadOnlyList<string>? AllowedWritePaths = null, string? WorkingDirectory = null, long MaxMemoryBytes = 512L * 1024 * 1024, int MaxProcesses = 32, TimeSpan? MaxLifetime = null)
 public sealed record LinuxBubblewrapOptions
@@ -81,6 +82,7 @@ public WorkerProcess(Process process, TimeSpan maxLifetime, Func<Process, Worker
 public WorkerResourceUsage? GetUsage() => Volatile.Read(ref _disposed) == 0 ? _measureUsage?.Invoke(_process) : null
 public WorkerResourceUsage? GetUsage(string pluginId)
 public WorkerRpcChannel OpenRpcChannel(CapabilitySession session, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
+public WorkerRpcChannel(Stream input, Stream output, CapabilitySession authenticatedSession, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
 public WorkerRpcChannel(Stream input, Stream output, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
 public WorkerSupervisor()
 public WorkerSupervisor(IWorkerIsolationBackend backend, WorkerSupervisorOptions options)

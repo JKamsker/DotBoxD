@@ -13,6 +13,9 @@ public static class PluginMessageBindings
     public const string SendBindingId = "host.message.send";
     public const string CapabilityId = "host.message.write";
 
+    /// <summary>Shared-policy action authorized on the message target id.</summary>
+    public const string SendAction = "send";
+
     public static SandboxHostBuilder AddPluginMessageBindings(
         this SandboxHostBuilder builder,
         IPluginMessageSink sink)
@@ -43,7 +46,8 @@ public static class PluginMessageBindings
             PluginMessageGrantPolicy.Validate)
         {
             IsAsync = true,
-            AuditKind = BindingAuditKinds.PluginMessage
+            AuditKind = BindingAuditKinds.PluginMessage,
+            AuthorizesCapabilityResource = true
         };
     }
 
@@ -128,7 +132,15 @@ public static class PluginMessageBindings
                     "host.message.send denied: target ID is invalid"));
             }
 
-            var options = PluginMessageGrantPolicy.ReadOptions(context.GetCapability(CapabilityId));
+            var options = PluginMessageGrantPolicy.ReadOptions(context.GetCapabilityForResource(CapabilityId));
+            if (context.Policy.CapabilityPolicy is not null &&
+                !context.AuthorizeCapability(CapabilityId, targetId, SendAction).Allowed)
+            {
+                throw new SandboxRuntimeException(new SandboxError(
+                    SandboxErrorCode.PermissionDenied,
+                    "host.message.send denied: target is not granted by the shared capability policy"));
+            }
+
             if (!options.AllowsTarget(targetId))
             {
                 throw new SandboxRuntimeException(new SandboxError(

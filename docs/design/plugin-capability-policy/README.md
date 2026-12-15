@@ -59,30 +59,54 @@ required for resource authorization.
 | Worker IR submission | `kernel.execute` on `worker` with action `execute`. Async bindings also require `dotboxd.runtime.async`. |
 | Storage | `file.read` or `file.write` on an exact host-owned file or a private directory followed by `/*`, with action `read` or `write`. Only a portable leaf name crosses the wire. Binary RPC requires `readBytes` or `writeBytes` at the method level and the same underlying file grant as text. |
 | HTTP | `net.http.get` with action `get` on the exact HTTPS authority including any nondefault port. Numeric addresses and non-global destinations additionally require `net.http.get.ipLiteral` and `net.http.get.privateNetwork` respectively on that authority. |
-| Other RPC services | `[RpcMethod(CapabilityId = "...")]` or a resolver selects the permission. Resource is the service name or nested instance ID, action is the wire method name. An additional authorizer must also approve when configured alongside policy. |
+| Other RPC services | `[RpcMethod(CapabilityId = "...")]` or a resolver selects the permission. Resource is the service name, action is the wire method name. An additional authorizer must also approve when configured alongside policy. |
+| Nested RPC handles | A handle returned by an authorized call has the stable resource `{parent resource}/{nested service name}`, for example `Files/IFile`, or `Files/IFile/IStream` one level deeper. Grant `Files/*` to cover every handle created from `Files`. The peer records the scope when it issues the handle. A handle it never issued, including one from another peer, has no scope and is denied before lookup. |
 | Outbound callbacks on a policy-bound peer | `rpc.callback` on the service or instance ID with the wire method as action. Each peer has a separate instance registry. |
-| Host service IR adapters | `[HostCapability]` or `[HostBinding]` declares the effect and capability. Shared policies must grant `invoke` on the binding ID. The implementation must separately check the business object. |
-| Installed kernels | `kernel.install` and `kernel.execute` on the plugin ID with actions `install` and `execute`. The ID and module version must match. |
-| Event delivery | `event.subscribe` on the event with action `subscribe`. Local terminals also need `event.project` and `event.callback` on the event with actions `project` and `callback`. |
+| Host messages from IR | `host.message.write` on the target ID with action `send`. |
+| Host service IR adapters | A method of an `[RpcService]` contract with `[RpcMethod(CapabilityId = "...")]` uses the RPC shape: that capability, resource = service name (`[RpcService(Name)]` or the interface name), action = wire method name (`[RpcMethod(Name)]` or the method name). One grant then authorizes the call over RPC and from IR when `[HostCapability]` names the same capability ID. Every other adapter must be granted `invoke` on its binding ID. The implementation must separately check the business object. |
+| Other IR bindings | A binding that sets `BindingDescriptor.AuthorizesCapabilityResource` authorizes its natural resource and action with `SandboxContext.AuthorizeCapability`, as storage, HTTP and host messages do. Every other binding must be granted `invoke` on its binding ID. A grant without resource or action restriction satisfies any check. |
+| Installed kernels | `kernel.install` and `kernel.execute` on the plugin ID with actions `install` and `execute`. The ID and module version must match the identity of the installing `PluginSession`, which the host binds with `PluginServer.CreateSession(CapabilitySession)`. A shared policy is accepted only through such a session. |
+| Server extension calls | A shared-policy kernel runs only for a named caller session: the installing plugin, or a plugin ID that the installer's policy grants `kernel.invoke` with action `invoke`. A host-side `ServerExtension<T>()` proxy acts for the installer. |
+| Event delivery | `event.subscribe` on the event with action `subscribe`. Local terminals also need `event.project` and `event.callback` on the event with actions `project` and `callback`. However a kernel is attached, a delivered event must match a manifest subscription. A manifest without subscriptions needs `event.subscribe` on the delivered event. |
 
 A grant without actions permits any action. Avoid wildcard grants for untrusted code.
 Unknown RPC methods and absent metadata fail closed under the shared policy. An implementation
-must authorize its own concrete resources before doing I/O. Use domain-specific operations
+must authorize its own concrete resources before doing I/O. In IR, `SandboxContext.GetCapability`
+needs a grant without resource or action restriction. A binding that checks its own resource
+uses `GetCapabilityForResource`, which only admits the operation, then `AuthorizeCapability`.
+Use domain-specific operations
 where practical. Even an approved GET endpoint can receive sensitive data encoded in a URL.
 Keep credentials inside the trusted service and exclude request payloads, query strings, paths,
 raw exception messages and response headers from worker diagnostics.
 
+Never select a policy from a package manifest or another plugin-supplied value. Bind the
+authenticated connection's session to its peer and plugin session instead. `RpcHost.Listen`
+rejects listener options that carry a capability session or policy, because every connection
+would share them. Use the overload with a per-connection options factory. It receives the
+accepted channel and can authenticate it before returning options bound to that party.
+`RpcPeer.Over` rejects options whose session differs from the session of an
+`IAuthenticatedRpcChannel`. `WorkerProcess.OpenRpcChannel` returns such a channel.
+
 ## Updates, accounting and failure behavior
 
 Publishing increments the version and cancels the previous snapshot. Revoking marks the current
-version unavailable. Store-issued policy tokens distinguish stores even for identical IDs and
-version counters. Closing a lease invalidates only its session. A static, manually constructed
-snapshot has no store lifecycle. Use the store where immediate revocation is required.
+version unavailable. Both become visible atomically under the store lock, so a replaced or
+revoked snapshot never authorizes once the store shows its successor. Token callbacks then run
+outside the lock. Each store stamps its snapshots with `CapabilityPolicyStore.IssuerId`. Kernel
+policy hashes and cached plans include it, so stores with identical IDs and version counters
+never share a plan. Closing a lease invalidates only its session. The store is optional: a host
+can build a `CapabilityPolicy` with its own `RevocationToken` and open sessions with
+`new CapabilitySessionLease(policy)`, or set `CapabilitySession.PolicyToken` directly.
+Cancelling the token revokes that snapshot. A snapshot without a cancelable token cannot be revoked.
 
-Shared identity, version, grants, actions and expiry participate in the kernel policy hash.
-Admission checks current session state on every run including prepared plans. Grant expiry uses
-real UTC time, independent of the IR logical clock. Expiry is checked at admission and before
-resource use. In-flight work may finish across an expiry. Explicit revoke and replacement signal
+Shared identity, version, issuer, grants, actions and expiry participate in the kernel policy
+hash. Admission checks current session state on every run including prepared plans. Grant
+expiry uses real UTC time, independent of the IR logical clock. Authorization reports the
+matched grant's expiry. An RPC call admitted before expiry is cancelled at expiry, including its
+handler, response stream or `IAsyncEnumerable` and the producer behind it. Policy-bound peers
+therefore always allocate request cancellation state. Installed kernels recheck their grants
+and expiry before every event delivery and callback. An IR run admitted before expiry can finish
+within its wall-time budget. Explicit revoke and replacement signal
 cancellation, start peer teardown, terminate the worker and revoke registered kernels. This
 removes kernel subscriptions, releases nested services and cancels cooperative producers.
 Policy-bound callbacks recheck the declared event and its grants before delivery. Pending pushes

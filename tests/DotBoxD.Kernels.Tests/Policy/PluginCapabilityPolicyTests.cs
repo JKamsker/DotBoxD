@@ -62,6 +62,35 @@ public sealed class PluginCapabilityPolicyTests
         Assert.False(context.AuthorizeCapability("file.read", "other/data.txt", "read").Allowed);
     }
 
+
+    [Fact]
+    public async Task EqualSnapshotsFromDifferentStoresNeverShareAPolicyHashOrCachedPlan()
+    {
+        var identity = new PluginIdentity("cross.store", "1");
+        using var first = new CapabilityPolicyStore();
+        using var second = new CapabilityPolicyStore();
+        SharedCapabilityRequest[] requests = [new("read")];
+        SharedCapabilityGrant[] grants = [new("read")];
+        var left = SandboxPolicyBuilder.Create().WithCapabilityPolicy(first.Publish(identity, requests, grants)).Build();
+        var right = SandboxPolicyBuilder.Create().WithCapabilityPolicy(second.Publish(identity, requests, grants)).Build();
+        var unmanaged = SandboxPolicyBuilder.Create()
+            .WithCapabilityPolicy(new SharedCapabilityPolicy(identity, 1, requests, grants)).Build();
+
+        Assert.NotEqual(left.Hash, right.Hash);
+        Assert.NotEqual(left.Hash, unmanaged.Hash);
+
+        using var host = DotBoxD.Hosting.Execution.SandboxHost.Create();
+        var module = await DotBoxD.Kernels.Serialization.Json.Hosting.SandboxHostJsonExtensions.ImportJsonAsync(
+            host, DotBoxD.Kernels.Tests._TestSupport.SandboxTestHost.PureScoreJson("cross-store"));
+        var leftPlan = await host.PrepareAsync(module, left);
+        var rightPlan = await host.PrepareAsync(module, right);
+        using var cache = new DotBoxD.Hosting.WorkerPreparedPlanCache();
+        cache.TryAdd(leftPlan, leftPlan);
+
+        Assert.NotEqual(leftPlan.PolicyHash, rightPlan.PolicyHash);
+        Assert.True(cache.TryGet(leftPlan, out _));
+        Assert.False(cache.TryGet(rightPlan, out _));
+    }
     [Fact]
     public void FrozenLogicalTimeCannotReviveAnExpiredHostGrant()
     {

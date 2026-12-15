@@ -14,6 +14,7 @@ public sealed class SharedEventPolicyTests
     private const string CallbackId = "callback";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     private static readonly DamageEventAdapter Adapter = DamageEventAdapter.Instance;
+    private static readonly PluginIdentity Identity = new(PluginId, SemVersion.One.ToString());
 
     [Theory]
     [InlineData("event.subscribe")]
@@ -23,7 +24,9 @@ public sealed class SharedEventPolicyTests
     {
         using var store = new CapabilityPolicyStore();
         using var server = PluginServer.Create(defaultPolicy: Publish(store, permission));
-        await Assert.ThrowsAsync<SandboxValidationException>(() => server.InstallAsync(Package()).AsTask());
+        using var lease = store.OpenSession(Identity);
+        using var session = server.CreateSession(lease.Session);
+        await Assert.ThrowsAsync<SandboxValidationException>(() => session.InstallAsync(Package()).AsTask());
     }
 
     [Theory]
@@ -33,7 +36,9 @@ public sealed class SharedEventPolicyTests
     {
         using var store = new CapabilityPolicyStore();
         using var server = PluginServer.Create(defaultPolicy: Publish(store));
-        var kernel = await server.InstallAsync(Package());
+        using var lease = store.OpenSession(Identity);
+        using var session = server.CreateSession(lease.Session);
+        var kernel = await session.InstallAsync(Package());
         var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pipeline = server.Subscriptions.On(Adapter);
         pipeline.UseProjecting(kernel, CallbackId, async (_, _, token) =>
@@ -60,6 +65,56 @@ public sealed class SharedEventPolicyTests
         Assert.Same(pending, pipeline.LastQueuedDelivery);
     }
 
+    [Fact]
+    public async Task DirectDeliveryOfAnEventTheManifestDoesNotDeclareIsDenied()
+    {
+        using var store = new CapabilityPolicyStore();
+        Grant[] grants =
+        [
+            new("kernel.install", PluginId, ["install"]),
+            new("kernel.execute", PluginId, ["execute"]),
+            new("event.subscribe", "*", ["subscribe"])
+        ];
+        var shared = store.Publish(Identity, grants.Select(g => new DotBoxD.Capabilities.CapabilityRequest(g.Id)), grants);
+        using var server = PluginServer.Create(
+            defaultPolicy: SandboxPolicyBuilder.Create().WithCapabilityPolicy(shared).WithFuel(100_000).Build());
+        using var lease = store.OpenSession(Identity);
+        using var session = server.CreateSession(lease.Session);
+        var kernel = await session.InstallAsync(PlainPackage());
+        var damage = new DamageEvent("fire", 150, "target-1");
+
+        await kernel.HandleAsync(Adapter, damage);
+        // Adapter validation and the delivery permission check both reject an undeclared event.
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => kernel.HandleAsync(new RenamedAdapter("UndeclaredEvent"), damage).AsTask());
+        Assert.False(kernel.IsRevoked);
+    }
+
+    [Fact]
+    public async Task EventGrantExpiryStopsLaterDeliveries()
+    {
+        using var store = new CapabilityPolicyStore();
+        Grant[] grants =
+        [
+            new("kernel.install", PluginId, ["install"]),
+            new("kernel.execute", PluginId, ["execute"]),
+            new("event.subscribe", Adapter.EventName, ["subscribe"], DateTimeOffset.UtcNow.AddMilliseconds(400))
+        ];
+        var shared = store.Publish(Identity, grants.Select(g => new DotBoxD.Capabilities.CapabilityRequest(g.Id)), grants);
+        using var server = PluginServer.Create(
+            defaultPolicy: SandboxPolicyBuilder.Create().WithCapabilityPolicy(shared).WithFuel(100_000).Build());
+        using var lease = store.OpenSession(Identity);
+        using var session = server.CreateSession(lease.Session);
+        var kernel = await session.InstallAsync(PlainPackage());
+        var damage = new DamageEvent("fire", 150, "target-1");
+
+        await kernel.HandleAsync(Adapter, damage);
+        await Task.Delay(TimeSpan.FromMilliseconds(600));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => kernel.HandleAsync(Adapter, damage).AsTask());
+        Assert.True(kernel.IsRevoked);
+    }
+
     private static SandboxPolicy Publish(CapabilityPolicyStore store, string? wrongScope = null)
     {
         string Scope(string id) => id == wrongScope ? "other-event" : Adapter.EventName;
@@ -71,8 +126,7 @@ public sealed class SharedEventPolicyTests
             new("event.project", Scope("event.project"), ["project"]),
             new("event.callback", Scope("event.callback"), ["callback"])
         ];
-        var identity = new PluginIdentity(PluginId, SemVersion.One.ToString());
-        var shared = store.Publish(identity, grants.Select(g => new DotBoxD.Capabilities.CapabilityRequest(g.Id)), grants);
+        var shared = store.Publish(Identity, grants.Select(g => new DotBoxD.Capabilities.CapabilityRequest(g.Id)), grants);
         return SandboxPolicyBuilder.Create().WithCapabilityPolicy(shared).WithFuel(100_000).WithWallTime(Timeout).Build();
     }
 
@@ -96,5 +150,30 @@ public sealed class SharedEventPolicyTests
                 ["pluginId"] = PluginId
             });
         return PluginPackage.Create(manifest, module, new KernelEntrypoints("ShouldHandle", "Handle"));
+    }
+
+    private static PluginPackage PlainPackage()
+    {
+        var span = new SourceSpan(1, 1);
+        var manifest = new PluginManifest(PluginId, $"IEventKernel<{Adapter.EventName}>", ExecutionMode.Interpreted,
+            ["Cpu"], [], [new HookSubscriptionManifest(Adapter.EventName, "PlainKernel")]);
+        var module = new SandboxModule(PluginId, SemVersion.One, SemVersion.One, [],
+            [
+                new SandboxFunction("ShouldHandle", true, Adapter.Parameters, SandboxType.Bool,
+                    [new ReturnStatement(new LiteralExpression(SandboxValue.FromBool(true), span), span)]),
+                new SandboxFunction("Handle", true, Adapter.Parameters, SandboxType.Unit,
+                    [new ReturnStatement(new LiteralExpression(SandboxValue.Unit, span), span)])
+            ],
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["kernel"] = "PlainKernel", ["pluginId"] = PluginId });
+        return PluginPackage.Create(manifest, module, new KernelEntrypoints("ShouldHandle", "Handle"));
+    }
+
+    private sealed class RenamedAdapter(string eventName) : IPluginEventAdapter<DamageEvent>
+    {
+        public string EventName => eventName;
+
+        public IReadOnlyList<Parameter> Parameters => Adapter.Parameters;
+
+        public IReadOnlyList<SandboxValue> ToSandboxValues(DamageEvent e) => Adapter.ToSandboxValues(e);
     }
 }

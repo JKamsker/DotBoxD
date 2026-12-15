@@ -32,6 +32,7 @@ public static class SafeHttpBindings
             GrantValidator: SafeHttpGrantValidator.Validate,
             AuditResourceValidator: SafeHttpAuditGrantValidator.Matches)
         {
-            IsAsync = true
+            IsAsync = true,
+            AuthorizesCapabilityResource = true
         };
 }

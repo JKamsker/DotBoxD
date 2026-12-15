@@ -4,19 +4,16 @@
 
 protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
 public async Task DrainAsync()
-public ValueTask DispatchAsync( string subscriptionId, ReadOnlyMemory<byte> projectedValue, HookContext context, CancellationToken cancellationToken = default)
 public async ValueTask FlushUpdatesAsync(CancellationToken cancellationToken = default)
 public async ValueTask HandleAsync<TEvent>( IPluginEventAdapter<TEvent> adapter, TEvent e, CancellationToken cancellationToken = default)
 public async ValueTask ModifySettingsAsync( IReadOnlyDictionary<string, object?> values, bool atomic = false, CancellationToken cancellationToken = default)
 public async ValueTask UpdateSettingsAsync( string pluginId, IReadOnlyDictionary<string, object?> values, bool atomic = false, CancellationToken cancellationToken = default)
 public async ValueTask<bool> ShouldHandleAsync<TEvent>( IPluginEventAdapter<TEvent> adapter, TEvent e, CancellationToken cancellationToken = default)
 public async ValueTask<byte[]> DispatchResultAsync( string subscriptionId, ReadOnlyMemory<byte> contextValue, HookContext context, CancellationToken cancellationToken = default)
-public async ValueTask<byte[]> InvokeServerExtensionRpcAsync( byte[] arguments, CancellationToken cancellationToken = default)
 public async ValueTask<InstalledKernel> InstallAndWireAsync( PluginPackage package, Action<InstalledKernel> wire, Func<PluginPackage, SandboxPolicy>? policy = null, Action<PluginPackage>? validate = null, CancellationToken cancellationToken = default)
 public async ValueTask<InstalledKernel> InstallAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public async ValueTask<InstalledKernel> InstallServerExtensionAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public async ValueTask<InstalledKernel> InstallStagedAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
-public async ValueTask<SandboxValue> InvokeServerExtensionAsync( IReadOnlyList<SandboxValue> arguments, CancellationToken cancellationToken = default)
 public async ValueTask<string> RegisterServerExtensionAsync<TService, TKernel>( SandboxPolicy? policy = null, CancellationToken cancellationToken = default) where TService : class where TKernel : class
 public bool BoolValue { get; }
 public bool CouldMatch(TEvent value)
@@ -43,10 +40,13 @@ public class ServerExtensionProxy : DispatchProxy
 public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEvent>
 public class SubscriptionStage<TEvent, TCurrent, TContext>
 public const string CapabilityId = "host.message.write"
+public const string SendAction = "send"
 public const string SendBindingId = "host.message.send"
 public delegate ValueTask RemoteLocalPush(string subscriptionId, ReadOnlyMemory<byte> projectedValue, CancellationToken cancellationToken)
 public delegate ValueTask<byte[]> RemoteLocalResultRequest( string subscriptionId, ReadOnlyMemory<byte> contextValue, CancellationToken cancellationToken)
 public Delegate? ProjectedPayloadDecoder { get; }
+public DotBoxD.Capabilities.CapabilitySession? CapabilitySession { get; }
+public DotBoxD.Capabilities.CapabilitySession? CapabilitySession => _executionOptions.CapabilitySession
 public double DoubleValue { get; }
 public double ReadDouble()
 public enum IndexPredicateOperator
@@ -228,6 +228,7 @@ public PluginManifest Manifest { get; }
 public PluginPackage Package { get; }
 public PluginServer RegisterEventAdapter<TEvent>(IPluginEventAdapter<TEvent> adapter)
 public PluginSession CreateSession()
+public PluginSession CreateSession(DotBoxD.Capabilities.CapabilitySession capabilitySession)
 public readonly record struct EventIndexStats(long Considered, long Prefiltered, long Dispatched)
 public readonly record struct KernelWireTerminal( KernelWireKind Kind, string? CallbackSubscriptionId, Type? ResultType, int Priority)
 public readonly record struct WireCallbacks(RemoteLocalPush? LocalPush, RemoteLocalResultRequest? LocalResult)
@@ -559,6 +560,8 @@ public static class PluginPackageJsonSchemas
 public static class PluginPackageJsonSerializer
 public static class PluginServerJsonExtensions
 public static EventIndexMatcher<TEvent> Create(IReadOnlyList<IndexedPredicate> predicates)
+public static int Unregister(Type kernelType)
+public static int UnregisterLoadContext(AssemblyLoadContext context)
 public static IRBuilder<TInput> For<TInput>()
 public static IRBuilder<TInput> For<TInput>(SourceSpan span)
 public static IReadOnlyCollection<string> IndexKeyNames => (IReadOnlyCollection<string>)IndexKeys.Keys
@@ -578,8 +581,6 @@ public static KernelRpcValue Record(KernelRpcValue[] fields)
 public static KernelRpcValue String(string value)
 public static KernelRpcValue Unit()
 public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload)
-public static int Unregister(Type kernelType)
-public static int UnregisterLoadContext(AssemblyLoadContext context)
 public static object? FromSandboxValue(SandboxValue value, Type type)
 public static partial class KernelRpcBinaryCodec
 public static partial class KernelRpcMarshaller
@@ -683,13 +684,18 @@ public TSettings Value { get; }
 public Type EventType { get; init; }
 public TypedInstalledKernel<TSettings> As<TSettings>() where TSettings : class => new(this)
 public TypedInstalledKernel<TState> Get<TState>(string pluginId) where TState : class
+public ValueTask DispatchAsync( string subscriptionId, ReadOnlyMemory<byte> projectedValue, HookContext context, CancellationToken cancellationToken = default)
 public ValueTask DisposeAsync()
 public ValueTask FlushUpdatesAsync(CancellationToken cancellationToken = default)
 public ValueTask ModifyAsync( Action<TSettings> modify, bool atomic = false, CancellationToken cancellationToken = default)
 public ValueTask PublishAsync<TEvent>(TEvent e, CancellationToken cancellationToken = default)
+public ValueTask<byte[]> InvokeServerExtensionRpcAsync( byte[] arguments, CancellationToken cancellationToken = default)
+public ValueTask<byte[]> InvokeServerExtensionRpcAsync( DotBoxD.Capabilities.CapabilitySession caller, byte[] arguments, CancellationToken cancellationToken = default)
 public ValueTask<InstalledKernel> InstallAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public ValueTask<InstalledKernel> InstallServerExtensionAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public ValueTask<InstalledKernelPool> InstallPoolAsync( PluginPackage package, int degreeOfParallelism, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
+public ValueTask<SandboxValue> InvokeServerExtensionAsync( DotBoxD.Capabilities.CapabilitySession caller, IReadOnlyList<SandboxValue> arguments, CancellationToken cancellationToken = default)
+public ValueTask<SandboxValue> InvokeServerExtensionAsync( IReadOnlyList<SandboxValue> arguments, CancellationToken cancellationToken = default)
 public ValueTask<TResult?> FireAsync<TContext, TResult>( TContext context, CancellationToken cancellationToken = default) where TResult : struct, IHookResult
 public ValueTask<TResult?> FireAsync<TContext, TResult>( TContext context, ResultHookDispatchOptions<TResult> options, CancellationToken cancellationToken = default) where TResult : struct, IHookResult
 public ValueTask<TResult?> FireResultAsync<TResult>( TEvent e, ResultHookDispatchOptions<TResult> options, CancellationToken cancellationToken = default) where TResult : struct, IHookResult

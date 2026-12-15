@@ -1,3 +1,4 @@
+using DotBoxD.Capabilities;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Transport;
@@ -5,12 +6,13 @@ using DotBoxD.Services.Transport;
 namespace DotBoxD.Isolation;
 
 /// <summary>Bounded unary RPC on the private pipes of one authenticated worker.</summary>
-public sealed class WorkerRpcChannel : IRpcChannel
+public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
 {
     private readonly StreamConnection _reader;
     private readonly StreamConnection _writer;
     private readonly int _maxFramesPerSecond;
     private readonly Queue<long> _received = new();
+    private readonly CapabilitySession? _authenticatedSession;
 
     public WorkerRpcChannel(Stream input, Stream output,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
@@ -20,6 +22,15 @@ public sealed class WorkerRpcChannel : IRpcChannel
         _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
         _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
     }
+
+    /// <summary>Creates a channel that carries the host session it was authenticated for.</summary>
+    public WorkerRpcChannel(Stream input, Stream output, CapabilitySession authenticatedSession,
+        int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
+        : this(input, output, maxFrameBytes, maxFramesPerSecond)
+        => _authenticatedSession = authenticatedSession ?? throw new ArgumentNullException(nameof(authenticatedSession));
+
+    /// <summary>The host session this channel was authenticated for; null on the worker side.</summary>
+    public CapabilitySession? AuthenticatedSession => _authenticatedSession;
 
     public bool IsConnected => _reader.IsConnected && _writer.IsConnected;
     public string RemoteEndpoint => "worker-stdio";

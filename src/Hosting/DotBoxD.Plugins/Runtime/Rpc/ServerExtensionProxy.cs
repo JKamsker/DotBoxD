@@ -8,7 +8,7 @@ namespace DotBoxD.Plugins.Runtime.Rpc;
 /// <summary>
 /// A runtime proxy that implements a server-extension interface by marshaling each call through an
 /// installed batch kernel. Arguments are converted to sandbox values, the verified IR runs request/
-/// response via <see cref="InstalledKernel.InvokeServerExtensionAsync"/>, and the result is marshaled
+/// response via <see cref="InstalledKernel.InvokeServerExtensionAsync(System.Collections.Generic.IReadOnlyList{DotBoxD.Kernels.Sandbox.SandboxValue}, System.Threading.CancellationToken)"/>, and the result is marshaled
 /// back to the method's return type, so
 /// <c>server.ServerExtension&lt;IMonsterKiller&gt;().KillMonsters(ids)</c> returns real C# objects.
 /// The service is expected to declare a single batch method; synchronous, <c>Task&lt;T&gt;</c>, and
@@ -47,7 +47,11 @@ public class ServerExtensionProxy : DispatchProxy
         PluginKernelRevocation.ThrowIfRevoked(_kernel.IsRevoked);
         var arguments = ConvertPayloadArguments(args, method.PayloadParameterTypes);
 
-        return method.Materialize(_kernel.InvokeServerExtensionAsync(arguments, cancellationToken));
+        // A host-side proxy acts for the installing plugin, the same as passing kernel.CapabilitySession.
+        var invocation = _kernel.CapabilitySession is { } installer
+            ? _kernel.InvokeServerExtensionAsync(installer, arguments, cancellationToken)
+            : _kernel.InvokeServerExtensionAsync(arguments, cancellationToken);
+        return method.Materialize(invocation);
     }
 
     private static SandboxValue[] ConvertPayloadArguments(object?[]? args, Type[] payloadParameterTypes)

@@ -1,12 +1,23 @@
 namespace DotBoxD.Capabilities;
 
 /// <summary>Thread-safe host-owned policy store with monotonic versions and revocation.</summary>
+/// <remarks>
+/// Replacement and revocation become visible atomically under the store lock: once
+/// <see cref="Publish"/> or <see cref="Revoke"/> updates the store, <see cref="CapabilityAuthorizer.IsCurrent"/>
+/// rejects the previous snapshot even before its <see cref="CapabilityPolicy.RevocationToken"/> callbacks
+/// have run. The token is cancelled after the lock is released so observer callbacks cannot deadlock
+/// against store calls made on other threads.
+/// </remarks>
 public sealed class CapabilityPolicyStore : IDisposable
 {
     private readonly object _gate = new();
+    private readonly Guid _issuerId = Guid.NewGuid();
     private readonly Dictionary<string, CapabilityPolicy> _policies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> _cancellations = new(StringComparer.Ordinal);
     private int _disposed;
+
+    /// <summary>Distinguishes snapshots issued by this store from equal snapshots issued elsewhere.</summary>
+    public Guid IssuerId => _issuerId;
 
     public CapabilityPolicy Publish(
         PluginIdentity identity,
@@ -26,8 +37,14 @@ public sealed class CapabilityPolicyStore : IDisposable
         {
             ThrowIfDisposed();
             var version = _policies.TryGetValue(identity.Id, out var current) ? checked(current.Version + 1) : 1;
+            current?.RevocationState?.MarkRevoked();
             var source = new CancellationTokenSource();
-            policy = new CapabilityPolicy(identity, version, requests, permissions) { RevocationToken = source.Token };
+            policy = new CapabilityPolicy(identity, version, requests, permissions)
+            {
+                RevocationToken = source.Token,
+                IssuerId = _issuerId,
+                RevocationState = new CapabilityRevocationState()
+            };
             _cancellations.TryGetValue(identity.Id, out previous);
             _policies[identity.Id] = policy;
             _cancellations[identity.Id] = source;
@@ -100,6 +117,7 @@ public sealed class CapabilityPolicyStore : IDisposable
                 return false;
             }
 
+            policy.RevocationState?.MarkRevoked();
             _policies[pluginId] = policy with { Revoked = true };
             _cancellations.TryGetValue(pluginId, out cancellation);
         }
@@ -118,6 +136,11 @@ public sealed class CapabilityPolicyStore : IDisposable
         CancellationTokenSource[] cancellations;
         lock (_gate)
         {
+            foreach (var policy in _policies.Values)
+            {
+                policy.RevocationState?.MarkRevoked();
+            }
+
             cancellations = _cancellations.Values.ToArray();
             _policies.Clear();
             _cancellations.Clear();

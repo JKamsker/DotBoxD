@@ -1,10 +1,10 @@
+using DotBoxD.Capabilities;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Remote;
-using DotBoxD.Capabilities;
 
 namespace DotBoxD.Services.Peer;
 
@@ -75,7 +75,8 @@ internal sealed class RpcPeerResponseBuilder
         ReadOnlyMemory<byte> payload,
         RpcStreamingContext streaming,
         IServiceDispatcher? dispatcher,
-        CancellationToken ct)
+        CancellationToken ct,
+        CancellationTokenSource? requestCancellation = null)
     {
         if (_rejectInboundCalls)
         {
@@ -86,7 +87,7 @@ internal sealed class RpcPeerResponseBuilder
                 stream: null));
         }
 
-        return _inner.BuildAsync(request, messageId, payload, _registry, streaming, dispatcher, ct);
+        return _inner.BuildAsync(request, messageId, payload, _registry, streaming, dispatcher, ct, requestCancellation);
     }
 
     public Payload BuildProtocolErrorFrame(int messageId, string errorMessage) =>

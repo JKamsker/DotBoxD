@@ -4,12 +4,14 @@
 
 public bool Allows(string resource, string action)
 public bool IsActive(DateTimeOffset now) => ExpiresAt is null || ExpiresAt > now
+public bool IsUnscoped => string.Equals(Resource, "*", StringComparison.Ordinal) && Actions.Contains("*")
 public bool Revoke(string pluginId)
 public bool Revoked { get; init; }
 public bool TryGet(string pluginId, out CapabilityPolicy policy)
 public CancellationToken CancellationToken => Session.RevocationToken
+public CancellationToken PolicyToken { get; init; } = RevocationToken
 public CancellationToken RevocationToken { get; } = RevocationToken
-public CancellationToken RevocationToken { get; internal init; }
+public CancellationToken RevocationToken { get; init; }
 public CapabilityAuditBuffer(int capacity = 256)
 public CapabilityGrant( string id, string resource = "*", IReadOnlyCollection<string>? actions = null, DateTimeOffset? expiresAt = null)
 public CapabilityPolicy Publish( PluginIdentity identity, IEnumerable<CapabilityRequest> requested, IEnumerable<CapabilityGrant> grants)
@@ -18,7 +20,11 @@ public CapabilityRequest(string id, string? description = null)
 public CapabilityResourceLimits Limits { get; } =
 public CapabilitySession Session { get; }
 public CapabilitySessionLease OpenSession(PluginIdentity identity)
+public CapabilitySessionLease(CapabilityPolicy policy)
 public DateTimeOffset? ExpiresAt { get; }
+public DateTimeOffset? ExpiresAt { get; init; }
+public Guid IssuerId { get; init; }
+public Guid IssuerId => _issuerId
 public ICapabilityAuditSink AuditSink => Audit ?? NullCapabilityAuditSink.Instance
 public interface ICapabilityAuditSink
 public interface ICapabilityBroker
@@ -47,6 +53,7 @@ public sealed record CapabilitySession( PluginIdentity Identity, long PolicyVers
 public sealed record CapabilityUsage( long BytesRead = 0, long BytesWritten = 0, long StoredBytes = 0, int StoredFiles = 0, int ActiveOperations = 0)
 public sealed record PluginIdentity
 public static bool AllowsOperation(CapabilityPolicy policy, CapabilitySession session, string capabilityId)
+public static bool AllowsUnscopedOperation(CapabilityPolicy policy, CapabilitySession session, string capabilityId)
 public static bool IsCurrent(CapabilityPolicy policy, CapabilitySession? session)
 public static CapabilityDecision Authorize( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string resource, string action, DateTimeOffset now)
 public static CapabilityDecision AuthorizeRequested( CapabilityPolicy policy, CapabilitySession session, string capabilityId)

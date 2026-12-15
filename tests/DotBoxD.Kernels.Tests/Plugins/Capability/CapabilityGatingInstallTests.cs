@@ -52,18 +52,22 @@ public sealed class CapabilityGatingInstallTests
             CapabilityPolicy = shared
         };
         using var server = DotBoxD.Plugins.PluginServer.Create(defaultPolicy: policy);
-        var kernel = await server.InstallAsync(package);
+        using var lease = store.OpenSession(identity);
+        using var session = server.CreateSession(lease.Session);
+        var kernel = await session.InstallAsync(package);
         Assert.NotEmpty(kernel.Manifest.Subscriptions);
         Assert.True(server.Kernels.TryGet(identity.Id, out _));
 
         Assert.True(store.Revoke(identity.Id));
         Assert.True(kernel.IsRevoked);
         Assert.False(server.Kernels.TryGet(identity.Id, out _));
-        await Assert.ThrowsAsync<SandboxValidationException>(() => server.InstallAsync(package).AsTask());
+        await Assert.ThrowsAsync<SandboxValidationException>(() => session.InstallAsync(package).AsTask());
 
         var restricted = store.Publish(identity, requests, grants.Where(grant => grant.Id != "event.subscribe"));
         var restrictedPolicy = policy with { CapabilityPolicy = restricted, PolicyVersion = restricted.Version };
-        await Assert.ThrowsAsync<SandboxValidationException>(() => server.InstallAsync(package, restrictedPolicy).AsTask());
+        using var restrictedLease = store.OpenSession(identity);
+        using var restrictedSession = server.CreateSession(restrictedLease.Session);
+        await Assert.ThrowsAsync<SandboxValidationException>(() => restrictedSession.InstallAsync(package, restrictedPolicy).AsTask());
     }
 
     private static SandboxPolicy WildcardHostPolicy()

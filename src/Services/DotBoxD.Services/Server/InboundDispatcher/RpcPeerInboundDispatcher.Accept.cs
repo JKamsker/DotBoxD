@@ -178,7 +178,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         => !_disableInboundRequestCancellation ||
            request.Streams is not null ||
            requiresStreamingContext ||
-           _capabilitySession?.RevocationToken.CanBeCanceled == true;
+           _capabilitySession is not null;
 
     private bool TryTrackInboundRequest(
         int messageId,
