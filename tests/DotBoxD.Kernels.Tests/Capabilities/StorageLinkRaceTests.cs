@@ -119,6 +119,26 @@ public sealed class StorageLinkRaceTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_secret, "x.txt")));
     }
 
+    [Fact]
+    public async Task HardLinkedFilesAreRejectedAndCountedAtFullSize()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+            return;
+
+        var linked = Path.Combine(_store, "linked.txt");
+        CreateHardLink(linked, Path.Combine(_secret, "s.txt"));
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+        var context = Context("hard-link", _store);
+
+        await Assert.ThrowsAsync<CapabilityStorageException>(() => broker.ReadAsync(context, linked, default).AsTask());
+        await Assert.ThrowsAsync<CapabilityStorageException>(() =>
+            broker.WriteAsync(context, linked, "PWNED"u8.ToArray(), default).AsTask());
+        await broker.WriteAsync(context, Path.Combine(_store, "ok.txt"), "ok"u8.ToArray(), default);
+
+        Assert.Equal(8, broker.GetUsage(context.Session.Identity).StoredBytes);
+        Assert.Equal("SECRET", await File.ReadAllTextAsync(Path.Combine(_secret, "s.txt")));
+    }
+
     public void Dispose()
     {
         foreach (var directory in Directory.EnumerateDirectories(_container.FullName, "*", SearchOption.AllDirectories)

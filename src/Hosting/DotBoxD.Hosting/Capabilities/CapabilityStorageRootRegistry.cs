@@ -1,5 +1,5 @@
 using DotBoxD.Capabilities;
-using DotBoxD.Hosting.Capabilities.Storage;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
 
@@ -82,7 +82,7 @@ public sealed class CapabilityStorageRootRegistry
 
     internal static string Canonicalize(string directory)
     {
-        using var pinned = StorageDirectory.Pin(Path.GetFullPath(directory));
+        using var pinned = PinnedDirectory.Pin(Path.GetFullPath(directory));
         return Trim(pinned.CanonicalPath);
     }
 

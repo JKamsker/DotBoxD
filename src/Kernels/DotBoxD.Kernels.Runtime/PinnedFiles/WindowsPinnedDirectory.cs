@@ -1,8 +1,8 @@
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
-using static DotBoxD.Hosting.Capabilities.Storage.WindowsStorageNative;
+using static DotBoxD.Kernels.Runtime.PinnedFiles.WindowsPinnedNative;
 
-namespace DotBoxD.Hosting.Capabilities.Storage;
+namespace DotBoxD.Kernels.Runtime.PinnedFiles;
 
 /// <summary>
 /// Windows directory lease. Each component is opened relative to its pinned parent with
@@ -14,40 +14,32 @@ namespace DotBoxD.Hosting.Capabilities.Storage;
 /// processes to move files into shared ancestors such as the temporary directory.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsStorageDirectory : StorageDirectory
+internal sealed class WindowsPinnedDirectory : PinnedDirectory
 {
     private const uint PinShare = ShareRead | ShareWrite;
+    private const uint AnyShare = ShareRead | ShareWrite | ShareDelete;
+    private const uint BackupSemantics = 0x02000000;
+    private const uint OpenReparsePointFlag = 0x00200000;
     private readonly Stack<SafeFileHandle> _handles = new();
     private string? _canonicalPath;
 
-    private WindowsStorageDirectory() { }
+    private WindowsPinnedDirectory() { }
 
     private SafeFileHandle Leaf => _handles.Peek();
 
     public override string CanonicalPath => _canonicalPath ??= GetFinalPath(Leaf);
 
-    public static new WindowsStorageDirectory Pin(string directory)
+    public static new WindowsPinnedDirectory Pin(string directory)
     {
-        var root = Path.GetPathRoot(directory);
-        if (string.IsNullOrEmpty(root) || root.Length >= directory.TrimEnd('\\', '/').Length ||
-            !Path.IsPathFullyQualified(directory) || root.StartsWith(@"\\", StringComparison.Ordinal) ||
-            root.StartsWith("//", StringComparison.Ordinal))
+        var root = LocalRoot(directory);
+        if (root.Length >= directory.TrimEnd('\\', '/').Length)
         {
             throw NotPrivate();
         }
 
-        var lease = new WindowsStorageDirectory();
+        var lease = Open(root, AnyShare);
         try
         {
-            var volume = CreateFile(root, DirectoryAccess, ShareRead | ShareWrite | ShareDelete, IntPtr.Zero, 3,
-                0x02000000 /* backup semantics */ | 0x00200000 /* open reparse point */, IntPtr.Zero);
-            if (volume.IsInvalid)
-            {
-                volume.Dispose();
-                throw NotPrivate();
-            }
-
-            lease._handles.Push(volume);
             foreach (var component in directory[root.Length..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
             {
                 lease._handles.Push(lease.OpenDirectory(component));
@@ -62,22 +54,28 @@ internal sealed class WindowsStorageDirectory : StorageDirectory
         }
     }
 
-    public override StorageEntry Stat(string name)
+    public static new WindowsPinnedDirectory PinRoot(string root)
     {
-        var status = OpenRelative(Leaf, name, ReadAttributes | Synchronize, ShareRead | ShareWrite | ShareDelete,
-            OpenDisposition, OpenReparsePoint, out var handle);
+        // Ancestors are host configuration; only the root's own final component must not be a link.
+        var volume = LocalRoot(root);
+        return Open(root, volume.Length >= root.TrimEnd('\\', '/').Length ? AnyShare : PinShare);
+    }
+
+    public override PinnedEntry Stat(string name)
+    {
+        var status = OpenRelative(Leaf, name, ReadAttributes | Synchronize, AnyShare, OpenDisposition, OpenReparsePoint, out var handle);
         using (handle)
         {
             if (status is StatusObjectNameNotFound or StatusObjectPathNotFound)
             {
-                return new StorageEntry(name, StorageEntryKind.Missing, 0);
+                return new PinnedEntry(name, PinnedEntryKind.Missing, 0);
             }
 
             ThrowIfFailed(status);
-            var (attributes, length) = Query(handle);
-            return (attributes & AttributeReparsePoint) != 0 ? new StorageEntry(name, StorageEntryKind.Other, 0)
-                : (attributes & AttributeDirectory) != 0 ? new StorageEntry(name, StorageEntryKind.Directory, 0)
-                : new StorageEntry(name, StorageEntryKind.File, length);
+            var (attributes, length, links) = Query(handle);
+            return (attributes & AttributeReparsePoint) != 0 ? new PinnedEntry(name, PinnedEntryKind.Other, 0, links)
+                : (attributes & AttributeDirectory) != 0 ? new PinnedEntry(name, PinnedEntryKind.Directory, 0, links)
+                : new PinnedEntry(name, PinnedEntryKind.File, length, links);
         }
     }
 
@@ -96,25 +94,33 @@ internal sealed class WindowsStorageDirectory : StorageDirectory
         return VerifyRegular(status, handle);
     }
 
-    public override void Replace(SafeFileHandle temporary, string temporaryName, string name)
-        => RenameInPlace(temporary, name);
+    public override void Replace(SafeFileHandle temporary, string temporaryName, string name, bool replaceExisting = true)
+        => RenameInPlace(temporary, name, replaceExisting);
 
     public override void DeleteTemporary(SafeFileHandle temporary, string temporaryName)
         => MarkForDeletion(temporary);
 
     public override void DeleteFile(string name)
     {
-        var status = OpenRelative(Leaf, name, Delete | ReadAttributes | Synchronize, ShareRead | ShareWrite | ShareDelete,
+        var status = OpenRelative(Leaf, name, Delete | ReadAttributes | Synchronize, AnyShare,
             OpenDisposition, NonDirectoryFile | OpenReparsePoint, out var handle);
-        using var file = VerifyRegular(status, handle);
-        MarkForDeletion(file);
+        using (handle)
+        {
+            ThrowIfFailed(status);
+            if ((Query(handle).Attributes & (AttributeDirectory | AttributeReparsePoint)) != 0)
+            {
+                throw NotRegular();
+            }
+
+            MarkForDeletion(handle);
+        }
     }
 
-    public override IReadOnlyList<StorageEntry> Enumerate() => List(Leaf);
+    public override IReadOnlyList<PinnedEntry> Enumerate() => List(Leaf);
 
-    public override StorageDirectory OpenChild(string name)
+    public override PinnedDirectory OpenChild(string name)
     {
-        var child = new WindowsStorageDirectory();
+        var child = new WindowsPinnedDirectory();
         child._handles.Push(OpenDirectory(name));
         return child;
     }
@@ -124,6 +130,38 @@ internal sealed class WindowsStorageDirectory : StorageDirectory
         while (_handles.TryPop(out var handle))
         {
             handle.Dispose();
+        }
+    }
+
+    private static string LocalRoot(string directory)
+    {
+        var root = Path.GetPathRoot(directory);
+        return string.IsNullOrEmpty(root) || !Path.IsPathFullyQualified(directory) ||
+               root.StartsWith(@"\\", StringComparison.Ordinal) || root.StartsWith("//", StringComparison.Ordinal)
+            ? throw NotPrivate()
+            : root;
+    }
+
+    private static WindowsPinnedDirectory Open(string path, uint share)
+    {
+        var handle = CreateFile(path, DirectoryAccess, share, IntPtr.Zero, 3, BackupSemantics | OpenReparsePointFlag, IntPtr.Zero);
+        var lease = new WindowsPinnedDirectory();
+        lease._handles.Push(handle);
+        try
+        {
+            if (handle.IsInvalid || (Query(handle).Attributes & (AttributeDirectory | AttributeReparsePoint)) != AttributeDirectory)
+            {
+                throw handle.IsInvalid && System.Runtime.InteropServices.Marshal.GetLastPInvokeError() is 2 or 3
+                    ? new DirectoryNotFoundException("Directory was not found.")
+                    : NotPrivate();
+            }
+
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
         }
     }
 
@@ -139,8 +177,7 @@ internal sealed class WindowsStorageDirectory : StorageDirectory
         try
         {
             ThrowIfFailed(status);
-            var (attributes, _) = Query(handle);
-            if ((attributes & (AttributeDirectory | AttributeReparsePoint)) != AttributeDirectory)
+            if ((Query(handle).Attributes & (AttributeDirectory | AttributeReparsePoint)) != AttributeDirectory)
             {
                 throw NotPrivate();
             }
@@ -159,13 +196,13 @@ internal sealed class WindowsStorageDirectory : StorageDirectory
         try
         {
             ThrowIfFailed(status);
-            var (attributes, _) = Query(handle);
+            var (attributes, _, links) = Query(handle);
             if ((attributes & (AttributeDirectory | AttributeReparsePoint)) != 0)
             {
                 throw NotRegular();
             }
 
-            return handle;
+            return links > 1 ? throw HardLinked() : handle;
         }
         catch
         {
