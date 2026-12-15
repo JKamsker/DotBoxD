@@ -10,8 +10,8 @@ internal static class SafeFilePathResolver
         string capabilityId,
         string bindingId)
     {
-        // GetCapability performs authorization and denial audit in one indexed lookup.
-        var grant = context.GetCapability(capabilityId);
+        // Admission and denial audit in one indexed lookup; the shared resource check follows below.
+        var grant = context.GetCapabilityForResource(capabilityId);
         if (!grant.Parameters.TryGetValue("root", out var root) || string.IsNullOrWhiteSpace(root))
         {
             throw SafeFileSystem.Error(SandboxErrorCode.PermissionDenied, $"{bindingId} denied: file root is not configured");

@@ -169,7 +169,7 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
             },
             CompiledBinding.RuntimeStub("DotBoxD.Kernels.Runtime.CompiledRuntime", "CallBinding"),
             GrantValidator: static (_, _) => { })
-        { IsAsync = true };
+        { IsAsync = true, AuthorizesCapabilityResource = true }; // Require() checks resource and action.
     }
 
     private static string Text(IReadOnlyList<SandboxValue> args, int index) => ((StringValue)args[index]).Value;

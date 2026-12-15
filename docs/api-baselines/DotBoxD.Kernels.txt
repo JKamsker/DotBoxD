@@ -15,6 +15,7 @@ public BindingRegistryBuilder AddRange(IEnumerable<BindingDescriptor> descriptor
 public BindingSignature Signature => new(
 public bool AllowFallbackToInterpreter { get; init; } = true
 public bool AsyncEnabled => Policy.GrantsCapability(RuntimeCapabilityIds.Async, EffectiveGrantClock)
+public bool AuthorizesCapabilityResource { get; init; }
 public bool Contains(string id)
 public bool Deterministic { get => _deterministic; init { _deterministic = value; ResetHash(); } }
 public bool EnableDebugTrace { get; init; }
@@ -45,6 +46,7 @@ public CancellationToken CancellationToken { get; }
 public CancellationTokenSource CreateWallTimeToken()
 public CapabilityDecision AuthorizeCapability(string capabilityId, string resource, string action)
 public CapabilityGrant GetCapability(string capabilityId)
+public CapabilityGrant GetCapabilityForResource(string capabilityId)
 public CapabilityGrant GetGrant(string capabilityId)
 public CapabilitySession? CapabilitySession
 public CapabilitySession? CapabilitySession { get; init; }
@@ -52,6 +54,7 @@ public const int MaxTextLiteralLength = 65_536
 public const SandboxEffect Pure = SandboxEffect.Cpu | SandboxEffect.Alloc
 public const string Async = "dotboxd.runtime.async"
 public const string BindingCall = "BindingCall"
+public const string BindingInvokeAction = "invoke"
 public const string CanonicalizerVersion = "dotboxd-canonicalizer-1"
 public const string PluginMessage = "PluginMessage"
 public const string RecordName = "Record"
