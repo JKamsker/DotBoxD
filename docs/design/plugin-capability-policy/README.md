@@ -120,7 +120,7 @@ Use the normal authenticated peer for streaming services.
 | Platform | Status |
 | --- | --- |
 | Linux x64 and arm64 | Preview. Requires non-root execution, user and PID namespaces, procfs, bubblewrap with `--disable-userns` and `--size`, util-linux prlimit, libseccomp.so.2 and compatible system policy. CI exercises Linux x64. |
-| Windows 10 version 1709 and newer | Preview. Uses an AppContainer with no network capabilities, temporary ACL grants for the explicit read/write paths, an inherited-handle allowlist and a Job Object for process-tree membership, process, memory and CPU limits. The host must run under an account allowed to create AppContainer profiles and modify the granted paths' ACLs. |
+| Windows 10 version 1709 and newer | Preview. Uses a Less Privileged AppContainer (LPAC) with no capabilities, temporary ACL grants for the explicit read/write paths, an inherited-handle allowlist, a private desktop, the child-process policy and a Job Object for process-tree membership, process, memory, total CPU and UI limits. The host must run under an account allowed to create AppContainer profiles and modify the granted paths' ACLs. |
 | Other platforms | Unsupported. No ordinary process fallback. |
 
 The Linux backend creates new user, PID, network, IPC, mount and UTS views, drops capabilities,
@@ -132,22 +132,71 @@ runtime distribution practical. Leave network isolation and startup authenticati
 The challenge binds one launch to a plugin identity and policy version. The worker knows its
 own startup secret. The private pipe pair and host session determine authority.
 
-The Windows backend launches the worker with an AppContainer package SID and no network
-capabilities. It adds grants for explicitly listed local paths and removes only that worker's
-entries on exit. Existing OS permissions for AppContainers still apply. Keep the directory
-hierarchy under host control, exclude reparse points, and use one supervisor process for
-shared dependency directories. After a host crash, check for orphaned profiles and ACLs.
-Standard input, output and error are the only inherited handles. Windows assigns the process
-to a Job Object at creation. The job bounds active processes, total committed memory and
-user-mode CPU time, and kills remaining descendants on primary exit or stop. The optional Windows
-child-process policy is not enabled because it prevents some legacy Win32 images from
-initializing with redirected handles. The process count is a ceiling. Local policy can still
-deny child creation. Windows ACL propagation and administrator policy remain
+The Windows backend launches the worker as a Less Privileged AppContainer (LPAC) with a fresh
+package SID and no capabilities; a .NET 10 console worker that talks over its standard handles
+needs none. LPAC tokens are not members of ALL APPLICATION PACKAGES, so the worker cannot use
+the files, `HKLM\SOFTWARE` keys and RPC, COM and ALPC endpoints Windows grants to every
+AppContainer. It can still read what grants ALL RESTRICTED APPLICATION PACKAGES, such as most of
+`System32`. `WindowsAppContainerOptions.UseLessPrivilegedAppContainer = false` selects a standard
+AppContainer instead. That is weaker and only for workers that cannot run otherwise.
+
+Deploy the worker and its runtime into a host-owned directory and list it in the read paths. For
+a framework-dependent .NET worker copy `dotnet.exe`, `host\fxr` and
+`shared\Microsoft.NETCore.App\<version>`, as the sample does, or use a self-contained publish.
+The backend never edits ACLs under the Windows directory, Program Files, the lease journal, drive
+roots, `ProgramData`, the `Users` directory, any user profile root or the `AppData` roots. A
+protected file can be listed only when the worker's token can already read it. Protected
+directories and protected paths the token cannot read fail with deployment guidance. Every path
+is opened once without following reparse points. The checks use the canonical path of the open
+handle, so 8.3 names, substituted drives, junctions and mount points cannot alias around them.
+The grant is applied through the same handle. Granted trees must not contain reparse points or
+hard-linked files; launch walks each tree (at most `MaxTreeEntries`) and rejects them.
+
+Each grant names only that worker's package SID and is removed on exit. A worker can create files
+whose explicit, inheritance-protected DACL names another package or capability SID, for example
+ALL APPLICATION PACKAGES. Release therefore walks each writable tree and removes explicit package
+and capability entries that were not present when the lease began and are not another live
+lease's own grant. Release first terminates the job, so no worker code runs meanwhile. An entry
+the host can no longer read or rewrite, for example behind a worker-set OWNER RIGHTS deny, is
+reported as a cleanup error. Reparse
+points a worker creates in a writable tree are not followed or removed, so the next launch that
+grants that tree fails until the host removes them. Read-modify-write of each DACL holds a
+session-wide named mutex for the canonical path. Overlapping nested grants from separate leases
+can still race inside Windows' inheritance propagation; keep shared dependency directories
+read-only and disjoint from writable trees.
+
+Before any grant, the backend appends the profile name, package SID, grants and baseline entries
+to a write-through journal in `WindowsAppContainerOptions.StateDirectory` (default
+`%LOCALAPPDATA%\DotBoxD\WindowsIsolation`). Profile names encode the owning host process. After a
+host crash call `WindowsAppContainerBackend.RemoveOrphanedResources`. It undoes journaled grants
+of dead owners, scrubs their writable trees, deletes their profiles and deletes ownerless
+`DotBoxD.*` profiles found in the per-user AppContainer mappings. If release or cleanup cannot
+finish a step, the journal is kept, `WorkerProcess.DisposeAsync` throws an `AggregateException`
+and a later cleanup retries.
+
+Standard input, output and error are the only inherited handles. The pipe ends are created
+non-inheritable and marked inheritable only inside a lock around `CreateProcess`. Another
+component that calls `CreateProcess` with handle inheritance and no handle list during that
+window could still inherit them. The worker starts suspended, detached from any console, on a
+private desktop whose DACL grants only the host user, SYSTEM and its package SID. Windows assigns
+it to a Job Object at creation. The job bounds active processes and total committed memory,
+applies every `JOB_OBJECT_UILIMIT_*` restriction (clipboard, global atoms, USER handles, system
+parameters, display settings, desktop switching and `ExitWindows`) and kills remaining
+descendants on primary exit or stop. The kernel enforces the user-mode CPU limit. A watchdog
+polls the job's user plus kernel time and terminates the job with `STATUS_QUOTA_EXCEEDED` when the
+total reaches `MaxCpuTime`, so it can overshoot by up to 100 ms. `RestrictChildProcesses` (default
+on) applies `PROCESS_CREATION_CHILD_PROCESS_RESTRICTED`. Disable it only for workers that must
+spawn, and bound them with `MaxProcesses`; `MaxProcesses = 1` also prevents children. LPAC tokens
+cannot start most images even then. Windows ACL propagation and administrator policy remain
 deployment concerns, so inspect the granted paths and run the adversarial isolation suite on
 every supported Windows image before enabling hostile multi-tenant use.
 
-The Windows isolation tests exercise host-secret filtering, cross-worker reads, unlisted files,
-host named pipes, loopback connections, protected paths, lease cleanup and process limits.
+The Windows isolation tests run an uncooperative .NET probe from a private runtime copy and
+`cmd.exe`. They cover host-secret filtering, cross-worker reads, files and `HKLM\SOFTWARE` keys
+granted only to ALL APPLICATION PACKAGES, clipboard and desktop isolation, host named pipes, IPv4
+and IPv6 loopback, external addresses and DNS, kernel-heavy CPU use, memory, child processes and
+descendants, junctions and 8.3 names, worker-created DACL entries, crash recovery and orphan
+cleanup.
 CI runs the authenticated sample and the isolation tests in the same job on each operating
 system. The Linux tests include two live workers with separate private mounts, process
 creation restrictions, lifetime enforcement, crash recovery and usage accounting.
