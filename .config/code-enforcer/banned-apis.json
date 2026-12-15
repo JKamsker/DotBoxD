@@ -18,8 +18,8 @@
       "forbiddenIn": [ "src/**" ],
       "allowedIn": [
         {
-          "path": "src/Isolation/DotBoxD.Isolation/Linux/LinuxBubblewrapBackend.cs",
-          "reason": "The Linux implementation of IWorkerIsolationBackend starts only /usr/bin/bwrap with a validated profile, cleared environment, redirected pipes and no shell."
+          "path": "src/Isolation/DotBoxD.Isolation/Linux/LinuxWorkerLauncher.cs",
+          "reason": "The Linux IWorkerIsolationBackend starts only a fixed bash wrapper script (positional arguments, cleared environment, redirected pipes) that joins the worker cgroup, closes inherited descriptors and executes /usr/bin/bwrap with a validated profile."
         }
       ],
       "symbols": [
