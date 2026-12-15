@@ -133,7 +133,8 @@ public sealed class LinuxWorkerEnforcementTests
         var name = "dotboxd-test-" + Guid.NewGuid().ToString("N");
         host.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint("\0" + name));
         host.Listen(1);
-        var (request, profile) = DotnetWorker(["network", name], 512 * MiB);
+        // The address-space rlimit equals MaxMemoryBytes; leave the runtime room on many-core hosts.
+        var (request, profile) = DotnetWorker(["network", name], 2048L * MiB);
         await using var worker = await CreateBackend().LaunchAsync(request, profile);
         var (exitCode, output) = await RunAsync(worker);
 
@@ -167,7 +168,11 @@ public sealed class LinuxWorkerEnforcementTests
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["DOTNET_EnableDiagnostics"] = "0",
+                // Hex, like every DOTNET_GC* value (32 MiB). Fixed CPU and malloc arena counts keep the
+                // runtime's address-space reservations independent of the host's core count.
                 ["DOTNET_GCHeapHardLimit"] = "2000000",
+                ["DOTNET_PROCESSOR_COUNT"] = "2",
+                ["MALLOC_ARENA_MAX"] = "2",
                 ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1",
             });
         return (request, profile);
