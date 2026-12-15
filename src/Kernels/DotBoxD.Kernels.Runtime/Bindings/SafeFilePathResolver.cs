@@ -28,10 +28,16 @@ internal static class SafeFilePathResolver
         }
 
         SafeFilePathGuard.EnsureNoReparsePoint(rootFull, fullPath);
-        if (context.Policy.CapabilityPolicy is not null)
+        if (context.Policy.CapabilityPolicy is { } capabilityPolicy)
         {
+            // File grants use the shared resource matcher so IR bindings and the storage broker
+            // reach identical decisions for the same grant and path. A missing session is denied
+            // and audited by AuthorizeCapability.
             var action = string.Equals(capabilityId, "file.write", StringComparison.Ordinal) ? "write" : "read";
-            var decision = context.AuthorizeCapability(capabilityId, fullPath, action);
+            var decision = context.CapabilitySession is { } session
+                ? DotBoxD.Capabilities.CapabilityResourcePaths.AuthorizeFile(
+                    capabilityPolicy, session, capabilityId, fullPath, action, DateTimeOffset.UtcNow)
+                : context.AuthorizeCapability(capabilityId, fullPath, action);
             if (!decision.Allowed)
             {
                 throw SafeFileSystem.Error(SandboxErrorCode.PermissionDenied, $"{bindingId} denied: {decision.Reason}");

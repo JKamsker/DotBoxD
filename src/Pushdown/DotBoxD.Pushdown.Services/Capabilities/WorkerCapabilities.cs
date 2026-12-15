@@ -1,5 +1,6 @@
 using System.Text;
 using DotBoxD.Capabilities;
+using DotBoxD.Hosting.Capabilities;
 using DotBoxD.Hosting.Execution;
 using DotBoxD.Kernels;
 using DotBoxD.Kernels.Bindings;
@@ -28,6 +29,8 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
             throw new ArgumentException("A host-created private storage directory is required.", nameof(storageRoot));
         }
         _root = Path.GetFullPath(storageRoot);
+        // Bind the root to this plugin so no other plugin root can equal, contain or lie inside it.
+        CapabilityStorageRootRegistry.Shared.Register(context.Session.Identity.Id, _root);
         _context = context;
         _broker = broker;
     }

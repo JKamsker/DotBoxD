@@ -55,11 +55,18 @@ public sealed record PluginIdentity
 public static bool AllowsOperation(CapabilityPolicy policy, CapabilitySession session, string capabilityId)
 public static bool AllowsUnscopedOperation(CapabilityPolicy policy, CapabilitySession session, string capabilityId)
 public static bool IsCurrent(CapabilityPolicy policy, CapabilitySession? session)
+public static bool Matches(string grantResource, string fullPath)
+public static bool TryGetGrantDirectory(string grantResource, out string directory)
 public static CapabilityDecision Authorize( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string resource, string action, DateTimeOffset now)
+public static CapabilityDecision AuthorizeFile( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string fullPath, string action, DateTimeOffset now, out CapabilityGrant? matchedGrant)
+public static CapabilityDecision AuthorizeFile( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string fullPath, string action, DateTimeOffset now)
 public static CapabilityDecision AuthorizeRequested( CapabilityPolicy policy, CapabilitySession session, string capabilityId)
 public static CapabilityDecision Denied(CapabilitySession session, string reason)
 public static class CapabilityAuthorizer
+public static class CapabilityResourcePaths
 public static NullCapabilityAuditSink Instance { get; } = new()
+public static string Normalize(string path)
+public static StringComparison PathComparison { get; } =
 public string Id { get; }
 public string Resource { get; }
 public string Version { get; }

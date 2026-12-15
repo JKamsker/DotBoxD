@@ -220,7 +220,7 @@ public sealed class WorkerCapabilityParityTests : IDisposable
             return;
         var leaf = Path.Combine(_root.FullName, "data.txt");
         await _service.WriteAsync("data.txt", "ok");
-        using var swap = DotBoxD.Kernels.Runtime.SafeFileNoFollow.UseBeforeUnixReadOpenForTests(() =>
+        using var swap = DotBoxD.Hosting.Capabilities.CapabilityStorageRoots.UseBeforeLeafAccessForTests(_ =>
         {
             File.Delete(leaf);
             File.CreateSymbolicLink(leaf, "/etc/passwd");

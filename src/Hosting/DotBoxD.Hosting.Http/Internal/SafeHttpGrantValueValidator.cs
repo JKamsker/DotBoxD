@@ -5,6 +5,9 @@ internal static class SafeHttpGrantValueValidator
     private static readonly char[] ForbiddenAuthorityCharacters = ['/', '\\', '?', '#', '@', ','];
 
     public static bool IsAllowedAuthority(string value)
+        => IsWellFormedAuthority(value) && SafeHttpAuthority.TryParseGrant(value, out _);
+
+    private static bool IsWellFormedAuthority(string value)
     {
         if (string.IsNullOrWhiteSpace(value) ||
             value.IndexOfAny(ForbiddenAuthorityCharacters) >= 0)

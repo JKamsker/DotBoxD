@@ -69,6 +69,22 @@ required for resource authorization.
 | Server extension calls | A shared-policy kernel runs only for a named caller session: the installing plugin, or a plugin ID that the installer's policy grants `kernel.invoke` with action `invoke`. A host-side `ServerExtension<T>()` proxy acts for the installer. |
 | Event delivery | `event.subscribe` on the event with action `subscribe`. Local terminals also need `event.project` and `event.callback` on the event with actions `project` and `callback`. However a kernel is attached, a delivered event must match a manifest subscription. A manifest without subscriptions needs `event.subscribe` on the delivered event. |
 
+File grants are matched by `CapabilityResourcePaths`, which the storage broker and the IR file
+bindings share, so both reach the same decision. Separators are normalized to `/`, Windows
+compares case-insensitively and other systems ordinally, a `/*` grant covers every descendant of
+its directory, and the bare `*` never matches a file. The storage broker also requires the path to
+be canonical and applies the portable-name rules used for worker names to every segment beneath
+the grant directory on every platform. That rejects alternate data streams, reserved device names
+such as `CON` or `COM1.log`, trailing dots or spaces, control characters and dot segments. Names
+starting with `~dotboxd-tmp-` are reserved for in-flight writes.
+
+HTTP grants and requests are canonicalized the same way by the broker and the safe HTTP bindings.
+The host is compared in the lower-case IDNA ASCII form that DNS resolution uses, so a Unicode
+grant matches its punycode request and the reverse. Characters that IDNA maps to ASCII, such as
+the long s, resolve to the same name, while distinct labels such as a dotless i stay distinct.
+Numeric hosts use the URI parser's canonical form, an explicit port equal to the scheme default
+matches a grant without one (`host:443` and `host`), and names with a trailing dot are rejected.
+
 A grant without actions permits any action. Avoid wildcard grants for untrusted code.
 Unknown RPC methods and absent metadata fail closed under the shared policy. An implementation
 must authorize its own concrete resources before doing I/O. In IR, `SandboxContext.GetCapability`
@@ -105,8 +121,9 @@ expiry uses real UTC time, independent of the IR logical clock. Authorization re
 matched grant's expiry. An RPC call admitted before expiry is cancelled at expiry, including its
 handler, response stream or `IAsyncEnumerable` and the producer behind it. Policy-bound peers
 therefore always allocate request cancellation state. Installed kernels recheck their grants
-and expiry before every event delivery and callback. An IR run admitted before expiry can finish
-within its wall-time budget. Explicit revoke and replacement signal
+and expiry before every event delivery and callback. The storage and HTTP brokers recheck expiry
+after admission, scope-lock and DNS waits, immediately before the file is opened or the request
+is sent. An IR run admitted before expiry can finish within its wall-time budget. Explicit revoke and replacement signal
 cancellation, start peer teardown, terminate the worker and revoke registered kernels. This
 removes kernel subscriptions, releases nested services and cancels cooperative producers.
 Policy-bound callbacks recheck the declared event and its grants before delivery. Pending pushes
@@ -125,21 +142,54 @@ callback and an isolated process with redirected standard streams.
 
 `CapabilityBroker.GetUsage` reports broker bytes, active operations and the most recently committed storage
 totals. HTTP includes request and response metadata. HTTP uses a rolling one-minute admission
-budget per plugin and a separate concurrency bound. Storage admission is bounded separately.
+budget per plugin. `CapabilityBroker` gives its HTTP and storage brokers one
+`CapabilityOperationAdmission`, so `MaxConcurrentOperations` bounds a plugin's HTTP and storage
+operations together. A host composing `CapabilityStorageBroker` itself can share an admission
+instance the same way or give each broker its own to bound them separately.
 Excess operations fail at admission. Admitted writes wait for the scope lock within their deadline.
 One broker process must own each private root because quota locks are process-local. Overlapping
 writable directory grants share the outermost root's lock and byte and file-count limits.
-Linux walks directory descriptors without following links. Windows holds directory handles
-without delete sharing to prevent renames of the parent or its ancestors. Both use exclusive
-temporary files and atomic replacement. Other platforms reject broker storage operations.
-Write audits count committed bytes only.
-A crash can leave a temporary file. Quota scans include it. Reconcile private roots offline
-before reuse and delete retired data according to host retention policy. Binary streaming,
+
+Private roots are bound to one plugin by `CapabilityStorageRootRegistry`. `WorkerCapabilities`
+registers its root, and the storage broker claims the directory of every `/*` grant it uses. A
+root that equals, contains or lies inside another plugin's root is rejected, an exact-file grant
+inside another plugin's root is denied, and every operation must resolve inside the plugin's
+claimed root. Roots are compared by the path the operating system reports for a pinned handle,
+so case, short-name and separator variants of one directory are recognized. `Shared` is the
+process-wide default. A host can pass its own registry to the brokers.
+
+Storage pins every directory component by handle without following links and then opens,
+creates, renames and deletes children relative to the pinned directory: `openat`, `statx`,
+`renameat` and `unlinkat` on Linux, and `NtCreateFile` with a root handle,
+`FILE_OPEN_REPARSE_POINT` and an in-place rename on Windows. A directory that is converted into a
+junction or replaced by a link after pinning therefore cannot redirect an operation. Windows
+leases deny delete sharing so leased components cannot be renamed. They do not deny write sharing,
+because a reparse point can be set with `FILE_WRITE_ATTRIBUTES`, which share modes do not
+restrict. Roots and their ancestors must not be links. Both platforms use exclusive temporary files
+and atomic replacement. Other platforms reject broker storage operations. Write audits count
+committed bytes only. Quota scans never traverse links, junctions or special files. Each counts as
+one stored file of zero bytes, and brokered reads or writes of it are rejected. A planted link
+cannot redirect accounting or block later writes.
+
+A crash can leave a temporary file. Quota scans include it until the host calls
+`CapabilityStorageBroker.ReconcileAsync` or `CapabilityBroker.ReconcileStorageAsync`. These remove
+temporary files from the policy's writable roots under each root's writer lock and recompute
+stored usage. Delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
 
 The audit buffer drops its oldest entry at capacity and bounds its diagnostic text fields.
 Decisions include an operation, redacted resource, plugin ID, policy version, correlation ID,
 timestamp, outcome and observed bytes or duration when available. Bound downstream sinks too.
+Broker audit reasons are `granted`, `denied: <fixed reason>`, `failed`, `cancelled` (the
+caller's token), `timed out` (the operation deadline) or `revoked`. `Allowed` is true only for a
+completed operation. Failures never include exception text, paths, URIs or payloads. A sink
+should not throw. If it does, the broker drops the event so it does not replace the
+operation's result or exception.
+
+Default DNS lookups for brokered and IR HTTP are limited to 16 in flight per process.
+Cancellation releases the caller at once, but on Linux `getaddrinfo` cannot be interrupted. An
+abandoned lookup keeps its thread and its slot until the resolver returns. Further lookups wait
+for a slot within their own deadline. A custom `SafeDnsResolver` is not limited.
 Worker RPC uses a finite dispatch queue,
 a frame size cap and an inbound frame rate cap. It accepts unary calls and cancellation.
 Use the normal authenticated peer for streaming services.
