@@ -3,7 +3,6 @@ using DotBoxD.Kernels.Policies;
 using DotBoxD.Plugins.Kernel;
 using DotBoxD.Plugins.Runtime;
 using DotBoxD.Plugins.Runtime.Rpc;
-using DotBoxD.Plugins.Runtime.Validation;
 
 namespace DotBoxD.Plugins;
 
@@ -95,26 +94,6 @@ public sealed partial class PluginServer : IDisposable
         return new PluginServer(host, defaultPolicy, messages, executionMode, onSubscriptionFault, onResultHookFault);
     }
 
-    /// <summary>
-    /// Analyzes a package against this server's registered host bindings and returns the concrete
-    /// capabilities its verified module requires. Use this to build a least-privilege install policy
-    /// from host-trusted binding metadata instead of trusting the package manifest.
-    /// </summary>
-    public IReadOnlyList<string> GetRequiredCapabilities(PluginPackage package)
-    {
-        ArgumentNullException.ThrowIfNull(package);
-        ThrowIfDisposed();
-        PluginPackageRootValidator.Validate(package);
-        var required = _host.GetRequiredCapabilities(package.Module)
-            .ToHashSet(StringComparer.Ordinal);
-        if (package.Manifest.RpcEntrypoint is null)
-        {
-            required.UnionWith(PluginManifestCapabilityValidator.ModuleNonBindingRequiredCapabilities(package.Module));
-        }
-
-        return required.Order(StringComparer.Ordinal).ToArray();
-    }
-
     public LiveValue<T> BindValue<T>(string name, T initialValue)
         => new(name, initialValue);
 
@@ -146,7 +125,7 @@ public sealed partial class PluginServer : IDisposable
 
     /// <summary>
     /// Installs a <b>server extension</b> package: a kernel invoked request/response (via
-    /// <see cref="InstalledKernel.InvokeServerExtensionAsync"/>) rather than wired to an event. It is
+    /// <see cref="InstalledKernel.InvokeServerExtensionAsync(System.Collections.Generic.IReadOnlyList{DotBoxD.Kernels.Sandbox.SandboxValue}, System.Threading.CancellationToken)"/>) rather than wired to an event. It is
     /// validated by <see cref="RpcKernelPackageValidator"/> because the manifest uses the existing
     /// <c>rpcEntrypoint</c> field and has no event subscription/contract.
     /// </summary>
@@ -165,6 +144,20 @@ public sealed partial class PluginServer : IDisposable
     {
         ThrowIfDisposed();
         return new PluginSession(this);
+    }
+
+    /// <summary>
+    /// Creates an ownership session bound to a host-owned <paramref name="capabilitySession"/>, typically
+    /// the session of the authenticated connection or worker. Installs through it are rejected unless the
+    /// manifest plugin id equals the bound identity, and a shared capability policy must belong to the same
+    /// identity and policy snapshot. Installed kernels authorize with this session, so revoking it stops them.
+    /// Installs with a shared capability policy are accepted only through a bound session.
+    /// </summary>
+    public PluginSession CreateSession(DotBoxD.Capabilities.CapabilitySession capabilitySession)
+    {
+        ArgumentNullException.ThrowIfNull(capabilitySession);
+        ThrowIfDisposed();
+        return new PluginSession(this, capabilitySession);
     }
 
     public bool Uninstall(string pluginId)

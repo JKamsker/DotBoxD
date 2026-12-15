@@ -8,7 +8,7 @@ namespace DotBoxD.Plugins.Runtime.Rpc;
 /// <summary>
 /// Marshals between plain C# values and the sandbox <see cref="SandboxValue"/> world for server extension
 /// service calls: caller arguments are converted to sandbox values for
-/// <see cref="InstalledKernel.InvokeServerExtensionAsync"/>, and the returned value is converted back to the
+/// <see cref="InstalledKernel.InvokeServerExtensionAsync(System.Collections.Generic.IReadOnlyList{DotBoxD.Kernels.Sandbox.SandboxValue}, System.Threading.CancellationToken)"/>, and the returned value is converted back to the
 /// declared C# result type. Supports the supported scalars, <c>List&lt;T&gt;</c>/<c>IEnumerable&lt;T&gt;</c>,
 /// and DTOs (records/structs/classes) mapped to positional records by their fields' declaration order —
 /// the same order the analyzer used when it lowered the kernel, so fields line up by position.
