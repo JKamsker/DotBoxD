@@ -80,7 +80,7 @@ try
 
     var profile = new IsolationProfile("sample",
         AllowedReadPaths: [.. runtimePaths, Path.GetDirectoryName(module)!],
-        MaxMemoryBytes: 4L * 1024 * 1024 * 1024, MaxProcesses: 256, MaxLifetime: TimeSpan.FromSeconds(20));
+        MaxMemoryBytes: 4L * 1024 * 1024 * 1024, MaxProcesses: 256, MaxLifetime: TimeSpan.FromSeconds(90));
     var request = new WorkerLaunchRequest(identity, runtime,
         [module, "--worker", protectedFile, hostPort.ToString(System.Globalization.CultureInfo.InvariantCulture), socketPath],
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -103,7 +103,7 @@ try
         {
             CgroupParentPath = Environment.GetEnvironmentVariable("DOTBOXD_WORKER_CGROUP_PARENT"),
         }),
-        new WorkerSupervisorOptions { DeniedPaths = [directory.FullName] });
+        new WorkerSupervisorOptions { DeniedPaths = socketPath.Length == 0 ? [root, protectedFile] : [root, protectedFile, socketPath] });
     await using var worker = await supervisor.StartAsync(request, profile);
     // Drain untrusted diagnostics without storing them or copying them into host logs.
     var drain = worker.StandardError.CopyToAsync(Stream.Null);
@@ -116,7 +116,8 @@ try
     await using var server = RpcPeer.Over(channel, new MessagePackRpcSerializer(), service.CreatePeerOptions())
         .Provide<IWorkerCapabilities>(service).Start();
     // A final brokered write marks successful completion of the worker's checks.
-    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    // A cold first launch can be slow while antivirus scans the freshly copied Windows runtime.
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
     while (!worker.HasExited && !File.Exists(Path.Combine(root, "ready")))
     {
         await Task.Delay(20, deadline.Token);
