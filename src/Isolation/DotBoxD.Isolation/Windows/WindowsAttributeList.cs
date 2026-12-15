@@ -5,7 +5,9 @@ namespace DotBoxD.Isolation;
 
 internal sealed class WindowsAttributeList : IDisposable
 {
-    private const int AttributeCount = 3;
+    // Security capabilities, handle list, job list, child-process policy and the
+    // ALL APPLICATION PACKAGES opt-out (LPAC).
+    private const int AttributeCount = 5;
     private readonly List<IntPtr> _values = [];
     private IntPtr _list;
 
@@ -36,12 +38,30 @@ internal sealed class WindowsAttributeList : IDisposable
         Add(WindowsNative.ProcThreadAttributeJobList, value, IntPtr.Size);
     }
 
-    public void AddSecurityCapabilities(IntPtr sid)
+    public void AddSecurityCapabilities(IntPtr sid, WindowsCapabilitySet capabilities)
     {
-        var value = Marshal.AllocHGlobal(Marshal.SizeOf<WindowsNative.SecurityCapabilities>());
-        Marshal.StructureToPtr(new WindowsNative.SecurityCapabilities { appContainerSid = sid }, value, false);
-        Add(WindowsNative.ProcThreadAttributeSecurityCapabilities, value, Marshal.SizeOf<WindowsNative.SecurityCapabilities>());
+        var size = Marshal.SizeOf<WindowsNative.SecurityCapabilities>();
+        var value = Marshal.AllocHGlobal(size);
+        Marshal.StructureToPtr(
+            new WindowsNative.SecurityCapabilities
+            {
+                appContainerSid = sid,
+                capabilities = capabilities.Pointer,
+                capabilityCount = capabilities.Count
+            },
+            value,
+            false);
+        Add(WindowsNative.ProcThreadAttributeSecurityCapabilities, value, size);
     }
+
+    /// <summary>Makes the token a Less Privileged AppContainer (no ALL APPLICATION PACKAGES).</summary>
+    public void AddAllApplicationPackagesOptOut()
+        => AddInt32(WindowsNative.ProcThreadAttributeAllApplicationPackagesPolicy,
+            WindowsNative.ProcessCreationAllApplicationPackagesOptOut);
+
+    public void AddChildProcessRestricted()
+        => AddInt32(WindowsNative.ProcThreadAttributeChildProcessPolicy,
+            WindowsNative.ProcessCreationChildProcessRestricted);
 
     public void AddHandleList(IReadOnlyList<IntPtr> handles)
     {
@@ -70,6 +90,13 @@ internal sealed class WindowsAttributeList : IDisposable
         }
 
         _values.Clear();
+    }
+
+    private void AddInt32(IntPtr attribute, int flags)
+    {
+        var value = Marshal.AllocHGlobal(sizeof(int));
+        Marshal.WriteInt32(value, flags);
+        Add(attribute, value, sizeof(int));
     }
 
     private void Add(IntPtr attribute, IntPtr value, int size)
