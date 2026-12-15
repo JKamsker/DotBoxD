@@ -15,6 +15,10 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
     private readonly PluginServer _server;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HashSet<string> _ownedInstallIds = new(StringComparer.Ordinal);
+
+    // Copy of _ownedInstallIds published after every change, so ownership checks never wait behind an install that
+    // holds _gate while it validates and prepares a package.
+    private HashSet<string> _ownedSnapshot = new(StringComparer.Ordinal);
     private int _disposed;
 
     internal PluginSession(PluginServer server, DotBoxD.Capabilities.CapabilitySession? capabilitySession = null)
@@ -79,24 +83,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
     /// <summary>Whether this (non-disposed) session currently owns <paramref name="pluginId"/>.</summary>
     public bool Owns(string pluginId)
     {
-        ArgumentNullException.ThrowIfNull(pluginId);
-        _gate.Wait();
-        try
-        {
-            _server.ThrowIfDisposed();
-            if (Volatile.Read(ref _disposed) != 0 ||
-                !_server.Kernels.TryGet(pluginId, out var kernel) ||
-                !ReferenceEquals(kernel.OwnerId, this))
-            {
-                return false;
-            }
-
-            return _ownedInstallIds.Contains(kernel.InstallId);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        return TryGetOwned(pluginId, out _);
     }
 
     /// <summary>
@@ -108,26 +95,18 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
     public bool TryGetOwned(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
-        _gate.Wait();
-        try
+        _server.ThrowIfDisposed();
+        if (Volatile.Read(ref _disposed) == 0 &&
+            _server.Kernels.TryGet(pluginId, out var owned) &&
+            ReferenceEquals(owned.OwnerId, this) &&
+            Volatile.Read(ref _ownedSnapshot).Contains(owned.InstallId))
         {
-            _server.ThrowIfDisposed();
-            if (Volatile.Read(ref _disposed) == 0 &&
-                _server.Kernels.TryGet(pluginId, out var owned) &&
-                ReferenceEquals(owned.OwnerId, this) &&
-                _ownedInstallIds.Contains(owned.InstallId))
-            {
-                kernel = owned;
-                return true;
-            }
+            kernel = owned;
+            return true;
+        }
 
-            kernel = null;
-            return false;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        kernel = null;
+        return false;
     }
 
     public bool Uninstall(string pluginId)
@@ -145,6 +124,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
                 return false;
             }
 
+            PublishOwned();
             installId = kernel.InstallId;
         }
         finally
@@ -170,6 +150,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
         {
             owned = [.. _ownedInstallIds];
             _ownedInstallIds.Clear();
+            PublishOwned();
         }
         finally
         {
@@ -197,7 +178,11 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
             .Select(static kernel => kernel.InstallId)
             .ToHashSet(StringComparer.Ordinal);
         _ownedInstallIds.RemoveWhere(installId => !registered.Contains(installId));
+        PublishOwned();
     }
+
+    // Callers hold _gate.
+    private void PublishOwned() => Volatile.Write(ref _ownedSnapshot, new HashSet<string>(_ownedInstallIds, StringComparer.Ordinal));
 
     public ValueTask DisposeAsync()
     {

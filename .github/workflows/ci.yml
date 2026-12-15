@@ -140,6 +140,16 @@ jobs:
         shell: pwsh
         run: ./eng/scripts/check-docs-smoke.ps1 -Configuration Release -SkipLinkValidation
 
+      # End-to-end DotArena showcase: launches both plugin workers, verifies hooks, pushdown, capability
+      # denials, the execution-mode comparison (identical outputs) and kill/restart/stop lifecycle.
+      - name: DotArena showcase smoke
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          dotnet showcases/DotArena/src/DotArena.Server/bin/Release/net10.0/DotArena.Server.dll --smoke
+          if ($LASTEXITCODE -ne 0) { throw "DotArena smoke failed." }
+
   test:
     name: Test (${{ matrix.os }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.os }}
@@ -175,6 +185,7 @@ jobs:
               tests/DotBoxD.Architecture.Tests/DotBoxD.Architecture.Tests.csproj
               tests/DotBoxD.Plugins.Generated.Tests/DotBoxD.Plugins.Generated.Tests.csproj
               samples/GameServer/Examples.GameServer.Plugin.Tests/Examples.GameServer.Plugin.Tests.csproj
+              showcases/DotArena/tests/DotArena.Tests/DotArena.Tests.csproj
               tools/AgentQueue/tests/AgentQueue.Tests/AgentQueue.Tests.csproj
             prebuild: ''
             filter: ''
@@ -208,6 +219,7 @@ jobs:
               tests/DotBoxD.Architecture.Tests/DotBoxD.Architecture.Tests.csproj
               tests/DotBoxD.Plugins.Generated.Tests/DotBoxD.Plugins.Generated.Tests.csproj
               samples/GameServer/Examples.GameServer.Plugin.Tests/Examples.GameServer.Plugin.Tests.csproj
+              showcases/DotArena/tests/DotArena.Tests/DotArena.Tests.csproj
               tools/AgentQueue/tests/AgentQueue.Tests/AgentQueue.Tests.csproj
             prebuild: ''
             filter: ''

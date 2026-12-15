@@ -1,0 +1,47 @@
+@page "/"
+@inject ArenaRuntime Runtime
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <title>DotArena</title>
+    <link rel="stylesheet" href="arena.css" />
+</head>
+<body>
+    <main class="layout">
+        <section class="stage">
+            <canvas id="arena" aria-label="DotArena"></canvas>
+            <div id="banner" class="banner" hidden></div>
+        </section>
+        <aside class="side">
+            <h1>DotArena</h1>
+            <div id="hud" class="hud"></div>
+            <h2>Perks <small id="perk-limit"></small></h2>
+            <div id="perks" class="perks"></div>
+            <h2>Plugin panel</h2>
+            <PluginPanel Token="@_token" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+            <h2>How to play</h2>
+            <ul class="help">
+                <li><b>WASD</b> / arrows move. <b>Click</b> a dot in range to attack.</li>
+                <li>Stronger attacker wins and gains 25% of the target's power.</li>
+                <li>A failed attack halves you and costs the defender 20% of your power.</li>
+                <li>Every attack starts a cooldown (ring). Power grows over time.</li>
+                <li>Nobody's power is visible but your own.</li>
+            </ul>
+            <p class="muted"><a href="/operator.html" data-enhance-nav="false">Operator panel</a> (needs the token printed by the server)</p>
+        </aside>
+    </main>
+    <script>window.dotArena = { token: "@_token" };</script>
+    <script src="arena-render.js"></script>
+    <script src="arena.js"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>
+
+@code {
+    private string _token = "";
+
+    protected override void OnInitialized() => _token = Runtime.Players.IssueToken();
+}

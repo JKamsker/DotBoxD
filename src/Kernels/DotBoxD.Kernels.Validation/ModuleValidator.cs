@@ -39,6 +39,11 @@ public sealed class ModuleValidator
 
         var diagnostics = new List<SandboxDiagnostic>();
         StructuralValidator.Validate(module, diagnostics, declaredOpaqueIdTypes);
+        if (diagnostics.Count == 0)
+        {
+            CallDepthValidator.Validate(module, diagnostics);
+        }
+
         CatalogBindingSignatureValidator.ValidateCatalog(bindings, diagnostics);
         if (diagnostics.Count > 0)
         {

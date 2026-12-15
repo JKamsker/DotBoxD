@@ -1,0 +1,185 @@
+using System.Diagnostics;
+using System.Globalization;
+using DotArena.Contracts.Ipc;
+using DotArena.Server.Plugins.Hosting;
+using DotBoxD.Capabilities;
+using DotBoxD.Isolation;
+using DotBoxD.Services.Transport;
+
+namespace DotArena.Server.Plugins.Lifecycle;
+
+/// <summary>
+/// One running plugin worker process and its RPC channel. The channel is always the worker's own standard input and
+/// output, opened only after the worker proves the per-launch secret the host put in its environment, so no other
+/// process can connect in its place (there is no named pipe to find or race for).
+/// An isolated worker runs in DotBoxD.Isolation's OS sandbox (a Less Privileged AppContainer in a Job Object on
+/// Windows, bubblewrap in a cgroup on Linux): no network, only the runtime and its own directory, no child
+/// processes, memory capped by the OS. A plain worker is an ordinary child process whose memory the supervisor
+/// samples instead.
+/// </summary>
+internal sealed class PluginWorker : IAsyncDisposable
+{
+    // The sandbox's lifetime and total CPU caps are for short jobs; a plugin lives as long as the game.
+    private static readonly TimeSpan WorkerLifetime = TimeSpan.FromDays(24);
+
+    private readonly WorkerProcess _process;
+    private readonly CancellationTokenSource _revocation;
+
+    private PluginWorker(WorkerProcess process, CancellationTokenSource revocation, bool isolated)
+    {
+        _process = process;
+        _revocation = revocation;
+        IsIsolated = isolated;
+        Exited = process.WaitForExitAsync().AsTask();
+    }
+
+    public int Id => _process.ProcessId;
+
+    public bool IsIsolated { get; }
+
+    /// <summary>Completes with the exit code when the worker process ends.</summary>
+    public Task<int> Exited { get; }
+
+    /// <summary>The worker's memory as the OS reports it (the sandbox's resident total, or private bytes).</summary>
+    public long? MemoryBytes => _process.GetUsage()?.ResidentBytes;
+
+    /// <summary>Starts an isolated worker and returns it with its authenticated RPC channel.</summary>
+    public static async Task<(PluginWorker Worker, IRpcChannel Channel)> LaunchIsolatedAsync(
+        WorkerSupervisor supervisor, string name, string dllPath, ArenaLimits limits, Action<string> output)
+    {
+        var runtime = WorkerRuntime.Current;
+        var (session, revocation) = Session(name);
+        try
+        {
+            var profile = new IsolationProfile(
+                "dotarena-" + name,
+                AllowedReadPaths: [.. runtime.ReadPaths, Path.GetDirectoryName(dllPath)!],
+                MaxMemoryBytes: limits.WorkerMemoryBytes,
+                MaxProcesses: limits.WorkerMaxProcesses,
+                MaxLifetime: WorkerLifetime)
+            {
+                MaxCpuTime = WorkerLifetime
+            };
+            var request = new WorkerLaunchRequest(
+                session.Identity,
+                runtime.Host,
+                [dllPath, PluginWorkerConnection.StdioArgument],
+                Environment(limits))
+            {
+                Session = session,
+                Authenticator = WorkerIpcAuthenticator.CreateRandom()
+            };
+            var process = await supervisor.StartAsync(request, profile).ConfigureAwait(false);
+            return Open(process, session, revocation, isolated: true, output);
+        }
+        catch
+        {
+            revocation.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Starts a plain worker process and returns it with its authenticated RPC channel.</summary>
+    public static async Task<(PluginWorker Worker, IRpcChannel Channel)> LaunchPlainAsync(
+        string name, string dllPath, ArenaLimits limits, Action<string> output)
+    {
+        var (session, revocation) = Session(name);
+        var authenticator = WorkerIpcAuthenticator.CreateRandom();
+        var startInfo = new ProcessStartInfo("dotnet")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        startInfo.ArgumentList.Add(dllPath);
+        startInfo.ArgumentList.Add(PluginWorkerConnection.StdioArgument);
+        foreach (var (key, value) in Environment(limits))
+        {
+            startInfo.Environment[key] = value;
+        }
+
+        startInfo.Environment["DOTBOXD_WORKER_AUTH"] = authenticator.ExportToken();
+        WorkerProcess? process = null;
+        try
+        {
+            process = new WorkerProcess(Process.Start(startInfo)!, WorkerLifetime, MeasurePlain);
+            using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await process.AuthenticateAsync(authenticator, session, cancellationToken: startup.Token).ConfigureAwait(false);
+            return Open(process, session, revocation, isolated: false, output);
+        }
+        catch
+        {
+            if (process is not null)
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+
+            revocation.Dispose();
+            throw;
+        }
+    }
+
+    public void Kill() => _process.KillTree();
+
+    public async ValueTask DisposeAsync()
+    {
+        Kill();
+        await _revocation.CancelAsync().ConfigureAwait(false);
+        await _process.DisposeAsync().ConfigureAwait(false);
+        _revocation.Dispose();
+    }
+
+    private static (PluginWorker, IRpcChannel) Open(
+        WorkerProcess process, CapabilitySession session, CancellationTokenSource revocation, bool isolated, Action<string> output)
+    {
+        var channel = process.OpenRpcChannel(session, PluginWorkerConnection.MaxFrameBytes, PluginWorkerConnection.MaxFramesPerSecond);
+        _ = PluginLauncher.PumpAsync(new StreamReader(process.StandardError), output);
+        TryLowerPriority(process.ProcessId);
+        return (new PluginWorker(process, revocation, isolated), channel);
+    }
+
+    private static (CapabilitySession Session, CancellationTokenSource Revocation) Session(string name)
+    {
+        var revocation = new CancellationTokenSource();
+        return (new CapabilitySession(new PluginIdentity(name, "1"), 1, revocation.Token), revocation);
+    }
+
+    // The runtime runs inside the memory cap with a little headroom, so it fails an allocation (an exception the
+    // worker sees) before the OS limit kills it. DOTNET_GCHeapHardLimit is hexadecimal.
+    private static Dictionary<string, string> Environment(ArenaLimits limits) => new(StringComparer.Ordinal)
+    {
+        ["DOTNET_EnableDiagnostics"] = "0",
+        ["DOTNET_GCHeapHardLimit"] = (limits.WorkerMemoryBytes * 3 / 4).ToString("X", CultureInfo.InvariantCulture),
+        ["DOTNET_PROCESSOR_COUNT"] = "2",
+        ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1"
+    };
+
+    private static WorkerResourceUsage? MeasurePlain(Process process)
+    {
+        try
+        {
+            process.Refresh();
+            return process.HasExited ? null : new WorkerResourceUsage(process.TotalProcessorTime, process.PrivateMemorySize64, 1);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    // A busy worker must not take CPU from the game loop.
+    private static void TryLowerPriority(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            process.PriorityClass = ProcessPriorityClass.BelowNormal;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception
+            or PlatformNotSupportedException)
+        {
+            // Best effort: the process exited, or the OS refused.
+        }
+    }
+}

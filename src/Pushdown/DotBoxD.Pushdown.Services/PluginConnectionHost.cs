@@ -25,17 +25,20 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     // Concurrent inbound handlers the default plugin-boundary profile admits per connection.
     private const int DefaultMaxConcurrentInboundDispatch = 64;
 
-    // Default for the untrusted plugin boundary. It keeps the low-allocation server profile's request
-    // timeout and handler-cancellation choices, but NOT its unbounded inbound queue: an unbounded queue
+    // Default for the untrusted plugin boundary. It keeps the low-allocation server profile's infinite
+    // request timeout, but NOT its disabled handler cancellation or its unbounded inbound queue: an unbounded queue
     // dispatches every request immediately with no cap on concurrent work or buffered bytes, which a
     // plugin flooding requests (while never reading responses) could use to grow host memory without
     // bound. Inbound work is instead bounded by the library's normal secure defaults (queue capacity +
     // MaxInboundBytes) with concurrent - not serial - dispatch, so long-held plugin calls (e.g. a
-    // "hold until shutdown" call) do not block later calls from the same plugin.
+    // "hold until shutdown" call) do not block later calls from the same plugin. Handler cancellation is
+    // ON: when the plugin abandons a call (a client-side timeout sends a cancel frame) or disconnects, the
+    // handler's token is cancelled, so its dispatch slot is freed and the connection can drain and dispose the
+    // plugin's session instead of waiting for handlers that would otherwise run until host shutdown.
     private static readonly RpcPeerOptions DefaultPluginPeerOptions = new()
     {
         RequestTimeout = Timeout.InfiniteTimeSpan,
-        DisableInboundRequestCancellation = true,
+        DisableInboundRequestCancellation = false,
         InboundQueueCapacity = RpcPeerOptions.DefaultInboundQueueCapacity,
         MaxInboundBytes = RpcPeerOptions.DefaultMaxInboundBytes,
         MaxConcurrentInboundDispatch = DefaultMaxConcurrentInboundDispatch

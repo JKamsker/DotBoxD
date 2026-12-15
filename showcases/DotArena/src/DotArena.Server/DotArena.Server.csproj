@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The trusted DotArena host: authoritative simulation, browser clients, operator panel, and the DotBoxD
+       plugin host. It references plugin projects only to build them first (ReferenceOutputAssembly=false);
+       plugin assemblies are never loaded into this process. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Hosting/DotBoxD.Plugins/DotBoxD.Plugins.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Kernels/DotBoxD.Kernels.Serialization.Json/DotBoxD.Kernels.Serialization.Json.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Pushdown/DotBoxD.Pushdown.Services/DotBoxD.Pushdown.Services.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/UI/DotBoxD.UI.Blazor/DotBoxD.UI.Blazor.csproj" />
+    <ProjectReference Include="../DotArena.Contracts/DotArena.Contracts.csproj" />
+    <ProjectReference Include="../DotArena.Engine/DotArena.Engine.csproj" />
+    <ProjectReference Include="../../plugins/DotArena.Plugins.Perks/DotArena.Plugins.Perks.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../plugins/DotArena.Plugins.Bots/DotArena.Plugins.Bots.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotArena.Tests" />
+  </ItemGroup>
+
+</Project>

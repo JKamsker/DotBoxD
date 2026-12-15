@@ -22,8 +22,7 @@ internal static partial class DotBoxDRecordCreationExpressionLowerer
         DotBoxDExpressionLoweringContext context,
         System.Func<ExpressionSyntax, DotBoxDExpressionModel> lowerExpression)
     {
-        if (context.SemanticModel.GetSymbolInfo(creation, context.CancellationToken).Symbol is not IMethodSymbol constructor ||
-            constructor.MethodKind != MethodKind.Constructor ||
+        if (ResolveConstructor(creation, context) is not { } constructor ||
             constructor.ContainingType is not INamedTypeSymbol recordType ||
             !DotBoxDRpcTypeMapper.IsRecordDto(recordType))
         {

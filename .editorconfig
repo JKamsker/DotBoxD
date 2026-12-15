@@ -267,7 +267,7 @@ generated_code = true
 # ---------------------------------------------------------------------------
 # Rules that only matter for shipping library code are silenced here; correctness
 # rules (MA0015, MA0084, MA0134, RCS1075, RCS1194, ...) stay enforced everywhere.
-[{tests,benchmarks,samples,tools}/**/*.cs]
+[{tests,benchmarks,samples,showcases,tools}/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none        # underscores in test/sample identifiers
 dotnet_diagnostic.MA0004.severity = none        # ConfigureAwait: no SynchronizationContext to capture in tests/tools
 dotnet_diagnostic.MA0011.severity = none        # culture-invariant parsing of in-repo literals

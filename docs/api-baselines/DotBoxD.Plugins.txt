@@ -94,6 +94,7 @@ public Exception? LastAsyncUpdateError => _pendingLiveUpdates.LastError
 public Exception? LastAsyncUpdateError => Kernel.LastAsyncUpdateError
 public ExecutionMode ActualMode { get; init; }
 public ExecutionMode RequestedMode { get; init; }
+public Func<Kernel.InstalledKernel, bool>? KernelFilter { get; init; }
 public Func<KernelWireTerminal, KernelWireTerminal>? ClassifyOverride { get; init; }
 public Guid ReadGuid()
 public HookPipeline<TEvent, HookContext> On<TEvent>()
@@ -167,6 +168,7 @@ public InstalledKernel Kernel { get; }
 public int DegreeOfParallelism => _kernels.Length
 public int Int32Value { get; }
 public int ItemCount => (_items ?? EmptyItems).Length
+public int MaxInFlight { get; }
 public int Priority { get; init; }
 public int ReadInt32()
 public int ReadListHeader()
@@ -193,6 +195,7 @@ public IRFunc<TInput, bool> Filter( Func<IRExpressionBuilder, Expression> build,
 public IRFunc<TInput, TContext, bool> FilterWithContext<TContext>( Func<IRExpressionBuilder, Expression> build, IEnumerable<string>? requiredCapabilities = null, IEnumerable<string>? effects = null)
 public IRFunc<TInput, TContext, TOutput> ProjectionWithContext<TContext, TOutput>( Func<IRExpressionBuilder, Expression> build, IEnumerable<string>? requiredCapabilities = null, IEnumerable<string>? effects = null)
 public IRFunc<TInput, TOutput> Projection<TOutput>( Func<IRExpressionBuilder, Expression> build, IEnumerable<string>? requiredCapabilities = null, IEnumerable<string>? effects = null)
+public KernelExecutionUsage Usage { get; }
 public KernelRegistry Kernels { get; }
 public KernelRpcPayloadReader(ReadOnlySpan<byte> payload)
 public KernelRpcValue GetItem(int index)
@@ -230,6 +233,7 @@ public PluginServer RegisterEventAdapter<TEvent>(IPluginEventAdapter<TEvent> ada
 public PluginSession CreateSession()
 public PluginSession CreateSession(DotBoxD.Capabilities.CapabilitySession capabilitySession)
 public readonly record struct EventIndexStats(long Considered, long Prefiltered, long Dispatched)
+public readonly record struct KernelExecutionUsage(long Executions, long Failures, TimeSpan ExecutionTime)
 public readonly record struct KernelWireTerminal( KernelWireKind Kind, string? CallbackSubscriptionId, Type? ResultType, int Priority)
 public readonly record struct WireCallbacks(RemoteLocalPush? LocalPush, RemoteLocalResultRequest? LocalResult)
 public readonly record struct WireResult(Type EventType, string EventName, KernelWireTerminal Terminal)
@@ -520,6 +524,7 @@ public sealed class RemoteSubscriptionRegistry
 public sealed class RemoteSubscriptionStage<TEvent, TCurrent, TContext>
 public sealed class RemoteSubscriptionStage<TEvent, TCurrent>
 public sealed class ResultHookDispatchOptions<TResult> where TResult : struct, IHookResult
+public sealed class SubscriptionOverflowException : Exception
 public sealed class SubscriptionRegistry
 public sealed class TypedInstalledKernel<TSettings> where TSettings : class
 public sealed partial class EventIndexRegistry
@@ -631,6 +636,9 @@ public string? ResultType { get; init; }
 public string? RpcEntrypoint { get; init; }
 public string? RuntimeForm { get; init; }
 public SubscriptionDeliveryStage Stage { get; init; }
+public SubscriptionOverflowException()
+public SubscriptionOverflowException(string message, Exception innerException)
+public SubscriptionOverflowException(string message)
 public SubscriptionPipeline<TEvent, HookContext> On<TEvent>()
 public SubscriptionPipeline<TEvent, HookContext> On<TEvent>(IPluginEventAdapter<TEvent> adapter)
 public SubscriptionPipeline<TEvent, TContext> InvokeHostHandler(Action<TEvent, TContext> handler)
@@ -677,10 +685,12 @@ public T As<T>() where T : class => LiveContextProxy<T>.Create(this)
 public T Get<T>(string name)
 public T Value { get; }
 public T Value { get; set; }
+public TimeSpan LocalPushTimeout { get; init; }
 public TimeSpan RemoteHandlerTimeout { get; init; } = TimeSpan.FromSeconds(30)
 public TResult? RemoteTimeoutResult { get; init; }
 public TService ServerExtension<TService>() where TService : class
 public TSettings Value { get; }
+public Type EventType { get; }
 public Type EventType { get; init; }
 public TypedInstalledKernel<TSettings> As<TSettings>() where TSettings : class => new(this)
 public TypedInstalledKernel<TState> Get<TState>(string pluginId) where TState : class

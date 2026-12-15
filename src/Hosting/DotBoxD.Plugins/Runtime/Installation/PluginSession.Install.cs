@@ -172,6 +172,7 @@ public sealed partial class PluginSession
                     // incumbent (if any) was never revoked and stays current; UninstallOwned also detaches any
                     // handlers wire() managed to register before failing.
                     _ownedInstallIds.Remove(staged.InstallId);
+                    PublishOwned();
                     _server.UninstallOwned(this, staged.InstallId);
                 }
                 catch

@@ -159,7 +159,7 @@ public sealed partial class EventIndexRegistry
             }
 
             Interlocked.Increment(ref _dispatched);
-            Track(Task.Run(() => EventIndexDispatch.DispatchAsync(channel.Adapter, entry, value, cancellationToken, _onFault)));
+            Track(EventIndexDispatch.Queue(channel.Adapter, entry, value, cancellationToken, _onFault));
         }
     }
 

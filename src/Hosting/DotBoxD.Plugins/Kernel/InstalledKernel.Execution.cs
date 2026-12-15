@@ -55,6 +55,7 @@ public sealed partial class InstalledKernel
             cancellationToken,
             _revocation.Token);
         var reusableNoAuditState = ReusableNoAuditState(entrypoint);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var result = await _host.ExecutePreparedValueInProcessAsync(
                 _plan,
                 entrypoint,
@@ -63,6 +64,7 @@ public sealed partial class InstalledKernel
                 executionCancellation.Token,
                 reusableNoAuditState)
             .ConfigureAwait(false);
+        RecordUsage(started, result.Succeeded);
         var isRevoked = IsRevoked;
         var cancellationCallbackFailed = await RevocationCancellationCallbackFailedAsync(isRevoked).ConfigureAwait(false);
         var terminalResult = isRevoked && !cancellationCallbackFailed ? WithRevokedError(result) : result;

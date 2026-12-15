@@ -1,0 +1,83 @@
+using DotArena.Contracts.Ipc;
+using DotArena.Server.Plugins.State;
+
+namespace DotArena.Tests.Server.State;
+
+public sealed class PerkCatalogTests
+{
+    [Fact]
+    public void Only_valid_perks_are_accepted_and_approval_is_an_operator_decision()
+    {
+        var catalog = new PerkCatalog(["armor"]);
+
+        var approved = catalog.Offer("perks",
+        [
+            new PerkDescriptor("armor", "Armor", "ok"),
+            new PerkDescriptor("speedster", "Speedster", "ok"),
+            new PerkDescriptor("Bad Id!", "x", "y"),
+            new PerkDescriptor("long", new string('x', 41), "too long name")
+        ]);
+
+        Assert.Equal(1, approved);
+        Assert.True(catalog.IsActive("armor"));
+        Assert.False(catalog.IsActive("speedster"));   // offered, not approved
+        Assert.Equal(["armor", "speedster"], catalog.All().Select(p => p.Perk.Id));
+
+        catalog.SetApproved("speedster", approved: true);
+        catalog.SetApproved("armor", approved: false);
+        Assert.True(catalog.IsActive("speedster"));
+        Assert.False(catalog.IsActive("armor"));
+    }
+
+    [Fact]
+    public void A_perk_id_belongs_to_the_first_plugin_that_offers_it()
+    {
+        var catalog = new PerkCatalog(["*"]);
+        catalog.Offer("perks", [new PerkDescriptor("armor", "Armor", "")]);
+
+        Assert.Equal(0, catalog.Offer("intruder", [new PerkDescriptor("armor", "Fake armor", "")]));
+        Assert.True(catalog.IsOwnedBy("armor", "perks"));
+        Assert.False(catalog.IsOwnedBy("armor", "intruder"));
+    }
+
+    [Fact]
+    public void Removing_the_owner_deactivates_its_perks_and_bumps_the_version()
+    {
+        var catalog = new PerkCatalog(["*"]);
+        catalog.Offer("perks", [new PerkDescriptor("armor", "Armor", "")]);
+        var version = catalog.Version;
+
+        catalog.RemoveOwner("perks");
+
+        Assert.False(catalog.IsActive("armor"));
+        Assert.Empty(catalog.Active());
+        Assert.NotEqual(version, catalog.Version);
+    }
+
+    [Fact]
+    public void Ui_panels_must_belong_to_an_owned_perk_and_pass_import_validation()
+    {
+        var catalog = new PerkCatalog(["*"]);
+        var panels = new UiPanelRegistry(catalog);
+        catalog.Offer("perks", [new PerkDescriptor("scanner", "Scanner", "")]);
+
+        Assert.False(panels.Offer("bots", "scanner", "{}", out _));
+        Assert.False(panels.Offer("perks", "scanner", "{ not json", out var error));
+        Assert.NotNull(error);
+        Assert.Null(panels.Find("scanner"));
+    }
+
+    [Fact]
+    public void A_plugin_owns_at_most_32_perks_however_often_it_offers_new_ones()
+    {
+        var catalog = new PerkCatalog(["*"]);
+        for (var batch = 0; batch < 5; batch++)
+        {
+            catalog.Offer("perks", [.. Enumerable.Range(0, 32).Select(i => new PerkDescriptor($"p{batch}-{i}", "P", ""))]);
+        }
+
+        Assert.Equal(32, catalog.All().Count);
+        catalog.RemoveOwner("perks");
+        Assert.Empty(catalog.All());
+    }
+}

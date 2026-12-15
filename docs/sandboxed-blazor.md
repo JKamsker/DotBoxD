@@ -4,6 +4,8 @@
 Interactive Server renderer. It consumes exactly the same `UiPackage`, restricted kernels,
 `UiSession`, versioned state, remote endpoints, host bindings, and structural policy as Avalonia.
 The [Blazor host example](../samples/SandboxedUi/BlazorHost) reuses the existing plugin executable.
+The [DotArena showcase](../showcases/DotArena/README.md) embeds a plugin-contributed panel (the Scanner perk) in a
+live game page.
 Blazor Hybrid can embed the same component with host-managed session/process lifetimes; it has
 no JavaScript bridge. The server owns the authoritative session; arbitrary plugin assemblies are never downloaded to a browser.
 

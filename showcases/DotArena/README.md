@@ -1,0 +1,302 @@
+# DotArena
+
+A minimal multiplayer arena game that exists to show DotBoxD in a real, interactive setting
+([issue #1615](https://github.com/JKamsker/DotBoxD/issues/1615)). Every player is a dot with a hidden power.
+Perks and bots are **out-of-process plugins**. Their game logic runs either in their own worker process or
+host-side as **verified, budgeted sandboxed IR**, never as plugin code inside the host.
+
+```bash
+dotnet run -c Release --project showcases/DotArena/src/DotArena.Server
+```
+
+The server prints two URLs:
+
+```text
+[dotarena] play:     http://localhost:5180/
+[dotarena] operator: http://localhost:5180/operator.html#token=<random admin token>
+```
+
+Open the play URL in a few browser tabs to get several players. Open the operator URL to start, stop, crash or
+restart plugins, approve perks, change bot counts, switch the bots' sensing mode, and run the execution-mode
+comparison.
+
+## Game rules
+
+- Everyone looks the same. Your own power is the only number you see.
+- Power grows passively by **+2/s**.
+- Click a dot inside your attack range to attack it. Every attack starts a **3 s** cooldown, shown as a ring.
+- Combat between attacker power **A** and defender power **D**:
+
+| Outcome | Attacker | Defender |
+|---|---|---|
+| `A > D` | `A + floor(0.25·D)` | dies, respawns after 5 s |
+| `A ≤ D` | `floor(0.5·A)` | `D − floor(0.2·A)` |
+
+- Concurrent attacks are resolved by the host in arrival order, one command queue per tick.
+- Public cues only: *cooling down*, *recently fought* and *just spawned*. Strength is never visible through size,
+  colour or the wire protocol (see `Clients/FrameWriter.cs`; `FramePrivacyTests` asserts it).
+- Pick up to two perks. Changes during combat (within 5 s of a fight) are deferred until the lock passes or
+  you respawn.
+
+| Perk | Effect | Where it runs |
+|---|---|---|
+| Speedster | +40 % speed, −25 % growth | host, sandboxed IR result hook |
+| Rapid Strike | −33 % cooldown (min 1 s) | host, sandboxed IR result hook |
+| Adrenaline | +30 % speed for 3 s after a fight | host, sandboxed IR result hook (situational) |
+| Armor | surviving defender takes half damage | host, sandboxed IR combat hook |
+| Piercing | failed attacks deal +10 points of damage | host, sandboxed IR combat hook |
+| Scanner | shows *weaker / similar / stronger* hints nearby, plus a sandboxed UI panel | host, server extension (pushdown) + sandboxed UI |
+
+Bots: **Hunter** chases recently fought or freshly spawned dots. **Coward** flees whatever is nearest.
+**Opportunist** pounces on dots that just survived a fight, using a host-filtered event subscription. Neutral
+*drifters* are host-side filler, not plugins.
+
+## Layout
+
+```text
+showcases/DotArena/
+  src/DotArena.Engine/          deterministic simulation, no DotBoxD dependency (the "game")
+  src/DotArena.Contracts/       the plugin-facing world interface, hooks, events, capabilities, IPC DTOs
+  src/DotArena.Server/          ASP.NET Core host: game loop, plugin hosting, player sockets, operator API, UI
+  plugins/DotArena.Plugins.Perks/   perk rules, Scanner pushdown kernel, Scanner UI panel, unauthorized probe
+  plugins/DotArena.Plugins.Bots/    bot behaviors, target-selection pushdown kernel, combat reaction
+  tests/DotArena.Tests/         engine rules, privacy, authorization, policy and catalog tests
+```
+
+## Architecture
+
+```text
+ Browser (players)          Browser (operator)
+   │ WebSocket /ws            │ HTTP /api/operator/* (X-Admin-Token)
+   ▼                          ▼
+┌───────────────────────────── DotArena.Server (host process) ─────────────────────────────┐
+│ PlayerSocket ─► command queue ─► ArenaWorld.StepAsync (20 Hz, single writer) ─► snapshot │
+│                                    │  perk stat / combat queries                          │
+│                                    ▼                                                      │
+│                 PerkHookRules ─► PluginServer.Hooks.FireAsync  ◄── verified IR (perks)   │
+│ GameLoop ─► Subscriptions.Publish(CombatResolvedEvent) ──filter IR──► bots worker         │
+│ ArenaWorldAccess (IArenaWorld) ◄── RPC calls / server-extension IR, gated by capabilities │
+│ PluginSupervisor ×2: launch in the OS sandbox, connect, kill, clean up owned state        │
+└──────────────┬───────────────────────────────────────────────┬───────────────────────────┘
+  one channel  │ (control, world, registry)   one channel  │ (control, world, registry)
+               ▼                                               ▼
+  ┌─ OS sandbox ───────────────────┐              ┌─ OS sandbox ───────────────────┐
+  │ DotArena.Plugins.Perks (worker)│              │ DotArena.Plugins.Bots (worker) │
+  └────────────────────────────────┘              └────────────────────────────────┘
+```
+
+Each worker runs in DotBoxD.Isolation's OS sandbox: a Less Privileged AppContainer inside a Job Object on
+Windows, bubblewrap inside a cgroup on Linux. It has no network, sees only the .NET runtime and its own
+directory, cannot start child processes, and the OS caps its memory. The channel is the worker's standard
+input and output, authenticated by a per-launch secret before any RPC is accepted. `DotArena:WorkerIsolation`
+selects `Auto` (the default: sandbox when the machine has one, else a plain process, still reached only through its
+authenticated standard streams, with a warning on the operator page), `Required` (never start an unsandboxed worker) or `Off`. Linux needs bubblewrap
+and a delegated cgroup v2 parent in `DOTBOXD_WORKER_CGROUP_PARENT`; see
+[`samples/CapabilityBroker`](../../samples/CapabilityBroker/README.md) for a setup.
+
+### Where each piece of code runs
+
+| Code | Written in | Runs in |
+|---|---|---|
+| `PerkRules` (`.On<…>().Where(…).Register(…)`) | plugin project | **host**, as verified IR, on every stat refresh / combat |
+| `ScannerKernel` (`[ServerExtension]`) | plugin project | **host**, as verified IR, one call per scan round |
+| `ScannerPanel` (`UiBuilder` + `[UiLocalHandler]`) | plugin project | **host**, validated UI package + IR handlers, rendered by Blazor |
+| `TargetSelectionKernel` (`[ServerExtension]`) | plugin project | **host**, as verified IR, in pushdown mode |
+| `Reactions` filter and projection (`.Where(e => !e.DefenderKilled).Select(e => new WeakenedSighting(…))`) | plugin project | **host**, as IR; only the projected sighting goes to the worker |
+| `Reactions` body (`RunLocal`), `BotBrains`, `BotLoop` | plugin project | **bots worker process** |
+| `UnauthorizedProbe` | plugin project | worker + host; both attempts are denied |
+| Combat, movement, growth, respawn, perk composition | `DotArena.Engine` | host, plain C# |
+
+## DotBoxD features shown
+
+| Feature | Where |
+|---|---|
+| **Call**: typed RPC from worker to host | `IArenaWorld` (`Contracts/World`), served by `Plugins/Services/ArenaWorldAccess.cs`; bots in per-entity and batched modes |
+| **React**: host-filtered event subscription | `plugins/…Bots/Runtime/Reactions.cs`, published by `Game/GameLoop.cs` |
+| **Extend**: server extension (pushdown) | `ScannerKernel`, `TargetSelectionKernel`; installed in `Plugins/Services/ArenaControlService.cs` |
+| Result hooks with host-side composition | `Contracts/Hooks/PerkHooks.cs`, `plugins/…Perks/Perks/PerkRules.cs`, `Plugins/Hosting/PerkHookRules.cs` (answers bounded to ±100, then clamped) |
+| Capabilities: allow and deny | `Contracts/World/ArenaCapabilities.cs`, `Plugins/Hosting/ArenaPolicy.cs` (grants only what the IR needs *and* the plugin is allowed), `Plugins/Services/ArenaGatekeeper.cs` (RPC side) |
+| Resource budgets | `Plugins/Hosting/ArenaPolicy.cs` (`ArenaLimits`): per-run budgets by kind (perk hooks 20 k fuel / 10 ms, subscription filters 50 k / 50 ms, server extensions 5 M / 2 s), plus the protections in [Bad and malicious plugins](#bad-and-malicious-plugins) |
+| Plugin lifecycle | `Plugins/Lifecycle/PluginSupervisor.cs`: start, graceful stop, kill (crash), restart; owned perks, bots and panels are withdrawn on disconnect |
+| Sandboxed UI | `plugins/…Perks/Scanner/ScannerPanel.cs`, `Plugins/State/UiPanelRegistry.cs`, `Components/PluginPanel.razor` |
+| Operator metrics | `Operator/ArenaMetrics.cs`, `Plugins/Lifecycle/CountingTransport.cs` (bytes and frames at the transport) |
+
+### Capability grants
+
+| Capability | perks | bots | Meaning |
+|---|:-:|:-:|---|
+| `arena.dot.read.handle` | ✓ | ✓ | `Dots.Get(id)` handle |
+| `arena.dot.read.nearby` | ✓ | ✓ | ids near an observer, radius-capped |
+| `arena.dot.read.public` | ✓ | ✓ | public cues only, never power |
+| `arena.scan.reveal` | ✓ | | publish a strength band, only for a Scanner holder and only for a perk the plugin owns |
+| `arena.bot.read.self` / `.sense` / `arena.bot.write.intent` | | ✓ | own bots only |
+| `arena.admin.read.power` | ✗ | ✗ | exact power; never granted. The perks plugin tries it on purpose, and both the sandboxed and the RPC attempt show up as denials in the operator panel |
+
+## Execution-mode comparison
+
+The bots plugin can sense in three modes, switchable live from the operator panel:
+
+1. **Per-entity RPC**: per bot, `GetSelfAsync` + `NearbyAsync` + one `GetPublicAsync` per neighbour.
+2. **Batched RPC**: one `SenseBatchAsync` per 64 bots. The host returns raw public state, and selection runs in the worker.
+3. **Pushdown**: one `SelectTargetsAsync` per 64 bots. The selection loop runs host-side as sandboxed IR, and only
+   the selections come back.
+
+**Run comparison** pauses the simulation so all three modes see the identical world. It runs a warm-up pass,
+then N timed passes per mode. Each mode's selections get an FNV checksum, and the host marks the run *identical*
+only if every mode produced the same selections. Timings are measured in the bot worker. Round trips are counted
+by the worker; bytes and frames are counted at the host transport.
+
+Measured on an Intel Core Ultra 9 285H (16 logical CPUs), Windows 11, .NET 10.0.15, Release, local named
+pipes, 10 passes per mode:
+
+| Bots | Per-entity RPC | Batched RPC | Pushdown |
+|---:|---|---|---|
+| 28 | 12–19 ms/pass, 150–240 round trips | 0.45–0.65 ms/pass, 1 round trip | 12–17 ms/pass, 1 round trip |
+| 166 | 56–126 ms/pass, 1 067–2 406 round trips | 1.5–3.5 ms/pass, 3 round trips | 49–106 ms/pass, 3 round trips |
+
+(Ranges are across repeated runs. The world, and therefore the neighbour count, changes between runs.)
+
+**What this shows.** All three modes always produced identical selections. On a local pipe, **batched RPC is
+clearly the fastest** here. Pushdown removes almost all round trips, but each bot still costs the kernel several
+sandboxed host-binding calls (`GetSelfAsync`, `NearbyAsync`, `GetPublicAsync` per neighbour). Each call pays
+for value marshalling and a capability check, so pushdown lands close to per-entity RPC in wall time. Pushdown
+does keep the selection logic and its intermediate data on the host: the wire carries one selection per bot
+instead of every neighbour's public state. This showcase does not measure high-latency links, where saving
+round trips would matter more. Use the operator panel to measure your own setup instead of trusting a
+headline number.
+
+## Stress scenario (engine only)
+
+```bash
+dotnet showcases/DotArena/src/DotArena.Server/bin/Release/net10.0/DotArena.Server.dll --headless --entities 100,1000,5000 --ticks 600
+```
+
+Same machine as above, seed 1615, 600 measured ticks after 100 warm-up ticks, drifters attacking each other:
+
+| Entities | mean ms/tick | p95 | p99 | max | sustainable ticks/s | attacks |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 0.068 | 0.125 | 0.255 | 1.0 | 14 676 | 185 |
+| 1 000 | 0.508 | 1.126 | 1.889 | 3.0 | 1 969 | 3 253 |
+| 5 000 | 1.682 | 4.188 | 16.556 | 20.9 | 595 | 16 381 |
+
+The target is 20 ticks/s (a 50 ms budget). With 5 000 entities p99 stays well inside the budget, and the tail
+comes from the busiest combat ticks. These are host simulation numbers without plugin hooks. Live hook cost
+is shown in the operator panel (*perk hook calls / total ms*).
+
+## Verifying it
+
+```bash
+dotnet test showcases/DotArena/tests/DotArena.Tests -c Release
+dotnet showcases/DotArena/src/DotArena.Server/bin/Release/net10.0/DotArena.Server.dll --smoke
+```
+
+The smoke run (also run in CI on Windows) launches both workers without a web server. It checks:
+
+- the Speedster and Armor IR rules
+- Scanner pushdown hints
+- both capability denials
+- live bot steering via Call and React
+- the comparison producing identical selections
+- killing the bots worker while the game keeps running, then restarting it
+- a graceful perks stop that reverts every modifier
+
+Pass e.g. `--DotArena:Bots:hunter=150` to run it with more bots.
+
+## Writing a new perk
+
+1. Add a descriptor to `plugins/…Perks/Perks/PerkCatalog.cs`, for example `new("berserk", "Berserk", "…")`.
+2. Add a rule in `PerkRules.cs`. It is ordinary C# that the analyzer lowers to IR:
+
+   ```csharp
+   hooks.On<PerkCombatContext>()
+       .Where(c => c.PerkId == "berserk" && c.IsAttacker && c.AttackerWon)
+       .Register(c => new PerkCombatResult { Success = true, KillRewardPoints = 10 }, priority: 10);
+   ```
+
+3. Build and restart the perks plugin from the operator panel. The perk shows up for approval and players can
+   equip it.
+
+The host decides when the hook fires and how answers compose. It bounds each answer and clamps the sum to the
+ranges in `ArenaConfig`. A buggy or hostile rule can at worst produce a clamped modifier for its own perk. It
+cannot read power it was not given, and it cannot slow the game down (see the next section).
+
+## Writing a new bot behavior
+
+1. Add a name to `BotBrains.All` and a branch in `BotBrains.Decide`. The decision gets one `BotSelection`
+   (own position and power, chosen target, nearest dot) and returns a `BotIntent`.
+2. The host spawns bots for every registered behavior at the count the operator sets, and despawns them when
+   the plugin disconnects. Intents for bots the plugin does not own are dropped, and attacks go through the
+   same validation as a human's.
+
+## Bad and malicious plugins
+
+A plugin may be buggy, slow, or written to hurt the host. None of that should cost other players their game.
+DotArena assumes the worst about everything a plugin sends or installs and bounds it. A plugin that misbehaves
+can only degrade its own features, and one that keeps overusing the host is stopped.
+
+| What a plugin could try | What bounds it |
+|---|---|
+| A perk rule that loops or is slow, inside the 20 Hz tick | Each hook run gets 20 k fuel, 16 host calls and 5 ms, and a plugin may install at most 8 hooks. All hooks together get 10 ms per tick (`PerkTickBudget`). After that the engine keeps the remaining dots' modifiers, refreshes them on a later tick, and resolves the rest of the tick's fights with base rates. |
+| Answering for another plugin's perks (a catch-all hook with a high priority) | Only the plugin that owns a perk may answer for it: `PerkHookRules` passes DotBoxD's `ResultHookDispatchOptions.KernelFilter`, which admits only kernels installed by the perk owner's session, whatever the other hooks' priority. |
+| A perk hook that waits on the plugin process (`RegisterLocal` / `RunLocal` on a hook) | Rejected at install. Hooks must be fully sandboxed because the tick must never wait for a plugin. |
+| An expensive subscription filter, or a plugin that never answers its `RunLocal` pushes | 50 k fuel and 50 ms per filter run. Each push times out after 2 s (`WireOptions.LocalPushTimeout`). DotBoxD keeps at most 64 deliveries in flight per subscription and drops the rest for that plugin only (`SubscriptionOverflowException`). |
+| Heavy pushdown calls in parallel | 5 M fuel and 2 s per run, arguments of at most 64 KB checked before decoding. At most 2 runs per plugin at once, at most 8 concurrent requests and 8 MB of buffered requests per connection. |
+| Calling often instead of calling heavily | A cost guard (`Plugins/Lifecycle/PluginCostGuard.cs`) sums, every second, the sandbox time and failed runs of the plugin's kernels (`InstalledKernel.Usage`), the host time of its installs, and the host time spent serving its direct world calls. After 3 seconds in a row over 500 ms or 100 failures, or more than 3 s in any 10 s (so resting a second between bursts does not reset anything), the plugin is stopped and shown as **Quarantined**. Only the bot plugin answering an operator-requested comparison is exempt, and only while that comparison is pending. |
+| Installing many kernels or huge packages | Limits sized to what the real plugins need: at most 12 kernels and 8 hooks per session, 32 install attempts counting failed ones, 32 K characters and 32 functions per package (the real packages are 2-7 KB with 1-2 functions). |
+| Pinning host memory through live settings | At most 8 live settings per package and per update, 1 024 characters per value, checked before the value is stored. |
+| Deep or huge IR | DotBoxD rejects call chains deeper than 256 functions before any recursive analysis (`E-CALL-DEPTH`), so a crafted package cannot overflow the host's stack while it is validated. |
+| Flooding intents, sensing calls or registrations | Intents are coalesced to the latest per bot and applied once per tick. Sensing ignores repeated ids and takes at most 256 per call. A plugin registers at most 16 bot behaviors, 32 perks, one panel per perk, and only the three known sensing modes are recorded. Offers (perks, panels, bot behaviors) are limited to 2 per second and world scans to 10 per second per plugin, and only a plugin granted bot intent can own bot behaviors. |
+| Making the host resend data to every player | Re-offering unchanged perks does not bump the catalog version, and the catalog is serialized once per version for all players. Re-offering an identical UI panel keeps its generation, so viewers do not reinstall it; a panel that fails to install for a viewer is not retried until the plugin offers a new one, and each panel refresh runs with 16 host calls and 25 ms. |
+| Flooding the log or stdout | Every operator log line is cut to 300 characters. Each source (a plugin, or a host prefix) keeps its own newest lines and may add 10 per second, so one plugin cannot push other plugins' or the host's lines out; perk faults are attributed to the perk's owner. Stdout is read with a fixed buffer and cut at 1 KB per line (a newline-free stream cannot grow host memory), and 20 lines per second are kept. Plugin-supplied ids are trimmed before they are logged and never echoed back. |
+| Holding RPC handles | `IDot` handles are disposable and released on dispose. Each connection holds at most 1 024, and all are dropped on disconnect. A handle needs the dot-handle capability and an id of at most 64 characters, so 1 024 handles stay small. |
+| Un-pausing the world | Only the plugin that drives bots can finish a comparison, only once, and only a comparison pause; an operator pause is never lifted by a plugin. The pause also ends by itself after 30 s. |
+| The worker process itself (memory, files, network, child processes, CPU) | Runs in the OS sandbox (see [Architecture](#architecture)): memory capped at 1 GB by the OS, no network, no files outside the runtime and its own directory, no child processes, below-normal priority so it cannot take CPU from the game loop. A plain worker (no sandbox available) has its memory sampled each second and is quarantined over the cap. |
+| Connecting in another plugin's place | There is no named pipe to find: every worker, sandboxed or not, is reached only through its own standard streams after it proves a secret generated for that launch. |
+| Finishing comparisons, or flooding them | `CompleteComparisonAsync` needs the bot-intent capability and is rate-limited; only the pending comparison can be finished, once. |
+
+`tests/DotArena.Tests/Server/Security/PluginAbuseTests.cs`, `PluginFloodTests.cs`, `WorkerContainmentTests.cs` and
+`Engine/Perks/PerkBudgetTests.cs` pin these bounds; the smoke run fails if the sandbox is available but a worker
+started outside it.
+
+Browsers are untrusted too: anyone can load the page. `Clients/` bounds what an anonymous client can make the
+server hold:
+
+| What a browser could try | What bounds it |
+|---|---|
+| Loading the page in a loop to mint player tokens | Unused tokens expire after 2 minutes and at most 4 096 are kept; the oldest go first. |
+| Joining many players | At most 64 players (`DotArena:MaxPlayers`) and 8 per client address (`MaxPlayersPerAddress`). The recorded tick time includes building every player's frame, so the operator sees the real cost. |
+| Opening many WebSockets or Blazor circuits | At most 512 long-lived connections in total and 16 per address (`MaxConnections`, `MaxConnectionsPerAddress`); more get 429. |
+| Never reading frames | The 4-frame queue drops the oldest frame; a player whose queue stays full for 30 frames (3 s) is disconnected. |
+| Opening the plugin panel many times from one page | One live panel (and its sandbox) per player; other circuits for the same token show "open in another tab". |
+| Bad messages, floods, script in names | Messages over 1 KB close the socket, inputs are limited to 60 per second, names are cut to 16 letters and digits, and every client renders text with `textContent` or canvas `fillText`, never as HTML. |
+
+Known remaining limits:
+
+- DotBoxD shares one 64-entry compiled-code cache per sandbox host. The per-session kernel cap keeps DotArena
+  under it; a host with many plugins needs the framework to keep each installed kernel's compiled code itself.
+- RPC arguments are decoded before the host's own checks run, so a large request costs a decode up to the 8 MB
+  inbound limit before it is rejected.
+
+## DotBoxD issues found and fixed
+
+Building this showcase found these DotBoxD issues. They are fixed in DotBoxD itself, so the showcase uses the
+plain framework API:
+
+- **The generated facade hid its connection.** `[GeneratePluginServer]` facades now expose `ControlPlane` and
+  `Connection`. The host provides `IArenaPluginRegistry` on the same connection as the control plane and the
+  world, and the plugins get it with `server.Connection!.Get<IArenaPluginRegistry>()`.
+- **A long hold died at the request timeout.** The facade's `HoldUntilShutdownAsync` now re-issues the hold when
+  the bidirectional client's 10 s request timeout expires on a live connection. The workers wait on it
+  (`PluginLifetime.UntilShutdown`), and the host releases it for a graceful stop.
+- **Sub-service handles could not be released.** RPC already released a handle whose interface extends
+  `IAsyncDisposable`, but the sandbox host-binding registration rejected such interfaces. It now skips the
+  lifetime members, so `IDot : IAsyncDisposable` works for RPC and pushdown alike. Callers write
+  `await using var dot = server.Dots.Get(id);`.
+- **`Select(e => new Record(…))` failed on a generated registry.** The analyzer couldn't resolve the
+  constructor because the registry type is generated in the same compilation. It now picks it by shape, and
+  `Reactions` projects to a `WeakenedSighting` host-side.
+- **Subscription delivery was unbounded**, and the host had no per-kernel cost figure. Both are fixed; see the
+  previous section.
+
+Not included: a recorded GIF or video, and a Linux CI run of the end-to-end smoke (unit tests run on both
+OSes).

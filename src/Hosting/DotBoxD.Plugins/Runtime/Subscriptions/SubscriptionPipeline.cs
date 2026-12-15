@@ -68,7 +68,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
             }
 
             kernel.ValidateFor(_adapter);
-            _handlerSet.Add(kernel, async (e, rawContext, context) =>
+            _handlerSet.AddBounded(kernel, async (e, rawContext, context) =>
             {
                 if (await shouldInvoke(e, context).ConfigureAwait(false))
                 {
@@ -211,7 +211,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         ThrowIfDisposed();
         kernel.ValidateFor(_adapter);
         ThrowIfDisposed();
-        _handlerSet.Add(kernel, (e, rawContext, _) => kernel.InvokeAsync(_adapter, e, rawContext.CancellationToken));
+        _handlerSet.AddBounded(kernel, (e, rawContext, _) => kernel.InvokeAsync(_adapter, e, rawContext.CancellationToken));
         return this;
     }
 
@@ -221,7 +221,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         ThrowIfDisposed();
         pool.ValidateFor(_adapter);
         ThrowIfDisposed();
-        _handlerSet.Add(pool, (e, rawContext, _) => pool.InvokeAsync(_adapter, e, rawContext.CancellationToken));
+        _handlerSet.AddBounded(pool, (e, rawContext, _) => pool.InvokeAsync(_adapter, e, rawContext.CancellationToken));
         return this;
     }
 
@@ -249,7 +249,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         }
 
         ThrowIfDisposed();
-        _handlerSet.Add(kernel, (e, rawContext, _) =>
+        _handlerSet.AddBounded(kernel, (e, rawContext, _) =>
             Hooks.LocalCallbackProjection.PushAsync(kernel, _adapter, e, rawContext, wholeEvent, subscriptionId, push));
         return this;
     }

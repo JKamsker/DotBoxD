@@ -6,5 +6,5 @@
   "maxLinesHard": 500,
   "maxSoftLimitViolations": 24,
   "maxPartFileCount": 0,
-  "maxSourceMultiFilePartialTypeCount": 66
+  "maxSourceMultiFilePartialTypeCount": 65
 }

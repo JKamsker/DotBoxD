@@ -79,11 +79,20 @@ internal sealed class RecordingGamePluginControlService : IGamePluginControlServ
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>How many hold calls fail with a request timeout before one waits for shutdown.</summary>
+    public int HoldTimeouts { get; set; }
+
     public ValueTask HoldUntilShutdownAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         Calls.Add("hold");
         _holdStarted.TrySetResult();
+        if (HoldTimeouts > 0)
+        {
+            HoldTimeouts--;
+            return ValueTask.FromException(new DotBoxD.Services.Exceptions.ServiceTimeoutException("Request timed out."));
+        }
+
         return new ValueTask(_shutdown.Task.WaitAsync(ct));
     }
 

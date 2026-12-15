@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The DotArena SDK: the only assembly both the trusted host and untrusted plugin workers reference.
+       It declares the world surface ([RpcService] + [HostBinding]), hook contexts/results, events, and the
+       control-plane contract. It contains no game logic. -->
+  <ItemGroup>
+    <PackageReference Include="MessagePack" ExcludeAssets="analyzers" />
+    <PackageReference Include="MessagePackAnalyzer" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Services/DotBoxD.Services/DotBoxD.Services.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/CodeGeneration/DotBoxD.Services.SourceGenerator/DotBoxD.Services.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Kernels/DotBoxD.Kernels/DotBoxD.Kernels.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Hosting/DotBoxD.Plugins/DotBoxD.Plugins.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Isolation/DotBoxD.Isolation/DotBoxD.Isolation.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+</Project>

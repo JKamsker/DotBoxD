@@ -1,0 +1,101 @@
+@implements IAsyncDisposable
+@inject ArenaRuntime Runtime
+
+@* Hosts the Scanner plugin's sandboxed UI for the player bound to Token. Rendering is done by the trusted
+   DotBoxDUi component; the plugin only supplied a data-only UiPackage. *@
+<div class="plugin-panel">
+    @if (_viewer is null)
+    {
+        <div class="muted">@_status</div>
+    }
+    else
+    {
+        <DotBoxDUi Session="_viewer.Session" User="_viewer.User" Authorizer="_viewer.Authorizer" />
+    }
+</div>
+
+@code {
+    private const string ScannerPerk = "scanner";
+    private readonly CancellationTokenSource _lifetime = new();
+    private ViewerPanelSession? _viewer;
+    private long _failedGeneration = -1;
+    private string _status = "Equip Scanner to see its plugin panel.";
+
+    [Parameter]
+    public string Token { get; set; } = "";
+
+    protected override void OnInitialized() => _ = LoopAsync();
+
+    private async Task LoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            do
+            {
+                await ReconcileAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+            while (await timer.WaitForNextTickAsync(_lifetime.Token));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task ReconcileAsync()
+    {
+        var player = Runtime.Players.FindByToken(Token);
+        var panel = Runtime.Panels.Find(ScannerPerk);
+        var equipped = player is not null &&
+            Runtime.World.Snapshot.TryGet(player.Id, out var me) &&
+            me.Loadout.Contains(ScannerPerk, StringComparer.Ordinal);
+        // One live panel per player: a second circuit for the same token (another tab, or a script opening many) waits.
+        var claimed = player is not null && player.TryClaimPanel(this);
+        var wanted = equipped && claimed && panel is not null && Runtime.Perks.IsActive(ScannerPerk);
+
+        if (_viewer is not null && (!wanted || _viewer.Generation != panel!.Generation || _viewer.Session.IsDisconnected))
+        {
+            await _viewer.DisposeAsync();
+            _viewer = null;
+        }
+
+        _status = panel is null ? "Scanner plugin offline."
+            : player is not null && !claimed ? "The plugin panel is open in another tab."
+            : "Equip Scanner to see its plugin panel.";
+        // A package this viewer already failed to install is not retried until the plugin offers a new one.
+        if (wanted && _viewer is null && panel!.Generation == _failedGeneration)
+        {
+            _status = "Panel rejected by host.";
+        }
+        else if (wanted && _viewer is null)
+        {
+            try
+            {
+                _viewer = await ViewerPanelSession.CreateAsync(Runtime, panel!, player!.Id, _lifetime.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _failedGeneration = panel!.Generation;
+                _status = "Panel rejected by host: " + ex.Message;
+                Runtime.Metrics.Fault("ui panel", ex.Message);
+            }
+        }
+        else if (_viewer?.RefreshEventId is { } refresh)
+        {
+            await _viewer.Session.DispatchAsync(refresh, _lifetime.Token);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _lifetime.CancelAsync();
+        Runtime.Players.FindByToken(Token)?.ReleasePanel(this);
+        if (_viewer is not null)
+        {
+            await _viewer.DisposeAsync();
+        }
+
+        _lifetime.Dispose();
+    }
+}

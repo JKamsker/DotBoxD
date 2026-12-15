@@ -116,6 +116,49 @@ Services, Kernels, and Pushdown.
   when class-shaped live state is registered instead of cloning the registry on every input build or flush. Registrations
   made during a synchronization become visible on the next pass, callbacks remain outside the registration lock, and
   `AsyncSet` deferred-action lists remain caller-owned.
+- **Generated plugin facade exposes its connection:** `[GeneratePluginServer]` facades now expose
+  `ControlPlane` (the typed control-service proxy) and `Connection` (the `RpcPeerSession` opened by
+  `StartAsync`), so a plugin can call its own control-service methods or further `[RpcService]` contracts
+  the host provides on the same connection. `ControlPlane` and `Connection` are now reserved world member
+  names. `HoldUntilShutdownAsync` re-issues the hold when the connection's request timeout expires while the
+  connection is still up, so it lasts until the host releases it or the connection drops.
+- **Record projections on same-compilation generated registries:** a remote `Select(e => new Record(...))`
+  on a registry generated in the same compilation (for example `server.Subscriptions` of a local
+  `[GeneratePluginServer]`) now lowers. The registry type does not exist yet while the generator runs, so the
+  constructor is chosen by shape (accessible, non-copy, matching arity and argument names) and field types are
+  still checked against the lowered values; a mismatch fails closed with `DBXK111`.
+- **Disposable sub-service handles work with host bindings:** an `[RpcService]` handle interface may extend
+  `IAsyncDisposable`/`IDisposable` so RPC callers can release the host-side instance; `AddBindingsFrom` now
+  skips those lifetime members instead of rejecting the contract. The instance-registry limit error explains
+  how to release handles.
+- **Bounded subscription delivery:** each plugin-owned subscription handler and event-index entry now has at
+  most 64 deliveries in flight. Further events are dropped for that handler only and reported to
+  `onSubscriptionFault` as the new `SubscriptionOverflowException`, so a plugin that stops answering
+  `RunLocal` pushes, or is slower than the publish rate, cannot grow the host's pending work without bound.
+  Host handlers (`InvokeHostHandler`) are unchanged.
+- **Per-kernel execution cost:** `InstalledKernel.Usage` (`KernelExecutionUsage`: executions, failures,
+  cumulative execution time) lets a host attribute sandbox cost to the plugin that installed a kernel and stop
+  one that uses more than its share.
+- **Generated plugin builders connect over any transport:** `[GeneratePluginServer]` builders gain
+  `FromTransport(ITransport)` next to `FromPipeName`, so a plugin can reach its host over, for example, the
+  authenticated standard streams of a DotBoxD.Isolation worker (`WorkerRpcChannel` in a `SingleConnectionTransport`).
+- **Hosts can choose which plugins answer a result hook:** `ResultHookDispatchOptions.KernelFilter` admits
+  installed kernels per dispatch (for example by `InstalledKernel.OwnerId`), so a host whose event concerns an item
+  one plugin owns can ignore every other plugin's hooks, whatever their priority. Host-registered handlers
+  are not affected.
+- **Deep call chains are rejected before analysis:** module validation now measures the static call chain without
+  recursion and rejects chains deeper than 256 functions with `E-CALL-DEPTH`. Before, an untrusted package that
+  chained thousands of tiny functions (well inside the import size limits) overflowed the host's stack while it
+  was being validated, which killed the host process.
+- **Push deadline for remote `RunLocal`:** `WireOptions.LocalPushTimeout` (default 30 s, `Timeout.InfiniteTimeSpan`
+  to disable) cancels a push the plugin does not accept in time and reports it as a `TimeoutException`, so a
+  plugin that stops answering cannot hold a publisher or a delivery slot forever.
+- **Plugin connections cancel abandoned handlers:** the default `PluginConnectionHost` profile now enables
+  inbound request cancellation, so a call the plugin abandons or disconnects from frees its dispatch slot and the
+  connection can drain and dispose the plugin's session.
+- **`PluginSession` ownership checks do not wait for installs:** `Owns` and `TryGetOwned` read a published
+  snapshot instead of taking the install lock, so calls that check ownership no longer block thread-pool threads
+  while another install validates and prepares a package.
 - **Documentation & repo polish:** new top-level README, `docs/` information architecture
   (getting-started, concepts, security, reference, contributing), `SECURITY.md`, `CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, and GitHub repo metadata files.

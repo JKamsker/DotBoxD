@@ -87,9 +87,25 @@ internal static partial class PluginServerFacadeEmitter
         PluginServerXmlDocumentation.AppendSummary(
             builder,
             "    ",
-            "Waits for the remote host to signal shutdown after the generated plugin server has started.");
+            "Waits for the remote host to signal shutdown after the generated plugin server has started. The hold is re-issued when the connection's request timeout expires while the connection is still up, so it lasts until the host releases it, the connection drops, or the operation is cancelled.");
         builder.AppendLine("    public global::System.Threading.Tasks.ValueTask HoldUntilShutdownAsync(global::System.Threading.CancellationToken cancellationToken = default)");
-        builder.AppendLine("        => RequireControl().HoldUntilShutdownAsync(cancellationToken);");
+        builder.AppendLine("        => HoldUntilShutdownCoreAsync(RequireControl(), cancellationToken);");
+        builder.AppendLine();
+        builder.AppendLine("    private async global::System.Threading.Tasks.ValueTask HoldUntilShutdownCoreAsync(" + model.ControlServiceType + " control, global::System.Threading.CancellationToken cancellationToken)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        while (true)");
+        builder.AppendLine("        {");
+        builder.AppendLine("            try");
+        builder.AppendLine("            {");
+        builder.AppendLine("                await control.HoldUntilShutdownAsync(cancellationToken).ConfigureAwait(false);");
+        builder.AppendLine("                return;");
+        builder.AppendLine("            }");
+        builder.AppendLine("            catch (global::DotBoxD.Services.Exceptions.ServiceTimeoutException) when (!cancellationToken.IsCancellationRequested && _session?.IsConnected != false)");
+        builder.AppendLine("            {");
+        builder.AppendLine("                ThrowIfDisposed();");
+        builder.AppendLine("            }");
+        builder.AppendLine("        }");
+        builder.AppendLine("    }");
         builder.AppendLine();
         PluginServerXmlDocumentation.AppendSummary(
             builder,

@@ -13,9 +13,10 @@ internal static partial class PluginServerFacadeModelFactory
             "Hooks",
             "Subscriptions",
             "WireClient",
+            "ControlPlane", "Connection",
             "StartAsync",
             "RunAsync",
-            "HoldUntilShutdownAsync",
+            "HoldUntilShutdownAsync", "HoldUntilShutdownCoreAsync",
             "Dispose",
             "DisposeAsync",
             "GetOrStartDisposeAsync", "DisposeCoreAsync",
@@ -40,10 +41,7 @@ internal static partial class PluginServerFacadeModelFactory
             "InstallPluginPackageAsync",
             "InstallSubscriptionPackageAsync",
             "InstallServerExtensionPackageAsync",
-            "Equals",
-            "GetHashCode",
-            "GetType",
-            "ToString",
+            "Equals", "GetHashCode", "GetType", "ToString",
         };
 
     internal static bool IsGeneratedReservedMemberName(string name)

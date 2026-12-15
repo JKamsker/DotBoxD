@@ -59,7 +59,9 @@ public sealed class InstanceRegistry : IInstanceRegistry
             if (_count >= _maxInstances)
             {
                 throw new InvalidOperationException(
-                    $"Instance registry limit reached ({_maxInstances}). Release unused instances before registering new ones.");
+                    $"Instance registry limit reached ({_maxInstances}). Release unused instances before registering new ones: " +
+                    "a sub-service interface that extends IAsyncDisposable or IDisposable is released when the client disposes its proxy; " +
+                    "any other sub-service instance lives until the connection closes.");
             }
 
             var id = Guid.NewGuid().ToString("N");

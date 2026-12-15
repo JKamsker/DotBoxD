@@ -144,6 +144,10 @@ internal sealed class ResultHookSlot<TEvent, TContext>
         where TResult : struct, IHookResult
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (options.KernelFilter is { } admit && entry.Kernel is { } kernel && !admit(kernel))
+        {
+            return null;
+        }
 
         IHookResult? result;
         try

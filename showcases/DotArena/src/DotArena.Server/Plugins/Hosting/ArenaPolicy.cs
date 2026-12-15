@@ -1,0 +1,132 @@
+using DotBoxD.Kernels;
+using DotBoxD.Kernels.Policies;
+using DotBoxD.Kernels.Sandbox;
+
+namespace DotArena.Server.Plugins.Hosting;
+
+/// <summary>
+/// Least-privilege sandbox policy for one installed package. The host recomputes what the verified IR requires
+/// (<c>PluginServer.GetRequiredCapabilities</c>) and grants a capability only if the plugin's configured grants
+/// also allow it. Anything else — notably exact power — is simply not granted, so installation fails closed and
+/// the operator panel records the denial. Every package is fuel-, host-call- and wall-time-bounded.
+/// </summary>
+public static class ArenaPolicy
+{
+    public static SandboxPolicy For(PluginGrants grants, IReadOnlyList<string> required, SandboxBudget budget)
+    {
+        var builder = SandboxPolicyBuilder.Create()
+            .GrantLogging()
+            .WithFuel(budget.Fuel)
+            .WithMaxHostCalls(budget.MaxHostCalls)
+            .WithMaxListLength(4096)
+            .WithMaxTotalCollectionElements(budget.MaxCollectionElements)
+            .WithWallTime(budget.WallTime);
+
+        foreach (var capability in required.Distinct(StringComparer.Ordinal))
+        {
+            if (string.Equals(capability, RuntimeCapabilityIds.Async, StringComparison.Ordinal))
+            {
+                builder.AllowRuntimeAsync();
+            }
+            else if (grants.Allows(capability))
+            {
+                builder.Grant(capability, new { }, EffectOf(capability));
+            }
+        }
+
+        return builder.Build();
+    }
+
+    /// <summary>Capabilities <paramref name="required"/> lists that <paramref name="grants"/> will not grant.</summary>
+    public static IReadOnlyList<string> Missing(PluginGrants grants, IReadOnlyList<string> required)
+        => [.. required.Where(c => c != RuntimeCapabilityIds.Async && !grants.Allows(c)).Distinct(StringComparer.Ordinal)];
+
+    private static SandboxEffect EffectOf(string capability)
+        => capability.Contains(".write.", StringComparison.Ordinal) || capability == ArenaCapabilities.ScanReveal
+            ? SandboxEffect.HostStateWrite
+            : SandboxEffect.HostStateRead;
+}
+
+/// <summary>Per-run sandbox budget for one kind of plugin package.</summary>
+public sealed record SandboxBudget(long Fuel, int MaxHostCalls, long MaxCollectionElements, TimeSpan WallTime);
+
+/// <summary>
+/// Everything that bounds what one plugin can make the host do. Budgets are per kind because the code runs in
+/// different places: perk hooks inside the tick, subscription filters once per published event, and server
+/// extensions on the plugin's own RPC calls. The other limits cap how much a plugin can install, how much of the
+/// host's CPU it may use over time, and how long the host waits for it.
+/// </summary>
+public sealed record ArenaLimits
+{
+    /// <summary>Perk result hooks run inside the tick, so each run gets a tiny budget.</summary>
+    public SandboxBudget Hook { get; init; } = new(20_000, 16, 1_000, TimeSpan.FromMilliseconds(5));
+
+    /// <summary>Subscription filters and projections run once per published event.</summary>
+    public SandboxBudget Subscription { get; init; } = new(50_000, 32, 4_096, TimeSpan.FromMilliseconds(50));
+
+    /// <summary>Server extensions (pushdown) run on the plugin's own calls and may loop over many dots.</summary>
+    public SandboxBudget Extension { get; init; } = new(5_000_000, 100_000, 250_000, TimeSpan.FromSeconds(2));
+
+    /// <summary>Plugin hook time allowed per tick before the engine defers the remaining perk evaluations.</summary>
+    public TimeSpan PerkTickBudget { get; init; } = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>
+    /// Kernels (hooks, subscriptions, extensions) one plugin session may install. Kept low enough that every
+    /// plugin's entrypoints (two per event kernel) fit DotBoxD's shared compiled-code cache of 64 together, so
+    /// one plugin cannot evict another's compiled kernels and force recompiles.
+    /// </summary>
+    public int MaxKernelsPerSession { get; init; } = 12;
+
+    /// <summary>Largest argument payload a server-extension call may carry; checked before it is decoded.</summary>
+    public int MaxExtensionArgumentBytes { get; init; } = 64 * 1024;
+
+    /// <summary>Memory one worker process may use: enforced by the OS sandbox, or by sampling for a plain worker.</summary>
+    public long WorkerMemoryBytes { get; init; } = 1024L * 1024 * 1024;
+
+    /// <summary>Processes in one isolated worker's sandbox (the dotnet host runs the plugin in-process).</summary>
+    public int WorkerMaxProcesses { get; init; } = 4;
+
+    /// <summary>Install calls one plugin session may make, successful or not. Each one parses and validates a package.</summary>
+    public int MaxInstallAttemptsPerSession { get; init; } = 32;
+
+    /// <summary>
+    /// Largest package JSON the host will parse. The real plugins' packages are 2-7 KB; a limit sized to need keeps
+    /// validation and compilation of a hostile package cheap.
+    /// </summary>
+    public int MaxPackageChars { get; init; } = 32 * 1024;
+
+    /// <summary>IR functions one package may contain (the real packages have 1-2).</summary>
+    public int MaxFunctionsPerPackage { get; init; } = 32;
+
+    /// <summary>Live settings one package may declare, and characters one setting value may hold.</summary>
+    public int MaxLiveSettingsPerPackage { get; init; } = 8;
+
+    public int MaxLiveSettingChars { get; init; } = 1024;
+
+    /// <summary>Perk hooks one plugin session may install (hooks run inside the tick).</summary>
+    public int MaxHooksPerSession { get; init; } = 8;
+
+    /// <summary>Server-extension runs one plugin may have executing at once.</summary>
+    public int MaxConcurrentExtensionCalls { get; init; } = 2;
+
+    /// <summary>Sandbox time per second a plugin's kernels may use; above it, a strike is recorded.</summary>
+    public TimeSpan SandboxTimePerSecond { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Consecutive over-budget seconds after which the plugin is stopped and marked quarantined.</summary>
+    public int CostStrikes { get; init; } = 3;
+
+    /// <summary>Failed sandbox runs per second (for example exhausted budgets) above which a strike is recorded.</summary>
+    public int MaxFailuresPerSecond { get; init; } = 100;
+
+    /// <summary>
+    /// Sustained cost: host time a plugin may use over any <see cref="CostWindow"/>. It catches a plugin that bursts
+    /// just under the strike rule and rests a second in between.
+    /// </summary>
+    public TimeSpan SandboxTimePerWindow { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>The sliding window <see cref="SandboxTimePerWindow"/> is measured over.</summary>
+    public int CostWindow { get; init; } = 10;
+
+    /// <summary>How long the host waits for a plugin to accept a pushed <c>RunLocal</c> event.</summary>
+    public TimeSpan EventPushTimeout { get; init; } = TimeSpan.FromSeconds(2);
+}

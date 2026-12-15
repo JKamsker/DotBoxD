@@ -6,12 +6,7 @@ internal static class PluginServerSetupEmitter
 {
     public static void AppendSetupMembers(StringBuilder builder, PluginServerFacadeModel model)
     {
-        builder.AppendLine("    private enum RecordedInstallKind");
-        builder.AppendLine("    {");
-        builder.AppendLine("        Plugin,");
-        builder.AppendLine("        Subscription,");
-        builder.AppendLine("        ServerExtension");
-        builder.AppendLine("    }");
+        builder.AppendLine("    private enum RecordedInstallKind { Plugin, Subscription, ServerExtension }");
         builder.AppendLine();
         AppendRecordedInstall(builder);
         AppendRecordSetup(builder, model);
@@ -46,6 +41,10 @@ internal static class PluginServerSetupEmitter
                 "Creates a builder that connects to a running game server by named pipe when StartAsync is called.");
             builder.AppendLine("    public static " + model.ClassName + "Builder FromPipeName(string pipeName)");
             builder.AppendLine("        => new((configurePeer, ct) => new global::System.Threading.Tasks.ValueTask<global::DotBoxD.Services.Peer.RpcPeerSession>(global::DotBoxD.Pushdown.Services.RpcMessagePackIpc.ConnectNamedPipeAsync(pipeName, configurePeer, cancellationToken: ct)));");
+            PluginServerXmlDocumentation.AppendSummary(builder, "    ",
+                "Creates a builder that connects over any client transport (for example an isolated worker's standard streams) when StartAsync is called.");
+            builder.AppendLine("    public static " + model.ClassName + "Builder FromTransport(global::DotBoxD.Services.Transport.ITransport transport)");
+            builder.AppendLine("        => new((configurePeer, ct) => new global::System.Threading.Tasks.ValueTask<global::DotBoxD.Services.Peer.RpcPeerSession>(global::DotBoxD.Pushdown.Services.RpcMessagePackIpc.ConnectAsync(transport, configurePeer ?? (static _ => { }), cancellationToken: ct)));");
         }
         PluginServerXmlDocumentation.AppendSummary(
             builder,
