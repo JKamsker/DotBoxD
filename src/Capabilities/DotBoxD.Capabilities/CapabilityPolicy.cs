@@ -39,6 +39,9 @@ public sealed record CapabilityGrant
 
     public bool IsActive(DateTimeOffset now) => ExpiresAt is null || ExpiresAt > now;
 
+    /// <summary>Whether this grant permits every resource and every action.</summary>
+    public bool IsUnscoped => string.Equals(Resource, "*", StringComparison.Ordinal) && Actions.Contains("*");
+
     public bool Allows(string resource, string action)
     {
         if (string.IsNullOrWhiteSpace(resource) ||
@@ -80,9 +83,26 @@ public sealed record CapabilityPolicy
 
     public IReadOnlyList<CapabilityGrant> Grants { get; }
 
-    public CancellationToken RevocationToken { get; internal init; }
+    /// <summary>
+    /// Host-owned revocation signal. Cancelling it revokes this snapshot: bound sessions, peers,
+    /// workers and installed kernels stop. <see cref="CapabilityPolicyStore"/> sets it for the
+    /// policies it publishes. A hand-built policy can supply a token the host cancels and open
+    /// sessions with <see cref="CapabilitySessionLease(CapabilityPolicy)"/>.
+    /// </summary>
+    public CancellationToken RevocationToken { get; init; }
+
+    /// <summary>
+    /// Identifies the issuer of this snapshot, such as one <see cref="CapabilityPolicyStore"/>.
+    /// Snapshots from different issuers never share a kernel policy hash or a cached plan, even with
+    /// the same plugin identity and version. <see cref="Guid.Empty"/> marks an unmanaged snapshot.
+    /// </summary>
+    public Guid IssuerId { get; init; }
 
     public bool Revoked { get; init; }
+
+    // Store-issued snapshots share this flag with the store so revocation becomes visible under the
+    // store lock, before cancellation callbacks run outside it.
+    internal CapabilityRevocationState? RevocationState { get; init; }
 
     private static IReadOnlyList<T> Snapshot<T>(IEnumerable<T> values, string parameterName)
     {
@@ -98,6 +118,16 @@ public sealed record CapabilityPolicy
         }
         return Array.AsReadOnly(snapshot);
     }
+}
+
+internal sealed class CapabilityRevocationState
+{
+    private int _revoked;
+
+    public void MarkRevoked() => Volatile.Write(ref _revoked, 1);
+
+    public static bool IsRevoked(CapabilityPolicy policy)
+        => policy.RevocationState is { } state && Volatile.Read(ref state._revoked) != 0;
 }
 
 internal static class CapabilityIdentifiers
