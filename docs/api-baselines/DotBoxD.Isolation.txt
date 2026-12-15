@@ -15,11 +15,15 @@ public bool HasExited => _process.HasExited
 public bool IsConnected => _reader.IsConnected && _writer.IsConnected
 public bool IsSupported(IsolationProfile profile)
 public bool RequireAuthenticatedIpc { get; init; } = true
+public bool RestrictChildProcesses { get; init; } = true
+public bool UseLessPrivilegedAppContainer { get; init; } = true
+public bool UsePrivateDesktop { get; init; } = true
 public bool Verify( WorkerIpcChallenge challenge, WorkerIpcProof proof, CapabilitySession session)
 public CapabilitySession? AuthenticatedSession => _authenticatedSession
 public CapabilitySession? Session { get; init; }
 public const int DefaultMaxFrameBytes = 1_048_576
 public double? MaxCpus { get; init; }
+public int MaxTreeEntries { get; init; } = 100_000
 public int ProcessId => _process.Id
 public interface IWorkerIsolationBackend
 public IReadOnlyDictionary<string, string> Environment { get; } =
@@ -45,6 +49,8 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
 public sealed class WorkerSupervisor
 public sealed record IsolationProfile( string Name, bool RequireNetworkIsolation = true, IReadOnlyList<string>? AllowedReadPaths = null, IReadOnlyList<string>? AllowedWritePaths = null, string? WorkingDirectory = null, long MaxMemoryBytes = 512L * 1024 * 1024, int MaxProcesses = 32, TimeSpan? MaxLifetime = null)
 public sealed record LinuxBubblewrapOptions
+public sealed record WindowsAppContainerOptions
+public sealed record WindowsOrphanCleanupResult(int RemovedLeases, int RemovedProfiles, IReadOnlyList<string> Errors)
 public sealed record WorkerIpcChallenge( Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, byte[] Nonce)
 public sealed record WorkerIpcProof( Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, byte[] Mac)
 public sealed record WorkerLaunchRequest( PluginIdentity Identity, string ExecutablePath, IReadOnlyList<string>? Arguments = null, IReadOnlyDictionary<string, string>? Environment = null)
@@ -68,12 +74,17 @@ public Stream StandardOutput => _standardOutput ?? _process.StandardOutput.BaseS
 public string ExportToken() => Convert.ToBase64String(_secret)
 public string RemoteEndpoint => "worker-stdio"
 public string? CgroupParentPath { get; init; }
+public string? StateDirectory { get; init; }
 public Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
 public TimeSpan EffectiveMaxCpuTime => MaxCpuTime ?? TimeSpan.FromMinutes(1)
 public TimeSpan EffectiveMaxLifetime => MaxLifetime ?? TimeSpan.FromMinutes(5)
 public TimeSpan? MaxCpuTime { get; init; } = TimeSpan.FromMinutes(1)
 public ValueTask<WorkerProcess> LaunchAsync( WorkerLaunchRequest request, IsolationProfile profile, CancellationToken cancellationToken = default)
 public void KillTree()
+public WindowsAppContainerBackend()
+public WindowsAppContainerBackend(WindowsAppContainerOptions options)
+public WindowsAppContainerOptions Options { get; }
+public WindowsOrphanCleanupResult RemoveOrphanedResources()
 public WorkerIpcAuthenticator? Authenticator { get; init; }
 public WorkerIpcAuthenticator(ReadOnlySpan<byte> secret)
 public WorkerIpcChallenge CreateChallenge(CapabilitySession session)

@@ -1,18 +1,35 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 namespace DotBoxD.Isolation;
 
-/// <summary>Windows AppContainer backend with ACL, handle and Job Object enforcement.</summary>
+/// <summary>
+/// Windows backend: a Less Privileged AppContainer (by default) with ACL leases, an inherited-handle
+/// allowlist, a private desktop and a Job Object for process, memory, CPU and UI limits.
+/// </summary>
 [SupportedOSPlatform("windows10.0.16299")]
 public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
 {
+    /// <summary>Uses the strictest defaults of <see cref="WindowsAppContainerOptions"/>.</summary>
+    public WindowsAppContainerBackend()
+        : this(new WindowsAppContainerOptions())
+    {
+    }
+
+    public WindowsAppContainerBackend(WindowsAppContainerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxTreeEntries, 1, nameof(options));
+        Options = options;
+    }
+
+    public WindowsAppContainerOptions Options { get; }
+
+    /// <summary>Windows workers always run without network capabilities, so network access cannot be opted into.</summary>
     public bool IsSupported(IsolationProfile profile)
         => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299) &&
-           profile is not null;
+           profile is { RequireNetworkIsolation: true };
 
     public ValueTask<WorkerProcess> LaunchAsync(
         WorkerLaunchRequest request,
@@ -22,267 +39,154 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(profile);
         cancellationToken.ThrowIfCancellationRequested();
+        if (!profile.RequireNetworkIsolation)
+        {
+            throw new WorkerIsolationUnavailableException(
+                "The Windows AppContainer backend always isolates the network; RequireNetworkIsolation=false is not supported.");
+        }
+
         if (!IsSupported(profile))
         {
             throw new WorkerIsolationUnavailableException("Windows AppContainer isolation is unavailable.");
         }
 
-        ValidateRequest(request, profile);
-        return new ValueTask<WorkerProcess>(LaunchCore(request, profile, cancellationToken));
+        var executable = WindowsLaunchValidation.Validate(request, profile);
+        return new ValueTask<WorkerProcess>(LaunchCore(request, profile, executable, cancellationToken));
     }
 
-    private static WorkerProcess LaunchCore(
+    /// <summary>
+    /// Removes AppContainer profiles, ACL grants and worker-created AppContainer entries left
+    /// behind by hosts that crashed or whose cleanup failed. Uses the lease journals in
+    /// <see cref="WindowsAppContainerOptions.StateDirectory"/> and the per-user AppContainer
+    /// registry mappings. Leases owned by running processes are left untouched.
+    /// </summary>
+    public WindowsOrphanCleanupResult RemoveOrphanedResources()
+        => WindowsOrphanCleanup.Run(Options);
+
+    private WorkerProcess LaunchCore(
         WorkerLaunchRequest request,
         IsolationProfile profile,
+        string executable,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var appContainer = WindowsAppContainerProfile.Create(request.Identity);
+        var stateDirectory = Options.EffectiveStateDirectory;
+        var name = WindowsLeaseOwner.NewProfileName();
+        WindowsLeaseJournal? journal = null;
+        WindowsAppContainerProfile appContainer;
+        try
+        {
+            // The journal exists before the profile, so a crash at any later point is recoverable.
+            journal = WindowsLeaseJournal.Begin(stateDirectory, name, WindowsAppContainerProfile.DeriveSid(name));
+            appContainer = WindowsAppContainerProfile.Create(name);
+        }
+        catch
+        {
+            journal?.Complete();
+            WindowsLeaseOwner.ReleaseProfileName(name);
+            throw;
+        }
+
         WindowsAclLease? acls = null;
         WindowsJobObject? job = null;
+        WindowsDesktop? desktop = null;
+        WindowsCapabilitySet? capabilities = null;
         AnonymousPipeServerStream? standardInput = null;
         AnonymousPipeServerStream? standardOutput = null;
         AnonymousPipeServerStream? standardError = null;
-        var resourcesTransferred = false;
+        WindowsWorkerResources? resources = null;
+        var transferred = false;
         try
         {
-            acls = WindowsAclLease.Create(profile, appContainer.Sid);
+            var context = new WindowsLeaseContext(
+                Options, stateDirectory, name, WindowsProtectedPaths.Create(stateDirectory), journal);
+            acls = WindowsAclLease.Create(profile, appContainer.Sid, context);
             job = WindowsJobObject.Create(profile);
-            standardInput = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-            standardOutput = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-            standardError = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-            return LaunchProcess(
-                request,
-                profile,
-                appContainer,
-                acls,
-                job,
+            desktop = Options.UsePrivateDesktop ? WindowsDesktop.Create(appContainer.Sid) : null;
+            resources = new WindowsWorkerResources(appContainer, journal, acls, job, desktop);
+            capabilities = WindowsCapabilitySet.Create(
+                Options.UseLessPrivilegedAppContainer ? WindowsLaunchValidation.LpacCapabilities : []);
+            standardInput = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None);
+            standardOutput = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
+            standardError = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
+            using var environment = WindowsEnvironment.Create(request, request.Authenticator, appContainer);
+            cancellationToken.ThrowIfCancellationRequested();
+            var information = WindowsProcessLauncher.Start(
+                executable,
+                WindowsCommandLine.Create(request),
+                profile.WorkingDirectory ?? appContainer.FolderPath,
+                new WindowsLaunchSecurity(Options, appContainer, capabilities, job, desktop),
+                environment,
+                standardInput,
+                standardOutput,
+                standardError);
+            resources.AttachProcess(WindowsNative.SafeWin32Handle.Own(information.process));
+            using var thread = WindowsNative.SafeWin32Handle.Own(information.thread);
+            standardInput.DisposeLocalCopyOfClientHandle();
+            standardOutput.DisposeLocalCopyOfClientHandle();
+            standardError.DisposeLocalCopyOfClientHandle();
+            // The process starts suspended, so it cannot exit before it is tracked.
+            var process = Process.GetProcessById(information.processId);
+            if (WindowsNative.ResumeThread(thread.DangerousGetHandle()) == uint.MaxValue)
+            {
+                process.Dispose();
+                throw new System.ComponentModel.Win32Exception(
+                    System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "Unable to start the AppContainer worker.");
+            }
+
+            var worker = new WorkerProcess(
+                process,
+                profile.EffectiveMaxLifetime,
+                job.Sample,
                 standardInput,
                 standardOutput,
                 standardError,
-                ref resourcesTransferred,
-                cancellationToken);
+                resources,
+                resources.GetExitCode,
+                resources.Terminate,
+                resources.ReleaseIsolation);
+            transferred = true;
+            return worker;
         }
         finally
         {
-            if (!resourcesTransferred)
+            capabilities?.Dispose();
+            if (!transferred)
             {
                 standardInput?.Dispose();
                 standardOutput?.Dispose();
                 standardError?.Dispose();
-                job?.Dispose();
-                acls?.Dispose();
-                appContainer.Dispose();
+                if (resources is not null)
+                {
+                    resources.Abandon();
+                }
+                else
+                {
+                    DisposeUnowned(appContainer, journal, acls, job, desktop);
+                }
             }
         }
     }
 
-    private static WorkerProcess LaunchProcess(
-        WorkerLaunchRequest request,
-        IsolationProfile profile,
+    private static void DisposeUnowned(
         WindowsAppContainerProfile appContainer,
-        WindowsAclLease acls,
-        WindowsJobObject job,
-        AnonymousPipeServerStream standardInput,
-        AnonymousPipeServerStream standardOutput,
-        AnonymousPipeServerStream standardError,
-        ref bool resourcesTransferred,
-        CancellationToken cancellationToken)
+        WindowsLeaseJournal journal,
+        WindowsAclLease? acls,
+        WindowsJobObject? job,
+        WindowsDesktop? desktop)
     {
-        using var attributes = new WindowsAttributeList();
-        var childHandles = new[]
+        job?.Dispose();
+        desktop?.Dispose();
+        var errors = acls?.Release() ?? [];
+        if (appContainer.Release() is { } error)
         {
-            standardInput.ClientSafePipeHandle.DangerousGetHandle(),
-            standardOutput.ClientSafePipeHandle.DangerousGetHandle(),
-            standardError.ClientSafePipeHandle.DangerousGetHandle()
-        };
-        attributes.AddSecurityCapabilities(appContainer.SidPointer);
-        attributes.AddHandleList(childHandles);
-        // Establish containment as part of CreateProcess, before any worker code can run.
-        attributes.AddJob(job);
-        // AppContainer startup on legacy Win32 images can fail during DLL initialization when
-        // the child-process-policy attribute is combined with redirected handles. The Job Object
-        // still bounds process-tree membership and active process count.
-
-        var startupInfo = new WindowsNative.StartupInfoEx
-        {
-            startupInfo = new WindowsNative.StartupInfo
-            {
-                cb = System.Runtime.InteropServices.Marshal.SizeOf<WindowsNative.StartupInfoEx>(),
-                flags = 0x00000100,
-                standardInput = childHandles[0],
-                standardOutput = childHandles[1],
-                standardError = childHandles[2]
-            },
-            attributeList = attributes.Pointer
-        };
-        using var environment = WindowsEnvironment.Create(request, request.Authenticator, appContainer);
-        WindowsNative.ProcessInformation processInformation = default;
-        var processCreated = false;
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!WindowsNative.CreateProcessW(
-                    Path.GetFullPath(request.ExecutablePath),
-                    WindowsCommandLine.Create(request),
-                    IntPtr.Zero,
-                    IntPtr.Zero,
-                    inheritHandles: true,
-                    WindowsNative.ExtendedStartupInfoPresent |
-                        WindowsNative.CreateUnicodeEnvironment |
-                        WindowsNative.CreateNoWindow,
-                    environment.Pointer,
-                    profile.WorkingDirectory ?? appContainer.FolderPath,
-                    ref startupInfo,
-                    out processInformation))
-            {
-                var error = Marshal.GetLastWin32Error();
-                throw new Win32Exception(error, $"Unable to create the AppContainer worker (Win32 error {error}).");
-            }
-
-            processCreated = true;
-            standardInput.DisposeLocalCopyOfClientHandle();
-            standardOutput.DisposeLocalCopyOfClientHandle();
-            standardError.DisposeLocalCopyOfClientHandle();
-            var process = Process.GetProcessById(processInformation.processId);
-            WindowsNative.CloseHandle(processInformation.thread);
-            processInformation.thread = IntPtr.Zero;
-            var processHandle = WindowsNative.SafeWin32Handle.Own(processInformation.process);
-            processInformation.process = IntPtr.Zero;
-            var resources = new WindowsWorkerResources(appContainer, acls, job, processHandle);
-            try
-            {
-                var worker = new WorkerProcess(
-                    process,
-                    profile.EffectiveMaxLifetime,
-                    job.Sample,
-                    standardInput,
-                    standardOutput,
-                    standardError,
-                    resources,
-                    resources.GetExitCode,
-                    job.Dispose,
-                    resources.ReleaseIsolation);
-                resourcesTransferred = true;
-                return worker;
-            }
-            catch
-            {
-                process.Dispose();
-                resources.Dispose();
-                throw;
-            }
+            errors.Add(error);
         }
-        catch
-        {
-            if (processCreated && processInformation.process != IntPtr.Zero)
-            {
-                WindowsNative.TerminateProcess(processInformation.process, 1);
-            }
 
-            throw;
-        }
-        finally
-        {
-            if (processInformation.thread != IntPtr.Zero)
-            {
-                WindowsNative.CloseHandle(processInformation.thread);
-            }
-
-            if (processInformation.process != IntPtr.Zero)
-            {
-                WindowsNative.CloseHandle(processInformation.process);
-            }
-        }
+        if (errors.Count == 0)
+            journal.Complete();
+        else
+            journal.Dispose();
+        WindowsLeaseOwner.ReleaseProfileName(appContainer.Name);
     }
-
-    private static void ValidateRequest(WorkerLaunchRequest request, IsolationProfile profile)
-    {
-        var executable = Path.GetFullPath(request.ExecutablePath);
-        if (!Path.IsPathFullyQualified(request.ExecutablePath) ||
-            !profile.ReadPaths.Any(path => IsWithin(path, executable)))
-        {
-            throw new WorkerLaunchException("Worker executable must be a non-reparse file in an explicitly readable path.");
-        }
-
-        WindowsAclLease.ValidatePath(executable);
-        if (!File.Exists(executable))
-            throw new WorkerLaunchException("The worker executable must be a file.");
-        if (profile.WorkingDirectory is { } workingDirectory)
-        {
-            WindowsAclLease.ValidatePath(workingDirectory);
-            if (!Directory.Exists(workingDirectory) ||
-                !profile.ReadPaths.Concat(profile.WritePaths).Any(path => IsWithin(path, workingDirectory)))
-                throw new WorkerLaunchException("Worker working directory must be inside an explicitly granted path.");
-        }
-
-        ValidateEnvironment(request.EnvironmentVariables);
-        ValidateLimits(profile);
-    }
-
-    private static void ValidateEnvironment(IReadOnlyDictionary<string, string> environment)
-    {
-        foreach (var (name, value) in environment)
-        {
-            if (string.IsNullOrWhiteSpace(name) || name.Contains('=') || name.Contains('\0') || value.Contains('\0') ||
-                string.Equals(name, "DOTBOXD_WORKER_AUTH", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new WorkerLaunchException("Worker environment contains a reserved or invalid variable.");
-            }
-        }
-    }
-
-    private static void ValidateLimits(IsolationProfile profile)
-    {
-        if (profile.MaxMemoryBytes < 1 || profile.MaxProcesses < 1 ||
-            profile.EffectiveMaxLifetime <= TimeSpan.Zero || profile.EffectiveMaxLifetime.TotalMilliseconds > int.MaxValue ||
-            profile.EffectiveMaxCpuTime <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(profile), "Worker limits must be positive.");
-        }
-    }
-
-    private static bool IsWithin(string root, string path)
-    {
-        var normalizedRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var normalizedPath = Path.GetFullPath(path);
-        return normalizedPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(normalizedPath, normalizedRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private sealed class WindowsWorkerResources(
-        WindowsAppContainerProfile appContainer,
-        WindowsAclLease acls,
-        WindowsJobObject job,
-        WindowsNative.SafeWin32Handle processHandle) : IDisposable
-    {
-        private readonly Lock _gate = new();
-
-        public int GetExitCode()
-        {
-            if (!WindowsNative.GetExitCodeProcess(processHandle, out var exitCode))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to read the worker exit code.");
-            }
-
-            return unchecked((int)exitCode);
-        }
-
-        public void ReleaseIsolation()
-        {
-            lock (_gate)
-            {
-                job.Dispose();
-                acls.Dispose();
-                appContainer.Dispose();
-            }
-        }
-
-        public void Dispose()
-        {
-            ReleaseIsolation();
-            processHandle.Dispose();
-        }
-    }
-
 }

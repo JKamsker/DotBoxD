@@ -19,7 +19,10 @@ systemd-run --user --scope -p Delegate=yes -- sh -c '
   DOTBOXD_WORKER_CGROUP_PARENT="$cg/workers" exec dotnet run --project samples/CapabilityBroker -c Release'
 ```
 
-The sample starts a separate .NET worker through the default fail-closed isolation backend. It
+The sample starts a separate .NET worker through the default fail-closed isolation backend. On
+Windows the worker is a Less Privileged AppContainer, which cannot read runtime installs that
+grant only ALL APPLICATION PACKAGES, so the sample copies `dotnet.exe`, `host\fxr` and the running
+`Microsoft.NETCore.App` into its host-owned temporary directory and grants that copy. It
 tries to reach a protected file, a host TCP listener, the Linux management socket when present
 and an environment sentinel. It then uses a generated
 MessagePack RPC proxy to write and read private text and binary state, make an HTTPS GET and submit a

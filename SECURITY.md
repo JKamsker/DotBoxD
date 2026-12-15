@@ -43,6 +43,10 @@ For the full threat model, capability/binding model, and the verifier's guarante
 ## Native worker preview
 
 The Linux bubblewrap launcher, Windows AppContainer launcher and capability broker are experimental.
+The Windows launcher runs workers as Less Privileged AppContainers by default. Opting into a standard
+AppContainer is weaker because the worker can then read everything granted to ALL APPLICATION PACKAGES.
+After a host crash, call `WindowsAppContainerBackend.RemoveOrphanedResources` to undo leftover profiles
+and ACL grants.
 Treat all worker input, including IR, callback targets and resource identifiers, as untrusted.
 Keep permission grants, session identity, credentials and private storage in the trusted broker.
 Approved destinations can still receive information a plugin can read.

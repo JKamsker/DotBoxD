@@ -7,19 +7,33 @@ internal static class WindowsNative
 {
     internal const int ErrorSuccess = 0;
 
-    internal const uint CreateNoWindow = 0x08000000;
+    internal const uint DetachedProcess = 0x00000008;
     internal const uint CreateUnicodeEnvironment = 0x00000400;
     internal const uint ExtendedStartupInfoPresent = 0x00080000;
+    internal const uint StartfUseStdHandles = 0x00000100;
+    internal const uint CreateSuspended = 0x00000004;
 
     internal static readonly IntPtr ProcThreadAttributeHandleList = new(0x00020002);
     internal static readonly IntPtr ProcThreadAttributeSecurityCapabilities = new(0x00020009);
     internal static readonly IntPtr ProcThreadAttributeJobList = new(0x0002000D);
+    internal static readonly IntPtr ProcThreadAttributeChildProcessPolicy = new(0x0002000E);
+    internal static readonly IntPtr ProcThreadAttributeAllApplicationPackagesPolicy = new(0x0002000F);
+    internal const int ProcessCreationChildProcessRestricted = 0x00000001;
+    internal const int ProcessCreationAllApplicationPackagesOptOut = 0x00000001;
+    internal const uint SeGroupEnabled = 0x00000004;
+    internal const uint HandleFlagInherit = 0x00000001;
 
+    internal const uint JobObjectBasicAccountingInformationClass = 1;
+    internal const uint JobObjectBasicUiRestrictionsClass = 4;
     internal const uint JobObjectExtendedLimitInformationClass = 9;
     internal const uint JobObjectLimitKillOnJobClose = 0x00002000;
     internal const uint JobObjectLimitActiveProcess = 0x00000008;
     internal const uint JobObjectLimitJobMemory = 0x00000200;
     internal const uint JobObjectLimitJobTime = 0x00000004;
+
+    // DESKTOP, DISPLAYSETTINGS, EXITWINDOWS, GLOBALATOMS, HANDLES, READCLIPBOARD,
+    // SYSTEMPARAMETERS and WRITECLIPBOARD.
+    internal const uint JobObjectUiLimitAll = 0x000000FF;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -58,6 +72,10 @@ internal static class WindowsNative
     internal static extern void DeleteProcThreadAttributeList(IntPtr attributeList);
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetHandleInformation(SafeHandle handle, uint mask, uint flags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern SafeWin32Handle CreateJobObjectW(IntPtr jobAttributes, string? name);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -70,11 +88,11 @@ internal static class WindowsNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool TerminateProcess(IntPtr process, uint exitCode);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool GetExitCodeProcess(SafeWin32Handle process, out uint exitCode);
+    internal static extern bool SetInformationJobObject(
+        SafeWin32Handle job,
+        uint informationClass,
+        ref uint information,
+        uint informationLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -87,7 +105,25 @@ internal static class WindowsNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool TerminateJobObject(SafeWin32Handle job, uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern uint ResumeThread(IntPtr thread);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetExitCodeProcess(SafeWin32Handle process, out uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll")]
+    internal static extern IntPtr LocalFree(IntPtr memory);
 
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
     internal static extern int CreateAppContainerProfile(
@@ -102,7 +138,19 @@ internal static class WindowsNative
     internal static extern int DeleteAppContainerProfile(string appContainerName);
 
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+    internal static extern int DeriveAppContainerSidFromAppContainerName(string appContainerName, out IntPtr packageSid);
+
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetAppContainerFolderPath(string appContainerSid, out IntPtr path);
+
+    [DllImport("kernelbase.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DeriveCapabilitySidsFromName(
+        string capabilityName,
+        out IntPtr capabilityGroupSids,
+        out uint capabilityGroupSidCount,
+        out IntPtr capabilitySids,
+        out uint capabilitySidCount);
 
     [DllImport("userenv.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -168,6 +216,13 @@ internal static class WindowsNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct SidAndAttributes
+    {
+        internal IntPtr sid;
+        internal uint attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct JobObjectExtendedLimitInformation
     {
         internal JobObjectBasicLimitInformation basicLimitInformation;
@@ -201,13 +256,6 @@ internal static class WindowsNative
         internal ulong readTransferCount;
         internal ulong writeTransferCount;
         internal ulong otherTransferCount;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct JobObjectBasicAndIoAccountingInformation
-    {
-        internal JobObjectBasicAccountingInformation basicInfo;
-        internal IoCounters ioInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]

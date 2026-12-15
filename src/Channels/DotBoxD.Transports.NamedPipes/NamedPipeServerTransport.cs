@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Transport;
 namespace DotBoxD.Transports.NamedPipes;
@@ -25,6 +26,7 @@ public sealed class NamedPipeServerTransport : IServerTransport
     private Task? _disposeTask;
     private int _started;
     private int _disposed;
+    private int _connectionAccepted;
     public NamedPipeServerTransport(
         string pipeName,
         int maxAllowedServerInstances = NamedPipeServerStream.MaxAllowedServerInstances,
@@ -82,14 +84,15 @@ public sealed class NamedPipeServerTransport : IServerTransport
     {
         ThrowIfDisposed();
         ct.ThrowIfCancellationRequested();
-        var stream = CreateStream();
+        NamedPipeServerStream? stream = null;
         CancellationTokenSource linkedCts;
         try
         {
             // Take _sync to register the pending stream AND build the stop-linked token together, so a
             // concurrent StopAsync — which nulls and disposes _stopCts under the same lock — cannot slip
             // between the started/stop-source check and the _stopCts.Token read (which would otherwise
-            // throw NullReference/ObjectDisposed instead of cancelling cleanly).
+            // throw NullReference/ObjectDisposed instead of cancelling cleanly). Create the
+            // instance here too, so a rejected second accept never trips the first-instance check.
             lock (_sync)
             {
                 if (Volatile.Read(ref _started) == 0 || _stopCts is null)
@@ -100,13 +103,18 @@ public sealed class NamedPipeServerTransport : IServerTransport
                 {
                     throw new InvalidOperationException("Only one pending named-pipe accept is supported per transport.");
                 }
+                stream = CreateStream();
                 _pendingStream = stream;
                 linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopCts.Token);
             }
         }
         catch
         {
-            stream.Dispose();
+            if (stream is not null)
+            {
+                ClearPendingStream(stream);
+                stream.Dispose();
+            }
             throw;
         }
         try
@@ -130,6 +138,7 @@ public sealed class NamedPipeServerTransport : IServerTransport
                 {
                     throw new OperationCanceledException(linkedCts.Token);
                 }
+                Volatile.Write(ref _connectionAccepted, 1);
                 return new StreamConnection(
                     stream,
                     $"pipe://./{_pipeName}",
@@ -228,13 +237,21 @@ public sealed class NamedPipeServerTransport : IServerTransport
             disposeCompletion.TrySetException(ex);
         }
     }
+    // Until a connection is handed out, the instance must be the name's first (fails if another
+    // process squats it). Later instances coexist with connected ones. Windows on .NET 5+ only.
     private NamedPipeServerStream CreateStream() =>
         new(
             _pipeName,
             PipeDirection.InOut,
             _maxAllowedServerInstances,
             PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly |
+                (Volatile.Read(ref _connectionAccepted) == 0 ? FirstPipeInstance : PipeOptions.None));
+    // PipeOptions.FirstPipeInstance (FILE_FLAG_FIRST_PIPE_INSTANCE) is not part of netstandard2.1.
+    private static readonly PipeOptions FirstPipeInstance =
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Enum.IsDefined(typeof(PipeOptions), 0x00080000)
+            ? (PipeOptions)0x00080000
+            : PipeOptions.None;
     private void ClearPendingStream(NamedPipeServerStream stream)
     {
         lock (_sync)

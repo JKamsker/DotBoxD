@@ -103,6 +103,20 @@ jobs:
       - name: Worker isolation and broker tests
         run: dotnet test tests/DotBoxD.Kernels.Tests -c Release --no-build --filter "FullyQualifiedName~Tests.Isolation.|FullyQualifiedName~Tests.Capabilities."
 
+      # The sample and the Windows isolation tests (LPAC workers, crash recovery and orphan
+      # cleanup) must leave no AppContainer profile or lease journal behind.
+      - name: Verify Windows isolation left no AppContainer profiles or lease journals
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $mappings = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings'
+          $profiles = @(Get-ChildItem $mappings -ErrorAction SilentlyContinue |
+            Where-Object { (Get-ItemProperty $_.PSPath).Moniker -like 'dotboxd.*' })
+          $journals = @(Get-ChildItem "$env:LOCALAPPDATA\DotBoxD\WindowsIsolation" -Filter *.lease -ErrorAction SilentlyContinue)
+          if ($profiles.Count -or $journals.Count) {
+            throw "Leaked $($profiles.Count) DotBoxD AppContainer profiles and $($journals.Count) lease journals."
+          }
+
       - name: NativeAOT Services + MessagePack + TCP smoke
         if: matrix.os == 'ubuntu-latest'
         run: |
