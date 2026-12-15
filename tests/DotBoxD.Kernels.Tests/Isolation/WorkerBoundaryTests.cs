@@ -1,18 +1,16 @@
 using DotBoxD.Capabilities;
 using DotBoxD.Isolation;
 using DotBoxD.Services.Protocol;
+using static DotBoxD.Kernels.Tests.Isolation.LinuxWorkerEnvironment;
 
 namespace DotBoxD.Kernels.Tests.Isolation;
 
 public sealed class WorkerBoundaryTests
 {
-    [Fact]
+    [LinuxWorkerFact]
     public async Task LinuxWorkersCanReadOnlyTheirOwnPrivateMount()
     {
-        var backend = new LinuxBubblewrapBackend();
-        if (!backend.IsSupported(Profile(TimeSpan.FromSeconds(10))))
-            return;
-
+        var backend = CreateBackend();
         var root = Directory.CreateTempSubdirectory("dotboxd-workers-");
         try
         {
@@ -50,23 +48,19 @@ public sealed class WorkerBoundaryTests
             if read -r value < "$2/data"; then exit 4; fi
             exit 0
             """;
-        var profile = new IsolationProfile("private-reader", AllowedReadPaths: ["/bin", own.FullName],
-            MaxProcesses: 256, MaxLifetime: TimeSpan.FromSeconds(10))
+        var profile = new IsolationProfile("private-reader", AllowedReadPaths: ["/usr/bin", own.FullName],
+            MaxLifetime: TimeSpan.FromSeconds(10))
         { RequireAuthenticatedIpc = false };
-        var request = new WorkerLaunchRequest(new PluginIdentity(own.Name, "1"), "/bin/sh",
+        var request = new WorkerLaunchRequest(new PluginIdentity(own.Name, "1"), "/usr/bin/sh",
             ["-c", script, "reader", own.FullName, other.FullName]);
         return backend.LaunchAsync(request, profile);
     }
 
-    [Fact]
+    [LinuxWorkerFact]
     public async Task UsageIncludesTheIsolatedPayloadAndEndsOnStop()
     {
-        var backend = new LinuxBubblewrapBackend();
-        var profile = Profile(TimeSpan.FromSeconds(10));
-        if (!backend.IsSupported(profile))
-            return;
-
-        var supervisor = new WorkerSupervisor(backend);
+        var profile = ShellProfile(TimeSpan.FromSeconds(10));
+        var supervisor = new WorkerSupervisor(CreateBackend());
         await using var worker = await supervisor.StartAsync(Shell("echo ready; while :; do :; done"), profile);
         using var output = new StreamReader(worker.StandardOutput);
         Assert.Equal("ready", await output.ReadLineAsync());
@@ -75,34 +69,30 @@ public sealed class WorkerBoundaryTests
         while (supervisor.GetUsage("boundary") is not { CpuTime.TotalMilliseconds: > 0, ResidentBytes: > 0, ProcessCount: > 1 })
             await Task.Delay(20, deadline.Token);
 
+        var cgroup = CgroupOf(worker.ProcessId);
         await supervisor.StopAsync("boundary");
         Assert.Null(supervisor.GetUsage("boundary"));
         Assert.Null(worker.GetUsage());
+        Assert.False(Directory.Exists(cgroup), "The worker cgroup must be removed after stop.");
     }
 
-    [Fact]
+    [LinuxWorkerFact]
     public async Task LifetimeStartsAtLaunchEvenWithoutAWaiter()
     {
-        var backend = new LinuxBubblewrapBackend();
-        var profile = Profile(TimeSpan.FromMilliseconds(500));
-        if (!backend.IsSupported(profile))
-            return;
-        await using var worker = await backend.LaunchAsync(Shell("echo ready; while :; do :; done"), profile);
+        var profile = ShellProfile(TimeSpan.FromMilliseconds(500));
+        await using var worker = await CreateBackend().LaunchAsync(Shell("echo ready; while :; do :; done"), profile);
         using var output = new StreamReader(worker.StandardOutput);
         Assert.Equal("ready", await output.ReadLineAsync());
         await Task.Delay(TimeSpan.FromSeconds(1));
         Assert.True(worker.HasExited);
     }
 
-    [Fact]
+    [LinuxWorkerFact]
     public async Task ChildProcessCreationIsDeniedAndWorkerFailureDoesNotPreventRestart()
     {
-        var backend = new LinuxBubblewrapBackend();
-        var profile = Profile(TimeSpan.FromSeconds(5));
-        if (!backend.IsSupported(profile))
-            return;
-        var supervisor = new WorkerSupervisor(backend);
-        var request = Shell("echo ready; /bin/true && echo created; exit 42");
+        var profile = ShellProfile(TimeSpan.FromSeconds(5));
+        var supervisor = new WorkerSupervisor(CreateBackend());
+        var request = Shell("echo ready; /usr/bin/true && echo created; exit 42");
         await using var worker = await supervisor.StartAsync(request, profile);
         using var output = new StreamReader(worker.StandardOutput);
         Assert.Equal("ready", await output.ReadLineAsync());
@@ -141,13 +131,4 @@ public sealed class WorkerBoundaryTests
         await Assert.ThrowsAsync<InvalidDataException>(() => channel.ReceiveAsync());
         Assert.False(channel.IsConnected);
     }
-
-    private static WorkerLaunchRequest Shell(string script) =>
-        new(new PluginIdentity("boundary", "1"), "/bin/sh", ["-c", script]);
-
-    private static IsolationProfile Profile(TimeSpan lifetime) =>
-        new("boundary", AllowedReadPaths: ["/bin"], MaxLifetime: lifetime, MaxProcesses: 256)
-        {
-            RequireAuthenticatedIpc = false
-        };
 }
