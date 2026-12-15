@@ -88,7 +88,14 @@ try
         Session = lease.Session,
         Authenticator = WorkerIpcAuthenticator.CreateRandom()
     };
-    var supervisor = new WorkerSupervisor();
+    // Linux launches fail closed without a delegated cgroup v2 parent (see the README).
+    // The denied path keeps the broker's private state out of every worker mount on any backend.
+    var supervisor = new WorkerSupervisor(
+        WorkerIsolationBackendFactory.CreateDefault(new LinuxBubblewrapOptions
+        {
+            CgroupParentPath = Environment.GetEnvironmentVariable("DOTBOXD_WORKER_CGROUP_PARENT"),
+        }),
+        new WorkerSupervisorOptions { DeniedPaths = [directory.FullName] });
     await using var worker = await supervisor.StartAsync(request, profile);
     // Drain untrusted diagnostics without storing them or copying them into host logs.
     var drain = worker.StandardError.CopyToAsync(Stream.Null);
