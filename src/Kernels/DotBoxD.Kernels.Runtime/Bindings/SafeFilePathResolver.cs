@@ -28,6 +28,16 @@ internal static class SafeFilePathResolver
         }
 
         SafeFilePathGuard.EnsureNoReparsePoint(rootFull, fullPath);
+        if (context.Policy.CapabilityPolicy is not null)
+        {
+            var action = string.Equals(capabilityId, "file.write", StringComparison.Ordinal) ? "write" : "read";
+            var decision = context.AuthorizeCapability(capabilityId, fullPath, action);
+            if (!decision.Allowed)
+            {
+                throw SafeFileSystem.Error(SandboxErrorCode.PermissionDenied, $"{bindingId} denied: {decision.Reason}");
+            }
+        }
+
         EnsureExtensionAllowed(grant, fullPath, bindingId);
         return new SafeFileResolvedPath(
             grant,

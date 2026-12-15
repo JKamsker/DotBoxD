@@ -5,6 +5,9 @@
     <Description>Core DotBoxD.Kernels model, policy, resource metering, diagnostics, and canonical hashing primitives.</Description>
     <PackageTags>dotboxd;sandbox;core;policy;resources;hashing</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Capabilities\DotBoxD.Capabilities\DotBoxD.Capabilities.csproj" />
+  </ItemGroup>
 <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

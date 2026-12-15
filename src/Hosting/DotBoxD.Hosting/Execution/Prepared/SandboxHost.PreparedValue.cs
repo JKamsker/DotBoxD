@@ -20,7 +20,7 @@ public sealed partial class SandboxHost
         Debug.Assert(Enum.IsDefined(options.Mode));
 
         ThrowIfDisposed();
-        if (TryGetCapabilityDenial(plan, entrypoint, out var denial))
+        if (TryGetCapabilityDenial(plan, entrypoint, options, out var denial))
         {
             return PublishedResult(CapabilityDeniedResult(plan, options, denial));
         }

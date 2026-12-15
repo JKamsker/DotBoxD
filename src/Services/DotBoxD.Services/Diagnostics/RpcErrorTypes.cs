@@ -11,6 +11,9 @@ public static class RpcErrorTypes
     /// <summary>Remote type name used when a peer rejects all inbound calls by configuration.</summary>
     public const string InboundRejected = "RpcInboundRejected";
 
+    /// <summary>Remote type name used when an optional capability authorizer denies an inbound call.</summary>
+    public const string CapabilityDenied = "RpcCapabilityDenied";
+
     /// <summary>Remote type name used when the requested service is not registered.</summary>
     public const string ServiceNotFound = "RpcServiceNotFound";
 

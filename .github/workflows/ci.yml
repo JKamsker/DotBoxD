@@ -73,6 +73,13 @@ jobs:
       - name: Build
         run: dotnet build DotBoxD.slnx -c Release --no-restore
 
+      - name: Linux capability worker security integration
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap util-linux libseccomp2
+          dotnet run --project samples/CapabilityBroker -c Release --no-build
+
       - name: NativeAOT Services + MessagePack + TCP smoke
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -1050,7 +1057,9 @@ jobs:
   coverage:
     name: Coverage thresholds
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Coverlet instrumentation substantially increases the Kernels suite's memory and
+    # wall-clock cost on hosted runners. Build once, then run the instrumented binaries.
+    timeout-minutes: 90
     permissions:
       contents: read
 
@@ -1074,7 +1083,11 @@ jobs:
         run: dotnet restore DotBoxD.slnx
 
       - name: Build coverage prerequisites
-        run: dotnet build samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj -c Release --no-restore
+        run: |
+          dotnet build samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj -c Release --no-restore
+          dotnet build tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-restore
+          dotnet build tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-restore
+          dotnet build tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-restore
 
       # Collect runtime and generator coverage, then enforce the global, area, and
       # critical-component floors across the shipping code.
@@ -1086,14 +1099,14 @@ jobs:
           # partial coverage could let check-coverage.ps1 pass while a suite never contributed.
           # Allocation-measurement tests run in the normal matrix. Do not run them under
           # Coverlet: coverage instrumentation changes the allocation profile they assert.
-          dotnet test tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-restore `
+          dotnet test tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services coverage test run failed (exit $LASTEXITCODE)." }
-          dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-restore `
+          dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-build --no-restore `
             --filter "Category!=AllocationMeasurement" `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Kernels coverage test run failed (exit $LASTEXITCODE)." }
-          dotnet test tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-restore `
+          dotnet test tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services generator coverage test run failed (exit $LASTEXITCODE)." }
           ./eng/scripts/check-coverage.ps1 -CoverageDirectory artifacts/coverage

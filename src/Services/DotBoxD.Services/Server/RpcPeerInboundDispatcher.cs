@@ -1,4 +1,5 @@
 using DotBoxD.Services.Buffers;
+using DotBoxD.Capabilities;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Peer.Inbound;
@@ -21,6 +22,7 @@ internal sealed partial class RpcPeerInboundDispatcher
     private readonly Action<int, MessageType, string, Exception?> _protocolError;
     private readonly Action<RpcPeerInboundRequest, Exception> _dispatchError;
     private readonly Func<Exception, RpcErrorInfo?>? _exceptionTransformer;
+    private readonly CapabilitySession? _capabilitySession;
     private readonly bool _disableInboundRequestCancellation;
     private readonly int _maxInboundStreamsPerRequest;
     private readonly int _maxResponseStreams;
@@ -60,13 +62,19 @@ internal sealed partial class RpcPeerInboundDispatcher
             _registry,
             _dispatchers,
             options.RejectInboundCalls,
-            options.ExceptionTransformer);
+            options.ExceptionTransformer,
+            options.InboundCapabilitySession,
+            options.InboundCapabilityAuthorizer,
+            options.InboundCapabilityPolicy,
+            options.InboundCapabilityResolver,
+            options.CapabilityAudit);
         _streams = streams;
         _sendAsync = sendAsync;
         _sendFrameAsync = sendFrameAsync;
         _protocolError = protocolError;
         _dispatchError = dispatchError;
         _exceptionTransformer = options.ExceptionTransformer;
+        _capabilitySession = options.InboundCapabilitySession;
         _disableInboundRequestCancellation = options.DisableInboundRequestCancellation;
         _maxInboundStreamsPerRequest = options.MaxInboundStreamsPerRequest;
         _maxResponseStreams = options.MaxResponseStreamsPerPeer;

@@ -100,6 +100,8 @@ public sealed class ServicesGeneratorTypeNameContractTests
             [nameof(ServicesGeneratorTypeNames.GlobalInstanceRegistry)] = GlobalTypeName(typeof(IInstanceRegistry)),
             [nameof(ServicesGeneratorTypeNames.GlobalRpcInvoker)] = GlobalTypeName(typeof(IRpcInvoker)),
             [nameof(ServicesGeneratorTypeNames.GlobalServiceDispatcher)] = GlobalTypeName(typeof(IServiceDispatcher)),
+            [nameof(ServicesGeneratorTypeNames.GlobalCapabilityMetadataDispatcher)] =
+                GlobalTypeName(typeof(ICapabilityMetadataDispatcher)),
             [nameof(ServicesGeneratorTypeNames.GlobalNonStreamingServiceDispatcher)] =
                 GlobalTypeName(typeof(INonStreamingServiceDispatcher)),
             [nameof(ServicesGeneratorTypeNames.GlobalSerializer)] = GlobalTypeName(typeof(ISerializer)),

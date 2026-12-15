@@ -66,6 +66,7 @@ public sealed partial class SandboxHost
     private bool TryGetCapabilityDenial(
         ExecutionPlan plan,
         string entrypoint,
+        SandboxExecutionOptions options,
         out CapabilityDenial denial)
     {
         if (TryGetRevokedCapability(plan, entrypoint, out var revoked))
@@ -75,11 +76,21 @@ public sealed partial class SandboxHost
         }
 
         var now = plan.Policy.GrantClock;
+        var shared = plan.Policy.CapabilityPolicy;
+        if (shared is not null && (!DotBoxD.Capabilities.CapabilityAuthorizer.IsCurrent(shared, options.CapabilitySession) ||
+            shared.Identity != plan.Policy.PluginIdentity || shared.Version != plan.Policy.PolicyVersion))
+        {
+            denial = new UnavailableCapabilityDenial(new UnavailableCapability("kernel.session", now));
+            return true;
+        }
+
         var requiredCapabilities = plan.GetEntrypointMetadata(entrypoint).RequiredCapabilities;
         for (var i = 0; i < requiredCapabilities.Count; i++)
         {
             var capabilityId = requiredCapabilities[i];
-            if (!plan.Policy.GrantsCapability(capabilityId, now))
+            if (!plan.Policy.GrantsCapability(capabilityId, now) ||
+                (shared is not null && !DotBoxD.Capabilities.CapabilityAuthorizer.AllowsOperation(
+                    shared, options.CapabilitySession!, capabilityId)))
             {
                 denial = new UnavailableCapabilityDenial(new UnavailableCapability(capabilityId, now));
                 return true;

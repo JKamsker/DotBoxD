@@ -36,8 +36,8 @@ internal static class DispatcherGenerator
         sb.AppendLine("    /// </summary>");
         sb.Append(service.TypeAttributePrefix);
         var dispatcherInterfaces = DispatcherGeneratorHelpers.CanDispatchWithoutStreaming(service)
-            ? $"{ServicesGeneratorTypeNames.GlobalServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalNonStreamingServiceDispatcher}"
-            : ServicesGeneratorTypeNames.GlobalServiceDispatcher;
+            ? $"{ServicesGeneratorTypeNames.GlobalServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalNonStreamingServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalCapabilityMetadataDispatcher}"
+            : $"{ServicesGeneratorTypeNames.GlobalServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalCapabilityMetadataDispatcher}";
         ObsoleteAttributeEmitter.AppendIfPresent(sb, service.ObsoleteAttribute, "    ");
         if (emitClsNonCompliantAttribute)
         {
@@ -58,6 +58,7 @@ internal static class DispatcherGenerator
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine($"        public string {ServicesGeneratorMemberNames.ServiceDispatcher.ServiceName} => \"{service.ServiceName}\";");
+        EmitCapabilityMetadata(sb, service, ct);
 
         EmitDispatchEndpoint(sb, service, qualifiedInterface, isInstanceScoped: false);
         EmitDispatchEndpoint(sb, service, qualifiedInterface, isInstanceScoped: true);
@@ -73,6 +74,30 @@ internal static class DispatcherGenerator
 
         GeneratedWarningPragmaEmitter.AppendRestore(sb, service.GeneratedSuppressionIds());
         return sb.ToString();
+    }
+
+    private static void EmitCapabilityMetadata(StringBuilder sb, ServiceModel service, CancellationToken ct)
+    {
+        sb.AppendLine();
+        sb.AppendLine("        public bool TryGetCapabilityId(string methodName, out string? capabilityId)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            switch (methodName)");
+        sb.AppendLine("            {");
+        foreach (var method in service.Methods.Array)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (method.UnsupportedReason is null && method.CapabilityId is not null)
+            {
+                sb.AppendLine($"                case \"{method.RpcName}\":");
+                sb.AppendLine($"                    capabilityId = \"{LiteralHelpers.EscapeStringLiteral(method.CapabilityId)}\";");
+                sb.AppendLine("                    return true;");
+            }
+        }
+        sb.AppendLine("                default:");
+        sb.AppendLine("                    capabilityId = null;");
+        sb.AppendLine("                    return false;");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
     }
 
     private static string QualifyServiceType(ServiceModel service, string typeName) =>

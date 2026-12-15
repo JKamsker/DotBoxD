@@ -1,0 +1,70 @@
+# DotBoxD.Kernels public API baseline
+# Package: DotBoxD.Isolation
+# Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
+
+public async Task<Payload> ReceiveAsync(CancellationToken ct = default)
+public async ValueTask AuthenticateAsync( WorkerIpcAuthenticator authenticator, CapabilitySession session, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, CancellationToken cancellationToken = default)
+public async ValueTask DisposeAsync()
+public async ValueTask StopAllAsync()
+public async ValueTask StopAsync(string pluginId)
+public async ValueTask<int> WaitForExitAsync(CancellationToken cancellationToken = default)
+public async ValueTask<WorkerProcess> LaunchAsync( WorkerLaunchRequest request, IsolationProfile profile, CancellationToken cancellationToken = default)
+public async ValueTask<WorkerProcess> StartAsync( WorkerLaunchRequest request, IsolationProfile profile, CancellationToken cancellationToken = default)
+public bool HasExited => _process.HasExited
+public bool IsConnected => _reader.IsConnected && _writer.IsConnected
+public bool IsSupported(IsolationProfile profile)
+public bool RequireAuthenticatedIpc { get; init; } = true
+public bool Verify( WorkerIpcChallenge challenge, WorkerIpcProof proof, CapabilitySession session)
+public CapabilitySession? Session { get; init; }
+public const int DefaultMaxFrameBytes = 1_048_576
+public int ProcessId => _process.Id
+public interface IWorkerIsolationBackend
+public IReadOnlyDictionary<string, string> Environment { get; } =
+public IReadOnlyDictionary<string, string> EnvironmentVariables => Environment
+public IReadOnlyList<string> AllowedReadPaths { get; } = SnapshotPaths(AllowedReadPaths)
+public IReadOnlyList<string> AllowedWritePaths { get; } = SnapshotPaths(AllowedWritePaths)
+public IReadOnlyList<string> Args => Arguments
+public IReadOnlyList<string> Arguments { get; } = Arguments is null
+public IReadOnlyList<string> ReadPaths => AllowedReadPaths
+public IReadOnlyList<string> WritePaths => AllowedWritePaths
+public sealed class LinuxBubblewrapBackend : IWorkerIsolationBackend
+public sealed class WorkerAuthenticationException(string message)
+public sealed class WorkerIpcAuthenticator
+public sealed class WorkerIpcProtocolException(string message, Exception? innerException = null)
+public sealed class WorkerIsolationUnavailableException(string message) : Exception(message)
+public sealed class WorkerLaunchException(string message, Exception? innerException = null)
+public sealed class WorkerProcess : IAsyncDisposable
+public sealed class WorkerRpcChannel : IRpcChannel
+public sealed class WorkerSupervisor
+public sealed record IsolationProfile( string Name, bool RequireNetworkIsolation = true, IReadOnlyList<string>? AllowedReadPaths = null, IReadOnlyList<string>? AllowedWritePaths = null, string? WorkingDirectory = null, long MaxMemoryBytes = 512L * 1024 * 1024, int MaxProcesses = 32, TimeSpan? MaxLifetime = null)
+public sealed record WorkerIpcChallenge( Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, byte[] Nonce)
+public sealed record WorkerIpcProof( Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, byte[] Mac)
+public sealed record WorkerLaunchRequest( PluginIdentity Identity, string ExecutablePath, IReadOnlyList<string>? Arguments = null, IReadOnlyDictionary<string, string>? Environment = null)
+public sealed record WorkerResourceUsage(TimeSpan CpuTime, long ResidentBytes, int ProcessCount)
+public static async ValueTask<WorkerIpcChallenge> ReadChallengeAsync( Stream stream, int maxFrameBytes = DefaultMaxFrameBytes, CancellationToken cancellationToken = default)
+public static async ValueTask<WorkerIpcProof> ReadProofAsync( Stream stream, int maxFrameBytes = DefaultMaxFrameBytes, CancellationToken cancellationToken = default)
+public static class WorkerIpcProtocol
+public static ValueTask WriteChallengeAsync( Stream stream, WorkerIpcChallenge challenge, CancellationToken cancellationToken = default)
+public static ValueTask WriteProofAsync( Stream stream, WorkerIpcProof proof, CancellationToken cancellationToken = default)
+public static WorkerIpcAuthenticator CreateRandom()
+public static WorkerIpcAuthenticator FromToken(string token)
+public Stream StandardError => _process.StandardError.BaseStream
+public Stream StandardInput => _process.StandardInput.BaseStream
+public Stream StandardOutput => _process.StandardOutput.BaseStream
+public string ExportToken() => Convert.ToBase64String(_secret)
+public string RemoteEndpoint => "worker-stdio"
+public Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
+public TimeSpan EffectiveMaxCpuTime => MaxCpuTime ?? TimeSpan.FromMinutes(1)
+public TimeSpan EffectiveMaxLifetime => MaxLifetime ?? TimeSpan.FromMinutes(5)
+public TimeSpan? MaxCpuTime { get; init; } = TimeSpan.FromMinutes(1)
+public void KillTree()
+public WorkerIpcAuthenticator? Authenticator { get; init; }
+public WorkerIpcAuthenticator(ReadOnlySpan<byte> secret)
+public WorkerIpcChallenge CreateChallenge(CapabilitySession session)
+public WorkerIpcProof CreateProof(WorkerIpcChallenge challenge)
+public WorkerProcess(Process process, TimeSpan maxLifetime, Func<Process, WorkerResourceUsage?>? measureUsage = null)
+public WorkerResourceUsage? GetUsage() => Volatile.Read(ref _disposed) == 0 ? _measureUsage?.Invoke(_process) : null
+public WorkerResourceUsage? GetUsage(string pluginId)
+public WorkerRpcChannel OpenRpcChannel(CapabilitySession session, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
+public WorkerRpcChannel(Stream input, Stream output, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
+public WorkerSupervisor(IWorkerIsolationBackend backend)

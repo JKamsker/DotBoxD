@@ -11,7 +11,6 @@ internal sealed class RpcStreamReceiver
 {
     private readonly Channel<RpcStreamChunk> _chunks;
     private readonly RpcStreamManager _manager;
-    private readonly object _completionGate = new();
     private RpcOutboundStreamSet? _outboundStreams;
     private int _creditFlushScheduled;
     private int _completed;
@@ -106,7 +105,7 @@ internal sealed class RpcStreamReceiver
     public bool Complete(Exception? error = null)
     {
         RpcOutboundStreamSet? streams;
-        lock (_completionGate)
+        lock (_manager.InboundGate)
         {
             if (Interlocked.Exchange(ref _completed, 1) != 0)
             {
@@ -162,7 +161,7 @@ internal sealed class RpcStreamReceiver
     private bool TryCompleteForCancel()
     {
         RpcOutboundStreamSet? streams;
-        lock (_completionGate)
+        lock (_manager.InboundGate)
         {
             if (Volatile.Read(ref _completed) != 0)
             {

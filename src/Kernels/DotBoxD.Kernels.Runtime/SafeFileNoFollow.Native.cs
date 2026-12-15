@@ -29,6 +29,35 @@ internal static partial class SafeFileNoFollow
 
     private const int UnixOpenWriteOnly = 0x1;
     private const uint UnixOwnerReadWriteMode = 384; // 0600
+    // Pin each directory component before using it as the parent for the next open.
+    internal static SafeFileHandle PinLinuxDirectory(string directory)
+    {
+        const int directoryOnly = 0x10000;
+        SafeFileHandle? parent = null;
+        try
+        {
+            foreach (var component in directory.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var prefix = parent is null ? "/" : $"/proc/self/fd/{parent.DangerousGetHandle()}/";
+                var fd = open(prefix + component, directoryOnly | LinuxOpenNoFollow | LinuxOpenCloseOnExec, 0);
+                if (fd < 0)
+                {
+                    throw UnixOpenError(Marshal.GetLastWin32Error());
+                }
+
+                parent?.Dispose();
+                parent = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+            }
+
+            return parent ?? throw new IOException("Storage requires a private directory.");
+        }
+        catch
+        {
+            parent?.Dispose();
+            throw;
+        }
+    }
+
     private const int LinuxOpenNoFollow = 0x20000;
     private const int LinuxOpenCloseOnExec = 0x80000;
     private const int LinuxOpenNonBlocking = 0x800;

@@ -4,6 +4,7 @@ using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Remote;
+using DotBoxD.Capabilities;
 
 namespace DotBoxD.Services.Peer;
 
@@ -18,9 +19,22 @@ internal sealed class RpcPeerResponseBuilder
         InstanceRegistry registry,
         IReadOnlyDictionary<string, IServiceDispatcher> dispatchers,
         bool rejectInboundCalls,
-        Func<Exception, RpcErrorInfo?>? exceptionTransformer = null)
+        Func<Exception, RpcErrorInfo?>? exceptionTransformer = null,
+        CapabilitySession? capabilitySession = null,
+        Func<CapabilitySession, string, string, string?, CapabilityDecision>? capabilityAuthorizer = null,
+        CapabilityPolicy? capabilityPolicy = null,
+        Func<string, string, string?, string?>? capabilityResolver = null,
+        ICapabilityAuditSink? capabilityAudit = null)
     {
-        _inner = new RpcDispatchResponseBuilder(serializer, dispatchers, exceptionTransformer);
+        _inner = new RpcDispatchResponseBuilder(
+            serializer,
+            dispatchers,
+            exceptionTransformer,
+            capabilitySession,
+            capabilityAuthorizer,
+            capabilityPolicy,
+            capabilityResolver,
+            capabilityAudit);
         _registry = registry;
         _rejectInboundCalls = rejectInboundCalls;
     }

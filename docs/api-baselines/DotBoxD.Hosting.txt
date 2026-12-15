@@ -2,8 +2,12 @@
 # Package: DotBoxD.Hosting
 # Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
 
+public async ValueTask WriteAsync(CapabilityBrokerContext context, string path, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken)
+public async ValueTask<byte[]> ReadAsync(CapabilityBrokerContext context, string path, CancellationToken cancellationToken)
 public async ValueTask<SandboxExecutionResult> ExecuteAsync( ExecutionPlan plan, string entrypoint, SandboxValue input, SandboxExecutionOptions? options = null, CancellationToken cancellationToken = default)
 public async ValueTask<SandboxExecutionResult> ExecuteInWorkerAsync( ExecutionPlan plan, string entrypoint, SandboxValue input, SandboxExecutionOptions options, CancellationToken cancellationToken = default)
+public CapabilityStorageBroker(ICapabilityAuditSink? defaultAudit) => _defaultAudit = defaultAudit
+public CapabilityUsage GetUsage(PluginIdentity identity)
 public const string InstrumentationName = "DotBoxD.Hosting"
 public ExecutionModeDecision Choose( ExecutionPlan plan, SandboxExecutionOptions options, ModuleHotnessStats hotness, CompiledCacheStatus cacheStatus)
 public int CompileFailures { get; init; }
@@ -25,6 +29,7 @@ public SandboxHostBuilder UseExecutionModeSelector(IExecutionModeSelector select
 public SandboxHostBuilder UseInterpreter(ISandboxInterpreter? interpreter = null)
 public SandboxHostBuilder UseWorkerClient( ISandboxWorkerClient workerClient, SandboxWorkerProfile profile)
 public SandboxHostWorkerClient(Func<SandboxHost> hostFactory)
+public sealed class CapabilityStorageBroker : IDisposable
 public sealed class HotnessExecutionModeSelector : IExecutionModeSelector
 public sealed class SandboxHostBuilder
 public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable

@@ -1,10 +1,13 @@
+public CapabilityBroker( SafeInMemoryHttpMessageInvoker? httpInvoker = null, ICapabilityAuditSink? audit = null)
 # DotBoxD.Kernels public API baseline
 # Package: DotBoxD.Hosting.Http
 # Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
 
+public CapabilityUsage GetUsage(PluginIdentity identity)
 public delegate ValueTask<IReadOnlyList<IPAddress>> SafeDnsResolver(string host, CancellationToken cancellationToken)
 public SafeInMemoryHttpMessageInvoker( byte[] responseBytes, HttpStatusCode statusCode = HttpStatusCode.OK, string? location = null, string? finalRequestUri = null, TimeSpan? responseDelay = null)
 public SafeInMemoryHttpMessageInvoker( string response, HttpStatusCode statusCode = HttpStatusCode.OK, string? location = null, string? finalRequestUri = null, TimeSpan? responseDelay = null)
+public sealed class CapabilityBroker : ICapabilityBroker, IDisposable
 public sealed class SafeInMemoryHttpMessageInvoker : HttpMessageInvoker
 public static async ValueTask<string> GetTextAsync( SandboxContext context, SandboxUri uri, SafeInMemoryHttpMessageInvoker? invoker, SafeDnsResolver? dnsResolver, CancellationToken cancellationToken)
 public static BindingDescriptor GetText(SafeInMemoryHttpMessageInvoker? invoker = null, SafeDnsResolver? dnsResolver = null)
@@ -16,3 +19,7 @@ public static class SafeHttpHostBuilderExtensions
 public static class SafeHttpPolicyBuilderExtensions
 public static SandboxHostBuilder AddNetworkBindings( this SandboxHostBuilder builder, SafeInMemoryHttpMessageInvoker? invoker = null, SafeDnsResolver? dnsResolver = null)
 public static SandboxPolicyBuilder GrantHttpGet( this SandboxPolicyBuilder builder, IEnumerable<string> allowedHosts, long maxResponseBytes, IEnumerable<string>? allowedSchemes = null, TimeSpan? timeout = null, bool allowIpLiterals = false, bool allowPrivateNetwork = false, long? maxRequestBytes = null)
+public ValueTask WriteFileAsync( CapabilityBrokerContext context, string path, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken = default)
+public ValueTask<byte[]> ReadFileAsync( CapabilityBrokerContext context, string path, CancellationToken cancellationToken = default)
+public ValueTask<CapabilityHttpResponse> GetHttpAsync( CapabilityBrokerContext context, Uri uri, CancellationToken cancellationToken = default)
+public void Dispose()

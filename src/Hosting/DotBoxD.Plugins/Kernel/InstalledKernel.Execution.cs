@@ -10,11 +10,22 @@ public sealed partial class InstalledKernel
 {
     private CompiledNoAuditRunState? _preparedValueState;
 
+    private void RequireActivePermissions()
+    {
+        if (_plan.Policy.CapabilityPolicy is { } policy &&
+            !InstalledKernelPermissions.CanExecute(policy, _executionOptions.CapabilitySession!, Manifest))
+        {
+            Revoke();
+            PluginKernelRevocation.ThrowIfRevoked(true);
+        }
+    }
+
     private async ValueTask<SandboxValue> ExecutePreparedAsync(
         string entrypoint,
         SandboxValue input,
         CancellationToken cancellationToken)
     {
+        RequireActivePermissions();
         using var executionCancellation = PluginExecutionCancellation.Create(
             cancellationToken,
             _revocation.Token);

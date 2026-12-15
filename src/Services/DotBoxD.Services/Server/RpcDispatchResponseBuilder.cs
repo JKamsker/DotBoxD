@@ -5,6 +5,8 @@ using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Streaming.Remote;
+using DotBoxD.Capabilities;
+using DotBoxD.Services.Peer;
 
 namespace DotBoxD.Services.Server;
 
@@ -13,16 +15,25 @@ internal sealed class RpcDispatchResponseBuilder
     private readonly ISerializer _serializer;
     private readonly IReadOnlyDictionary<string, IServiceDispatcher> _dispatchers;
     private readonly Func<Exception, RpcErrorInfo?>? _exceptionTransformer;
+    private readonly RpcCapabilityAuthorization? _capabilityAuthorization;
     private FrozenDictionary<string, IServiceDispatcher>? _frozenDispatchers;
 
     public RpcDispatchResponseBuilder(
         ISerializer serializer,
         IReadOnlyDictionary<string, IServiceDispatcher> dispatchers,
-        Func<Exception, RpcErrorInfo?>? exceptionTransformer = null)
+        Func<Exception, RpcErrorInfo?>? exceptionTransformer = null,
+        CapabilitySession? capabilitySession = null,
+        Func<CapabilitySession, string, string, string?, CapabilityDecision>? capabilityAuthorizer = null,
+        CapabilityPolicy? capabilityPolicy = null,
+        Func<string, string, string?, string?>? capabilityResolver = null,
+        ICapabilityAuditSink? capabilityAudit = null)
     {
         _serializer = serializer;
         _dispatchers = dispatchers;
         _exceptionTransformer = exceptionTransformer;
+        _capabilityAuthorization = capabilityResolver is not null || capabilitySession is not null || capabilityPolicy is not null || capabilityAuthorizer is not null
+            ? new RpcCapabilityAuthorization(capabilitySession, capabilityPolicy, capabilityResolver, capabilityAuthorizer, capabilityAudit)
+            : null;
     }
 
     public void FreezeDispatchers()
@@ -95,6 +106,14 @@ internal sealed class RpcDispatchResponseBuilder
             var error = RpcErrors.ServiceNotFound();
             telemetry.MarkFailed(new ServiceNotFoundException(error.Message));
             return new RpcDispatchResult(BuildErrorFrame(messageId, error), stream: null);
+        }
+
+        if (!IsCapabilityAllowed(request, dispatcher))
+        {
+            await streaming.AbandonResponseAsync().ConfigureAwait(false);
+            return new RpcDispatchResult(
+                BuildErrorFrame(messageId, RpcErrors.CapabilityDenied()),
+                stream: null);
         }
 
         var writer = MessageFramer.RentFrameWriter();
@@ -185,6 +204,9 @@ internal sealed class RpcDispatchResponseBuilder
         MessageFramer.CompleteFrame(writer, envelopeLength);
         return new RpcDispatchResult(writer, stream: null);
     }
+
+    private bool IsCapabilityAllowed(RpcRequest request, IServiceDispatcher dispatcher)
+        => _capabilityAuthorization?.IsAllowed(request, dispatcher) ?? true;
 
     public Payload BuildProtocolErrorFrame(int messageId, string errorMessage) =>
         BuildErrorFrame(messageId, RpcErrors.Protocol(errorMessage));

@@ -25,4 +25,23 @@ public class RpcMethodAttribute : Attribute
             _name = value;
         }
     }
+
+    private string? _capabilityId;
+
+    /// <summary>
+    /// Optional capability identifier required before the generated dispatcher invokes this method.
+    /// </summary>
+    public string? CapabilityId
+    {
+        get => _capabilityId;
+        set
+        {
+            if (value is not null && string.IsNullOrWhiteSpace(value))
+            {
+                throw new ArgumentException("Capability identifier must not be empty or whitespace.", nameof(CapabilityId));
+            }
+
+            _capabilityId = value?.Trim();
+        }
+    }
 }

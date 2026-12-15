@@ -9,6 +9,12 @@
   <Folder Name="/src/Services/">
     <Project Path="src/Services/DotBoxD.Services/DotBoxD.Services.csproj" />
   </Folder>
+  <Folder Name="/src/Capabilities/">
+    <Project Path="src/Capabilities/DotBoxD.Capabilities/DotBoxD.Capabilities.csproj" />
+  </Folder>
+  <Folder Name="/src/Isolation/">
+    <Project Path="src/Isolation/DotBoxD.Isolation/DotBoxD.Isolation.csproj" />
+  </Folder>
 
   <Folder Name="/src/Meta/">
     <Project Path="src/Meta/DotBoxD/DotBoxD.csproj" />

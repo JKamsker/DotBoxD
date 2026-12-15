@@ -10,4 +10,8 @@ public readonly record struct GeneratedMethod(
     Type? ResultType,
     GeneratedReturnKind ReturnKind,
     bool ReturnsNestedService,
-    IReadOnlyList<GeneratedParameter> Parameters);
+    IReadOnlyList<GeneratedParameter> Parameters)
+{
+    /// <summary>Capability identifier required by the generated dispatcher, when declared.</summary>
+    public string? CapabilityId { get; init; }
+}

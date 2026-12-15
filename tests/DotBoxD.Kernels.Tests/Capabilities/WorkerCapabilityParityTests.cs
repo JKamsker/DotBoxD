@@ -1,0 +1,142 @@
+using DotBoxD.Capabilities;
+using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Sandbox;
+using DotBoxD.Kernels.Serialization.Json.Hosting;
+using DotBoxD.Pushdown.Services.Capabilities;
+using Grant = DotBoxD.Capabilities.CapabilityGrant;
+using Request = DotBoxD.Capabilities.CapabilityRequest;
+
+namespace DotBoxD.Kernels.Tests.Capabilities;
+
+public sealed class WorkerCapabilityParityTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("broker-");
+    private readonly CapabilityPolicyStore _store = new();
+    private readonly PluginIdentity _identity = new("parity", "1");
+    private readonly CapabilitySessionLease _lease;
+    private readonly CapabilityBrokerContext _context;
+    private readonly CapabilityAuditBuffer _audit = new(8);
+    private readonly CapabilityBroker _broker = new();
+    private readonly WorkerCapabilities _service;
+
+    public WorkerCapabilityParityTests()
+    {
+        Grant[] grants =
+        [
+            new("kernel.execute", "worker", ["execute"]),
+            new("broker.read", "worker", ["read"]),
+            new("broker.write", "worker", ["write"]),
+            new("file.read", Path.Combine(_root.FullName, "data.txt"), ["read"]),
+            new("file.write", _root.FullName + "/*", ["write"]),
+            new("dotboxd.runtime.async")
+        ];
+        var policy = _store.Publish(_identity, grants.Select(g => new Request(g.Id)), grants);
+        _lease = _store.OpenSession(_identity);
+        _context = new CapabilityBrokerContext(_lease.Session, policy, new CapabilityResourceLimits(MaxStoredFiles: 1), _audit);
+        _service = new WorkerCapabilities(_context, _broker, _root.FullName);
+    }
+
+    [Theory]
+    [InlineData(ExecutionMode.Interpreted)]
+    [InlineData(ExecutionMode.Compiled)]
+    public async Task BothModesEnforceTheSameSessionAndChargeTheSameBroker(ExecutionMode mode)
+    {
+        await _service.WriteAsync("data.txt", "hello");
+        Assert.Equal("hello", await _service.ReadAsync("data.txt"));
+        using var host = SandboxHost.Create(builder =>
+        {
+            builder.UseCompilerIfAvailable();
+            foreach (var binding in _service.CreateBindings())
+                builder.AddBinding(binding);
+        });
+        var module = await host.ImportJsonAsync(Module("data.txt"));
+        var plan = await host.PrepareAsync(module, _service.CreateSandboxPolicy());
+        var options = new SandboxExecutionOptions { Mode = mode, AllowFallbackToInterpreter = false };
+        var missing = await host.ExecuteAsync(plan, "main", SandboxValue.Unit, options);
+        Assert.False(missing.Succeeded);
+        var authenticated = options with { CapabilitySession = _lease.Session };
+        var result = await host.ExecuteAsync(plan, "main", SandboxValue.Unit, authenticated);
+        Assert.True(result.Succeeded, result.Error?.ToString());
+        Assert.Equal(mode, result.ActualMode);
+        Assert.Equal("hello", Assert.IsType<StringValue>(result.Value).Value);
+        Assert.Equal(10, _broker.GetUsage(_identity).BytesRead);
+        using var foreign = _store.OpenSession(_identity);
+        var mismatch = await host.ExecuteAsync(plan, "main", SandboxValue.Unit,
+            authenticated with { CapabilitySession = foreign.Session });
+        Assert.False(mismatch.Succeeded);
+        Assert.True(_store.Revoke(_identity.Id));
+        var stale = await host.ExecuteAsync(plan, "main", SandboxValue.Unit, authenticated);
+        Assert.False(stale.Succeeded);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.ReadAsync("data.txt"));
+        Assert.Equal(10, _broker.GetUsage(_identity).BytesRead);
+    }
+
+    [Fact]
+    public async Task DeniedResourcesAndUnknownCallsDoNotReturnDataOrExposePaths()
+    {
+        await _service.WriteAsync("other.txt", "secret");
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.ReadAsync("other.txt"));
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.ExecuteAsync(Module("other.txt")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.ReadAsync("../other.txt"));
+        await Assert.ThrowsAsync<SandboxValidationException>(() =>
+            _service.ExecuteAsync(Module("data.txt").Replace("broker.read", "unregistered.read", StringComparison.Ordinal)));
+        Assert.Equal(0, _broker.GetUsage(_identity).BytesRead);
+        Assert.Equal(2, _audit.Snapshot().Count(entry => entry.Operation == "file.read" && !entry.Allowed));
+        Assert.All(_audit.Snapshot(), entry => Assert.DoesNotContain(_root.FullName, entry.Resource, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ParallelWritersCannotOvercommitTheLastSlot()
+    {
+        var attempts = Enumerable.Range(0, 20).Select(async index =>
+        {
+            try
+            {
+                await _service.WriteAsync($"file{index}", "hello");
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        });
+        Assert.Single(await Task.WhenAll(attempts), success => success);
+        Assert.Single(_root.GetFiles());
+        Assert.Equal(8, _audit.Snapshot().Count);
+    }
+
+    [Fact]
+    public async Task LeafReplacedWithSymlinkBeforeReadIsRejected()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var leaf = Path.Combine(_root.FullName, "data.txt");
+        await _service.WriteAsync("data.txt", "ok");
+        using var swap = DotBoxD.Kernels.Runtime.SafeFileNoFollow.UseBeforeUnixReadOpenForTests(() =>
+        {
+            File.Delete(leaf);
+            File.CreateSymbolicLink(leaf, "/etc/passwd");
+        });
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.ReadAsync("data.txt"));
+        Assert.NotNull(new FileInfo(leaf).LinkTarget);
+        Assert.Equal(0, _broker.GetUsage(_identity).BytesRead);
+    }
+
+    private static string Module(string name) => $$"""
+        {
+          "id": "reader", "version": "1.0.0",
+          "capabilityRequests": [{ "id": "broker.read", "reason": "read state" }],
+          "functions": [{
+            "id": "main", "visibility": "entrypoint", "parameters": [], "returnType": "String",
+            "body": [{ "op": "return", "value": { "call": "broker.read", "args": [{ "string": "{{name}}" }] } }]
+          }]
+        }
+        """;
+
+    public void Dispose()
+    {
+        _broker.Dispose();
+        _lease.Dispose();
+        _root.Delete(recursive: true);
+    }
+}

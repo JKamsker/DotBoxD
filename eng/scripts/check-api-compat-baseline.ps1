@@ -14,6 +14,8 @@ $baselineRoot = if ([System.IO.Path]::IsPathRooted($BaselineDirectory)) {
 }
 
 $packages = @(
+    @{ Id = "DotBoxD.Capabilities"; Path = "src/Capabilities/DotBoxD.Capabilities" },
+    @{ Id = "DotBoxD.Isolation"; Path = "src/Isolation/DotBoxD.Isolation" },
     @{ Id = "DotBoxD.UI.Razor"; Path = "src/CodeGeneration/DotBoxD.UI.Razor" },
     @{ Id = "DotBoxD.UI.Blazor"; Path = "src/UI/DotBoxD.UI.Blazor" },
     @{ Id = "DotBoxD.UI.Avalonia"; Path = "src/UI/DotBoxD.UI.Avalonia" },

@@ -5,6 +5,7 @@ namespace DotBoxD.Services.Tests.GeneratedFixtures;
 [RpcService]
 public interface IDispatchCancellationService
 {
+    [RpcMethod(CapabilityId = "rpc.dispatch")]
     int Record(int value);
 
     Task<int> RecordAfterCancelAsync(int value, CancellationToken ct = default);

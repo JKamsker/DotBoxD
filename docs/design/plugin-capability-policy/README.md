@@ -1,0 +1,135 @@
+# Shared plugin capability policy
+
+This preview implements the Linux path in [#1609](https://github.com/JKamsker/DotBoxD/issues/1609).
+It uses the peer, transport, verifier, metering and isolation boundaries tracked in
+[#670](https://github.com/JKamsker/DotBoxD/issues/670). It has not had an independent security
+review. Do not rely on it for production isolation between hostile tenants.
+
+## Choosing the boundary
+
+| Deployment | Dependencies and trust |
+| --- | --- |
+| IR only | Use the existing kernel host with trusted bindings. Import data, validate it and enforce fuel and time limits. |
+| Hybrid worker | Run the trusted .NET 10 broker with Pushdown.Services, Hosting.Http and Isolation. Give the worker only its private stdio pipes, runtime and plugin dependencies. |
+| Older application | Run the .NET 10 host in a separate trusted process. Connect the application over an authenticated transport, for example a private, access-controlled named pipe using the existing Pushdown helpers. Authorize the application independently. |
+| Existing trusted RPC | Leaving capability options unset keeps existing peer behavior. Services and Kernels have no dependency on the OS launcher. |
+
+The broker trusts its own binaries, filesystem administrators, policy inputs, credentials, DNS
+configuration and the operating system. Never load a worker's assembly into the broker for
+discovery. Only send the **data** describing a restricted module to the IR importer. Do not
+accept a caller's policy, session, credential, runtime mode or list of trusted types.
+
+## Host setup
+
+1. Read the manifest's requested permissions. Select an administrator-approved subset for one
+   host-assigned plugin ID and version. Publish both with `CapabilityPolicyStore.Publish`.
+   Inspect the immutable requests and grants with `TryGet`. A request alone grants nothing.
+2. Open a `CapabilitySessionLease` with `OpenSession`. Keep it alive for the connection.
+   Create `CapabilityBrokerContext` with that session, the returned policy, resource limits
+   and a bounded sink such as `CapabilityAuditBuffer`. Share a long-lived `CapabilityBroker`
+   between sessions for usage and rate accounting.
+3. Create a private directory per plugin, writable only by the broker. Pass its absolute path
+   to `WorkerCapabilities`. Give the worker no mount of this directory or its ancestors.
+4. Launch through `WorkerSupervisor.StartAsync` with a fresh `WorkerIpcAuthenticator`, the
+   session, an absolute executable and an explicit allowlist. Open the RPC channel once via
+   `worker.OpenRpcChannel(context.Session)`. Provide `IWorkerCapabilities` with the service's
+   `CreatePeerOptions()`. Use one peer and one trusted service instance per lease.
+5. The generated proxy can read, write, GET and submit a JSON module. The submission gateway
+   accepts at most 64 KiB of UTF-8 IR and exposes just the three broker bindings. It imports,
+   prepares and executes a metered `main` returning a string. No recursive submission binding
+   exists. An IR-only host can register the same descriptors with `CreateBindings()` and use
+   `CreateSandboxPolicy()` and the same session in `SandboxExecutionOptions`.
+
+The [runnable sample](../../../samples/CapabilityBroker/Program.cs) contains the grants and wiring.
+The public policy primitives are in DotBoxD.Capabilities so Services and Kernels can consume them
+independently. The worker contract and adapters live in Pushdown.Services because they need
+both stacks. A host can hand-write a dispatcher, implement `ICapabilityMetadataDispatcher`, use
+`InboundCapabilityResolver`, or build explicit binding descriptors. No generated member is
+required for resource authorization.
+
+## Permission checks
+
+| Operation | Required scope |
+| --- | --- |
+| Worker RPC and IR methods | `broker.read`, `broker.write` or `broker.get` on resource `worker`, with action `read`, `write` or `get`. |
+| Worker IR submission | `kernel.execute` on `worker` with action `execute`. Async bindings also require `dotboxd.runtime.async`. |
+| Storage | `file.read` or `file.write` on an exact host-owned file or a private directory followed by `/*`, with action `read` or `write`. Only a portable leaf name crosses the wire. |
+| HTTP | `net.http.get` with action `get` on the exact HTTPS authority including any nondefault port. Numeric addresses and non-global destinations additionally require `net.http.get.ipLiteral` and `net.http.get.privateNetwork` respectively on that authority. |
+| Other RPC services | `[RpcMethod(CapabilityId = "...")]` or a resolver selects the permission. Resource is the service name or nested instance ID, action is the wire method name. An additional authorizer must also approve when configured alongside policy. |
+| Outbound callbacks on a policy-bound peer | `rpc.callback` on the service or instance ID with the wire method as action. Each peer has a separate instance registry. |
+| Host service IR adapters | `[HostCapability]` or `[HostBinding]` declares the effect and capability. Shared policies must grant `invoke` on the binding ID. The implementation must separately check the business object. |
+| Installed kernels | `kernel.install` and `kernel.execute` on the plugin ID with actions `install` and `execute`. The ID and module version must match. |
+| Event delivery | `event.subscribe` on the event with action `subscribe`. Local terminals also need `event.project` and `event.callback` on the event with actions `project` and `callback`. |
+
+A grant without actions permits any action. Avoid wildcard grants for untrusted code.
+Unknown RPC methods and absent metadata fail closed under the shared policy. An implementation
+must authorize its own concrete resources before doing I/O. Use domain-specific operations
+where practical. Even an approved GET endpoint can receive sensitive data encoded in a URL.
+Keep credentials inside the trusted service and exclude request payloads, query strings, paths,
+raw exception messages and response headers from worker diagnostics.
+
+## Updates, accounting and failure behavior
+
+Publishing increments the version and cancels the previous snapshot. Revoking marks the current
+version unavailable. Store-issued policy tokens distinguish stores even for identical IDs and
+version counters. Closing a lease invalidates only its session. A static, manually constructed
+snapshot has no store lifecycle. Use the store where immediate revocation is required.
+
+Shared identity, version, grants, actions and expiry participate in the kernel policy hash.
+Admission checks current session state on every run including prepared plans. Grant expiry uses
+real UTC time, independent of the IR logical clock. Expiry is checked at admission and before
+resource use. In-flight work may finish across an expiry. Explicit revoke and replacement signal
+cancellation, start peer teardown, terminate the worker and revoke registered kernels. This
+removes kernel subscriptions, releases nested services and cancels cooperative producers.
+Await peer disposal and worker exit for teardown completion. A completed write or a sent HTTP
+request cannot be undone. Host implementations must honor cancellation.
+
+`WorkerSupervisor.GetUsage(pluginId)` samples CPU time, resident bytes and process count for the
+live Linux worker tree including bubblewrap. It returns null during teardown, when the tree
+changes during sampling or when procfs is unavailable. Shared memory can count more than once.
+These live counters are for observation. Use cgroup accounting for aggregate enforcement.
+A custom `IWorkerIsolationBackend` can construct a `WorkerProcess` with its own measurement
+callback and an isolated process with redirected standard streams.
+
+`CapabilityBroker.GetUsage` reports broker bytes, active operations and the most recently committed storage
+totals. HTTP includes request and response metadata. HTTP uses a rolling one-minute admission
+budget per plugin and a separate concurrency bound. Storage admission is bounded separately.
+Busy writes fail immediately. One broker process must own each flat directory. Linux pins
+directory components and uses no-follow opens, exclusive temporary files and atomic replacement.
+A crash can leave a temporary file. Quota scans include it. Reconcile private roots offline
+before reuse and delete retired data according to host retention policy. Binary streaming,
+distributed quota coordination and host-managed credential services are separate extensions.
+
+The audit buffer drops its oldest entry at capacity. Decisions include an operation, redacted
+resource, plugin ID, policy version, correlation ID, timestamp, outcome and observed bytes or
+duration when available. Bound downstream sinks too. Worker RPC uses a finite dispatch queue,
+a frame size cap and an inbound frame rate cap. It accepts unary calls and cancellation.
+Use the normal authenticated peer for streaming services.
+
+## Isolation support
+
+| Platform | Status |
+| --- | --- |
+| Linux x64 and arm64 | Preview. Requires non-root execution, user and PID namespaces, procfs, bubblewrap with `--disable-userns` and `--size`, util-linux prlimit, libseccomp.so.2 and compatible system policy. CI exercises Linux x64. |
+| Windows | Unsupported. A follow-up should combine an AppContainer or restricted token with filesystem ACLs, network restrictions, a handle allowlist and a Job Object for process-tree limits. A Job Object alone leaves filesystem and network access. |
+| Other platforms | Unsupported. No ordinary process fallback. |
+
+The backend creates new user, PID, network, IPC, mount and UTS views, drops capabilities,
+disables nested user namespaces and filters process creation while allowing runtime threads.
+It supplies a private procfs and devices, library paths, prlimit and a 16 MiB temporary filesystem.
+The operator must review the contents of all mounts, including system library trees. Never bind
+home directories, management sockets, credentials or shared writable scratch. Use the smallest
+runtime distribution practical. Leave network isolation and startup authentication enabled.
+The challenge binds one launch to a plugin identity and policy version. The worker knows its
+own startup secret. The private pipe pair and host session determine authority.
+
+CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
+can interact with other workloads. It is not a per-plugin cgroup. Set a .NET GC heap limit
+and leave room for runtime reservations. For aggregate resource containment deploy the broker
+and workers under appropriate cgroup and service-manager limits. The supervisor starts a
+wall-clock deadline at launch, limits authentication to ten seconds and kills the process tree
+on cancellation or stop. A crash ends the session's transport. The host chooses whether to
+restart, with a new authenticator and lease. Use `StopAsync` or `StopAllAsync` for shutdown.
+Drain stderr into a bounded, untrusted diagnostic sink if needed. Avoid logging its contents
+verbatim. Unsupported systems, invalid limits, failed namespace setup and rejected proofs
+must stop startup.

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotBoxD.Hosting.Execution;
 using DotBoxD.Kernels.Sandbox;
 
@@ -7,6 +8,9 @@ using DotBoxD.Kernels;
 
 internal sealed class SandboxWorkerExecutor(ConfiguredSandboxWorker? worker) : IDisposable
 {
+    // A worker always needs a full run summary for result validation. Cache this immutable copy
+    // by reference so repeated executions keep the exact host session without allocating per call.
+    private static readonly ConditionalWeakTable<SandboxExecutionOptions, SandboxExecutionOptions> WorkerOptions = new();
     private ConfiguredSandboxWorker? _worker = worker;
 
     public ValueTask<SandboxExecutionResult> ExecuteAsync(
@@ -42,17 +46,13 @@ internal sealed class SandboxWorkerExecutor(ConfiguredSandboxWorker? worker) : I
                 WorkerCancellationOrTimeoutError(cancellationToken));
         }
 
-        // SuppressSuccessfulRunSummaryAudit is an in-process allocation optimization only.
-        // Worker-result validation (WorkerAuditMatches) structurally requires exactly one
-        // RunSummary, so the worker must always emit it; suppressing it here would make every
-        // successful worker run fail audit validation. Clearing the flag keeps the worker on
-        // the canonical full-audit envelope and lets the validator stay strict.
-        var workerOptions = options with
+        var workerOptions = WorkerOptions.GetValue(options, static value => value with
         {
             Isolation = SandboxIsolation.InProcess,
             SuppressSuccessfulRunSummaryAudit = false
-        };
-        using var timeout = CreateWorkerTimeoutSource(cancellationToken, plan.Budget.EffectiveWallTime);
+        });
+        using var timeout = CreateWorkerTimeoutSource(cancellationToken, plan.Budget.EffectiveWallTime,
+            options.CapabilitySession?.RevocationToken ?? default);
         Task<SandboxExecutionResult>? pending = null;
         try
         {
@@ -164,9 +164,12 @@ internal sealed class SandboxWorkerExecutor(ConfiguredSandboxWorker? worker) : I
 
     private static CancellationTokenSource CreateWorkerTimeoutSource(
         CancellationToken callerToken,
-        TimeSpan wallTime)
+        TimeSpan wallTime,
+        CancellationToken revocation)
     {
-        var timeout = callerToken.CanBeCanceled
+        var timeout = revocation.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(callerToken, revocation)
+            : callerToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(callerToken)
             : new CancellationTokenSource();
         timeout.CancelAfter(wallTime);
