@@ -1,4 +1,5 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Hosting.Capabilities;
 
 namespace DotBoxD.Hosting.Http;
 
@@ -6,14 +7,17 @@ internal sealed class CapabilityHttpBroker : IDisposable
 {
     private readonly SafeInMemoryHttpMessageInvoker? _invoker;
     private readonly ICapabilityAuditSink? _defaultAudit;
+    private readonly CapabilityOperationAdmission _admission;
     private readonly Dictionary<string, Queue<long>> _requests = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CapabilityUsage> _usage = new(StringComparer.Ordinal);
     private readonly object _limitsGate = new();
 
-    public CapabilityHttpBroker(SafeInMemoryHttpMessageInvoker? invoker, ICapabilityAuditSink? defaultAudit)
+    public CapabilityHttpBroker(
+        SafeInMemoryHttpMessageInvoker? invoker, ICapabilityAuditSink? defaultAudit, CapabilityOperationAdmission admission)
     {
         _defaultAudit = defaultAudit;
         _invoker = invoker;
+        _admission = admission;
     }
 
     public async ValueTask<CapabilityHttpResponse> GetAsync(
@@ -24,32 +28,31 @@ internal sealed class CapabilityHttpBroker : IDisposable
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(uri);
         var started = DateTimeOffset.UtcNow;
-        var correlationId = Guid.NewGuid();
         using var operationCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
             context.Session.RevocationToken, context.Policy.RevocationToken);
         var operationToken = operationCancellation.Token;
         operationCancellation.CancelAfter(context.Limits.EffectiveOperationTimeout);
-        var resource = uri.IsAbsoluteUri && string.IsNullOrEmpty(uri.UserInfo) ? uri.Authority : "[invalid]";
+        var resource = uri.IsAbsoluteUri && string.IsNullOrEmpty(uri.UserInfo) ? SafeHttpUriAudit.AuditAuthority(uri) : "[invalid]";
         var bytesWritten = 0L;
         var bytesRead = 0L;
-        var allowed = false;
-        var reason = "denied";
-        var gateAcquired = false;
+        var reason = CapabilityOperationOutcome.Denied;
+        var admitted = false;
         try
         {
             EnsureHttps(uri);
-            CapabilityHttpBrokerPolicy.EnsureCapability(context, resource);
+            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
             var requestBytes = SafeHttpRequestAccounting.MeasureGetRequestBytes(uri);
             if (requestBytes > context.Limits.MaxBytesWritten)
             {
                 throw new CapabilityHttpException("HTTP request exceeds the configured byte limit.");
             }
             operationToken.ThrowIfCancellationRequested();
-            Acquire(context.Session.Identity.Id, context.Limits);
-            gateAcquired = true;
+            Admit(context.Session.Identity.Id, context.Limits);
+            admitted = true;
             var addresses = await CapabilityHttpBrokerPolicy.ResolveAddressesAsync(uri, context, operationToken).ConfigureAwait(false);
-            CapabilityHttpBrokerPolicy.EnsureCapability(context, resource);
+            // Expiry and revocation are checked again after admission and DNS, immediately before sending.
+            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
             bytesWritten = requestBytes;
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             using var pinnedResponse = await SafePinnedHttpTransport.SendAsync(_invoker, request, addresses, operationToken).ConfigureAwait(false);
@@ -59,22 +62,27 @@ internal sealed class CapabilityHttpBroker : IDisposable
             bytesRead = SafeHttpResponseAccounting.MeasureMetadataBytes(response);
             var body = await ReadBoundedAsync(response.Content, context.Limits.MaxBytesRead - bytesRead, operationToken).ConfigureAwait(false);
             bytesRead += body.Length;
-            allowed = true;
-            reason = "granted";
+            reason = CapabilityOperationOutcome.Granted;
             return new CapabilityHttpResponse((int)response.StatusCode, new Dictionary<string, string>(), body);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or CapabilityHttpException)
+        catch (Exception ex)
         {
-            reason = ex is OperationCanceledException ? "cancelled or timed out" : ex.Message;
+            reason = CapabilityOperationOutcome.Classify(
+                ex, context, cancellationToken, static exception => (exception as CapabilityHttpException)?.Message);
             throw;
         }
         finally
         {
-            if (gateAcquired)
+            if (admitted)
             {
                 Release(context.Session.Identity.Id, bytesRead, bytesWritten);
             }
-            Record(context, correlationId, started, resource, allowed, reason, bytesRead, bytesWritten);
+
+            CapabilityOperationOutcome.Record(context.Audit ?? _defaultAudit ?? NullCapabilityAuditSink.Instance,
+                new CapabilityAuditEvent(started, Guid.NewGuid(), context.Session.Identity, context.Session.PolicyVersion,
+                    CapabilityHttpBrokerPolicy.CapabilityId, resource.Length <= 255 ? resource : "[invalid]",
+                    string.Equals(reason, CapabilityOperationOutcome.Granted, StringComparison.Ordinal), reason,
+                    bytesRead, bytesWritten, Duration: DateTimeOffset.UtcNow - started));
         }
     }
 
@@ -92,37 +100,29 @@ internal sealed class CapabilityHttpBroker : IDisposable
         ArgumentNullException.ThrowIfNull(identity);
         lock (_limitsGate)
         {
-            return _usage.TryGetValue(identity.Id, out var usage) ? usage : new CapabilityUsage();
+            var usage = _usage.TryGetValue(identity.Id, out var current) ? current : new CapabilityUsage();
+            return usage with { ActiveOperations = _admission.GetActiveOperations(identity.Id) };
         }
     }
 
-    private void Record(CapabilityBrokerContext context, Guid correlationId, DateTimeOffset started,
-        string resource, bool allowed, string reason, long bytesRead, long bytesWritten)
-        => (context.Audit ?? _defaultAudit ?? NullCapabilityAuditSink.Instance).Record(new CapabilityAuditEvent(
-            started, correlationId, context.Session.Identity, context.Session.PolicyVersion,
-            CapabilityHttpBrokerPolicy.CapabilityId, resource.Length <= 255 ? resource : "[invalid]", allowed, reason, bytesRead, bytesWritten, Duration: DateTimeOffset.UtcNow - started));
-
     private void Release(string pluginId, long read, long written)
     {
+        _admission.Exit(pluginId);
         lock (_limitsGate)
         {
-            var current = GetCurrent(pluginId);
+            var current = _usage.TryGetValue(pluginId, out var usage) ? usage : new CapabilityUsage();
             _usage[pluginId] = current with
             {
-                ActiveOperations = Math.Max(0, current.ActiveOperations - 1),
                 BytesRead = checked(current.BytesRead + read),
                 BytesWritten = checked(current.BytesWritten + written)
             };
         }
     }
 
-    private CapabilityUsage GetCurrent(string id) => _usage.TryGetValue(id, out var current) ? current : new();
-
-    private void Acquire(string pluginId, CapabilityResourceLimits limits)
+    private void Admit(string pluginId, CapabilityResourceLimits limits)
     {
         lock (_limitsGate)
         {
-            var current = GetCurrent(pluginId);
             if (!_requests.TryGetValue(pluginId, out var requests))
             {
                 requests = new Queue<long>();
@@ -135,13 +135,14 @@ internal sealed class CapabilityHttpBroker : IDisposable
                 requests.Dequeue();
             }
 
-            if (current.ActiveOperations >= limits.MaxConcurrentOperations || requests.Count >= limits.MaxHttpRequestsPerMinute)
+            // The rolling request budget is per HTTP broker; concurrency is shared with storage.
+            if (requests.Count >= limits.MaxHttpRequestsPerMinute ||
+                !_admission.TryEnter(pluginId, limits.MaxConcurrentOperations))
             {
                 throw new CapabilityHttpException("HTTP request or concurrency limit exceeded.");
             }
 
             requests.Enqueue(now);
-            _usage[pluginId] = current with { ActiveOperations = current.ActiveOperations + 1 };
         }
     }
 
@@ -182,5 +183,4 @@ internal sealed class CapabilityHttpBroker : IDisposable
             throw new CapabilityHttpException("Only HTTPS URIs without user information are allowed.");
         }
     }
-
 }
