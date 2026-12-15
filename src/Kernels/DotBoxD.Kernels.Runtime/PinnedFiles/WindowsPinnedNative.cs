@@ -3,10 +3,10 @@ using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace DotBoxD.Hosting.Capabilities.Storage;
+namespace DotBoxD.Kernels.Runtime.PinnedFiles;
 
 [SupportedOSPlatform("windows")]
-internal static class WindowsStorageNative
+internal static class WindowsPinnedNative
 {
     public const uint ListDirectory = 0x0001;
     public const uint Traverse = 0x0020;
@@ -43,6 +43,7 @@ internal static class WindowsStorageNative
     public const int StatusObjectNameNotFound = unchecked((int)0xC0000034);
     public const int StatusObjectPathNotFound = unchecked((int)0xC000003A);
     private const int StatusFileIsADirectory = unchecked((int)0xC00000BA);
+    private const int StatusObjectNameCollision = unchecked((int)0xC0000035);
     private const int StatusNotADirectory = unchecked((int)0xC0000103);
     private const int StatusReparsePointNotResolved = unchecked((int)0xC0000280);
 
@@ -84,18 +85,18 @@ internal static class WindowsStorageNative
         }
     }
 
-    public static (uint Attributes, long Length) Query(SafeFileHandle handle)
+    public static (uint Attributes, long Length, long Links) Query(SafeFileHandle handle)
     {
         if (!GetFileInformationByHandle(handle, out var info))
         {
-            throw new IOException("Storage metadata could not be read.");
+            throw new IOException("File metadata could not be read.");
         }
 
-        return (info.FileAttributes, ((long)info.FileSizeHigh << 32) | info.FileSizeLow);
+        return (info.FileAttributes, ((long)info.FileSizeHigh << 32) | info.FileSizeLow, info.NumberOfLinks);
     }
 
     /// <summary>Renames within the handle's own directory; no path is resolved.</summary>
-    public static void RenameInPlace(SafeFileHandle file, string name)
+    public static void RenameInPlace(SafeFileHandle file, string name, bool replaceExisting)
     {
         var nameBytes = Encoding.Unicode.GetBytes(name);
         var nameOffset = (2 * IntPtr.Size) + sizeof(int);
@@ -104,7 +105,7 @@ internal static class WindowsStorageNative
         try
         {
             Marshal.Copy(new byte[size], 0, buffer, size);
-            Marshal.WriteInt32(buffer, 0, 1); // ReplaceIfExists
+            Marshal.WriteInt32(buffer, 0, replaceExisting ? 1 : 0); // ReplaceIfExists
             Marshal.WriteInt32(buffer, 2 * IntPtr.Size, nameBytes.Length);
             Marshal.Copy(nameBytes, 0, buffer + nameOffset, nameBytes.Length);
             // NtSetInformationFile is used directly: with a relative name and no root handle it renames in
@@ -139,7 +140,7 @@ internal static class WindowsStorageNative
             var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
             if (length == 0)
             {
-                throw new IOException("Storage directory path could not be read.");
+                throw new IOException("File directory path could not be read.");
             }
 
             if (length < buffer.Length)
@@ -147,7 +148,7 @@ internal static class WindowsStorageNative
                 var path = new string(buffer, 0, (int)length);
                 return path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)
                     ? path[4..]
-                    : throw StorageDirectory.NotPrivate();
+                    : throw PinnedDirectory.NotPrivate();
             }
 
             buffer = new char[length];
@@ -155,9 +156,9 @@ internal static class WindowsStorageNative
     }
 
     /// <summary>Lists a directory through its handle; reparse points are reported, never traversed.</summary>
-    public static List<StorageEntry> List(SafeFileHandle directory)
+    public static List<PinnedEntry> List(SafeFileHandle directory)
     {
-        var entries = new List<StorageEntry>();
+        var entries = new List<PinnedEntry>();
         const int size = 64 * 1024;
         var buffer = Marshal.AllocHGlobal(size);
         try
@@ -174,10 +175,10 @@ internal static class WindowsStorageNative
                     if (name is not "." and not "..")
                     {
                         var attributes = (uint)Marshal.ReadInt32(entry, 56);
-                        var kind = (attributes & AttributeReparsePoint) != 0 ? StorageEntryKind.Other
-                            : (attributes & AttributeDirectory) != 0 ? StorageEntryKind.Directory
-                            : StorageEntryKind.File;
-                        entries.Add(new StorageEntry(name, kind, kind == StorageEntryKind.File ? Marshal.ReadInt64(entry, 40) : 0));
+                        var kind = (attributes & AttributeReparsePoint) != 0 ? PinnedEntryKind.Other
+                            : (attributes & AttributeDirectory) != 0 ? PinnedEntryKind.Directory
+                            : PinnedEntryKind.File;
+                        entries.Add(new PinnedEntry(name, kind, kind == PinnedEntryKind.File ? Marshal.ReadInt64(entry, 40) : 0));
                     }
 
                     var next = Marshal.ReadInt32(entry, 0);
@@ -192,7 +193,7 @@ internal static class WindowsStorageNative
 
             if (Marshal.GetLastWin32Error() != ErrorNoMoreFiles)
             {
-                throw new IOException("Storage directory could not be listed.");
+                throw new IOException("File directory could not be listed.");
             }
 
             return entries;
@@ -209,10 +210,11 @@ internal static class WindowsStorageNative
         {
             throw status switch
             {
-                StatusObjectNameNotFound or StatusObjectPathNotFound => new FileNotFoundException("Storage file was not found."),
-                StatusFileIsADirectory => StorageDirectory.NotRegular(),
-                StatusNotADirectory or StatusReparsePointNotResolved => StorageDirectory.NotPrivate(),
-                _ => new IOException("Storage operation failed.", RtlNtStatusToDosError(status))
+                StatusObjectNameNotFound or StatusObjectPathNotFound => new FileNotFoundException("File file was not found."),
+                StatusFileIsADirectory => PinnedDirectory.NotRegular(),
+                StatusObjectNameCollision => PinnedDirectory.AlreadyExists(),
+                StatusNotADirectory or StatusReparsePointNotResolved => PinnedDirectory.NotPrivate(),
+                _ => new IOException("File operation failed.", RtlNtStatusToDosError(status))
             };
         }
     }

@@ -28,17 +28,7 @@ public static class SafeFileSystem
         try
         {
             var resolved = SafeFilePathResolver.Resolve(context, path, "file.read", "file.readText");
-            var info = new FileInfo(resolved.FullPath);
-            if (!info.Exists)
-            {
-                throw Error(SandboxErrorCode.NotFound, "file.readText denied: file was not found");
-            }
-
             var maxBytes = SafeFileGrantReader.Read(resolved.Grant).MaxBytesPerRun;
-            if (info.Length > maxBytes)
-            {
-                throw Error(SandboxErrorCode.QuotaExceeded, "file.readText denied: file exceeds read limit");
-            }
 
             using var bytes = await ReadLimitedBytesAsync(context, resolved, maxBytes, cancellationToken).ConfigureAwait(false);
             length = CheckedLength(bytes.Length);
@@ -109,32 +99,8 @@ public static class SafeFileSystem
             var bytes = Encoding.UTF8.GetBytes(text);
 
             context.Budget.CheckDeadline();
-            EnsureNoReparsePoint(resolved.RootFull, resolved.FullPath);
             FileSystem.SafeFileSystem.EnsureDirectWritePath(resolved.RootFull, resolved.FullPath);
-            SafeFileWritePublisher.EnsureParentDirectory(resolved.RootFull, resolved.FullPath, permission);
-            var tempPath = resolved.FullPath + ".tmp-" + FileSystem.SafeFileSystem.CreateTempSuffix();
-            try
-            {
-                FileSystem.SafeFileSystem.BeforeTempCreateForTests.Value?.Invoke();
-                EnsureNoReparsePoint(resolved.RootFull, tempPath);
-                var temp = SafeFileNoFollow.CreateNewWrite(tempPath);
-                await using (temp.ConfigureAwait(false))
-                {
-                    await temp.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-                    await temp.FlushAsync(cancellationToken).ConfigureAwait(false);
-                }
-
-                context.CancellationToken.ThrowIfCancellationRequested();
-                context.Budget.CheckDeadline();
-                EnsureNoReparsePoint(resolved.RootFull, tempPath);
-                EnsureNoReparsePoint(resolved.RootFull, resolved.FullPath);
-                SafeFileWritePublisher.PublishTempFile(tempPath, resolved.FullPath, permission);
-                context.Budget.CheckDeadline();
-            }
-            finally
-            {
-                SafeFileWritePublisher.TryDelete(tempPath);
-            }
+            await SafeFileWritePublisher.WriteAsync(context, resolved, bytes, permission, cancellationToken).ConfigureAwait(false);
 
             sanitizedPath = resolved.SanitizedPath;
             targetExisted = permission.TargetExisted;
@@ -214,10 +180,15 @@ public static class SafeFileSystem
         long maxBytes,
         CancellationToken cancellationToken)
     {
-        var stream = SafeFileNoFollow.OpenRead(resolved.FullPath);
+        var handle = FileSystem.SafeFilePinnedIo.OpenRead(resolved.RootFull, resolved.FullPath, "file.readText");
+        var stream = new FileStream(handle, FileAccess.Read, 4096, isAsync: false);
         await using (stream.ConfigureAwait(false))
         {
-            EnsureNoReparsePoint(resolved.RootFull, resolved.FullPath);
+            if (stream.Length > maxBytes)
+            {
+                throw Error(SandboxErrorCode.QuotaExceeded, "file.readText denied: file exceeds read limit");
+            }
+
             var memory = new MemoryStream();
             var buffer = ArrayPool<byte>.Shared.Rent(4096);
             try
@@ -225,7 +196,7 @@ public static class SafeFileSystem
                 while (true)
                 {
                     context.Budget.CheckDeadline();
-                    var read = await SafeFileNoFollow.ReadAsync(stream, buffer, cancellationToken).ConfigureAwait(false);
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, 4096), cancellationToken).ConfigureAwait(false);
                     context.Budget.CheckDeadline();
                     if (read == 0)
                     {

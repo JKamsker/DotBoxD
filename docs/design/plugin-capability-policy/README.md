@@ -142,6 +142,17 @@ committed bytes only. Quota scans never traverse links, junctions or special fil
 one stored file of zero bytes, and brokered reads or writes of it are rejected. A planted link
 cannot redirect accounting or block later writes.
 
+The IR `file.readText` and `file.writeText` bindings use the same pinned-directory primitives.
+They open the granted root without following its final component, while its ancestors remain
+trusted host configuration. They open each directory below it relative to its pinned parent, and
+read, create and rename the leaf relative to the pinned directory. A no-overwrite write uses a
+rename that refuses an existing target.
+
+Regular files with more than one hard link are rejected for brokered and IR reads and writes on
+both platforms. The check uses the link count of the opened handle, or of the target just before
+the rename. A hard link to a file outside the root therefore cannot expose or replace it. Quota
+scans count hard-linked files at their full size, which can over-count but never hides bytes.
+
 A crash can leave a temporary file. Quota scans include it until the host calls
 `CapabilityStorageBroker.ReconcileAsync` or `CapabilityBroker.ReconcileStorageAsync`. These remove
 temporary files from the policy's writable roots under each root's writer lock and recompute

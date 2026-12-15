@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using DotBoxD.Capabilities;
 using DotBoxD.Hosting.Capabilities.Storage;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
 
@@ -80,7 +81,7 @@ public sealed class CapabilityStorageBroker : IDisposable
             await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using var scope = StorageDirectory.Pin(root);
+                using var scope = PinnedDirectory.Pin(root);
                 EnsureSameRoot(scope, canonical);
                 var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
                 result = new CapabilityStorageReconcileResult(
@@ -124,7 +125,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         var claimedRoot = CapabilityStorageRoots.ClaimGrantRoot(_roots, context, resolved);
         // Expiry and revocation are checked again immediately before the file is used.
         resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
-        using var directory = StorageDirectory.Pin(resolved.Directory);
+        using var directory = PinnedDirectory.Pin(resolved.Directory);
         CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot, write: false);
         CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
         using var handle = directory.OpenRead(resolved.Leaf);
@@ -167,9 +168,9 @@ public sealed class CapabilityStorageBroker : IDisposable
         {
             // Expiry and revocation are checked again after the lock wait, immediately before use.
             resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
-            using var scope = StorageDirectory.Pin(scopePath);
+            using var scope = PinnedDirectory.Pin(scopePath);
             EnsureSameRoot(scope, scopeKey);
-            using var directory = StorageDirectory.Pin(resolved.Directory);
+            using var directory = PinnedDirectory.Pin(resolved.Directory);
             CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot ?? (scopeIsGrant ? scopeKey : null), write: true);
             if (!CapabilityStorageRootRegistry.IsWithinOrEqual(directory.CanonicalPath, scopeKey))
             {
@@ -226,8 +227,15 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
         catch (Exception ex)
         {
+            // Links, special files and hard links met by the pinned primitives are storage denials.
+            var failure = ex is PinnedPathException pinned ? new CapabilityStorageException(pinned.Message) : ex;
             reason = CapabilityOperationOutcome.Classify(
-                ex, context, cancellationToken, static exception => (exception as CapabilityStorageException)?.Message);
+                failure, context, cancellationToken, static exception => (exception as CapabilityStorageException)?.Message);
+            if (!ReferenceEquals(failure, ex))
+            {
+                throw failure;
+            }
+
             throw;
         }
         finally
@@ -241,7 +249,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
     }
 
-    private static void EnsureSameRoot(StorageDirectory scope, string canonical)
+    private static void EnsureSameRoot(PinnedDirectory scope, string canonical)
     {
         if (!string.Equals(Path.TrimEndingDirectorySeparator(scope.CanonicalPath), canonical, CapabilityResourcePaths.PathComparison))
         {
@@ -264,7 +272,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
     }
 
-    private static void TryDeleteTemporary(StorageDirectory directory, Microsoft.Win32.SafeHandles.SafeFileHandle temporary, string name)
+    private static void TryDeleteTemporary(PinnedDirectory directory, Microsoft.Win32.SafeHandles.SafeFileHandle temporary, string name)
     {
         try
         {

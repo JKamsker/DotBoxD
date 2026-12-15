@@ -79,6 +79,16 @@ internal static class StorageLinkTestSupport
         Directory.CreateSymbolicLink(link, target);
     }
 
+    /// <summary>Creates a hard link named <paramref name="link"/> to an existing file.</summary>
+    public static void CreateHardLink(string link, string existing)
+    {
+        var created = OperatingSystem.IsWindows() ? CreateHardLinkW(link, existing, IntPtr.Zero) : UnixLink(existing, link) == 0;
+        if (!created)
+        {
+            throw new IOException("Hard link could not be created: " + Marshal.GetLastPInvokeError());
+        }
+    }
+
     public static CapabilityBrokerContext Context(
         string pluginId, string root, CapabilityResourceLimits? limits = null, ICapabilityAuditSink? audit = null,
         DateTimeOffset? expiresAt = null)
@@ -92,6 +102,13 @@ internal static class StorageLinkTestSupport
         var policy = new SharedPolicy(identity, 1, grants.Select(grant => new Request(grant.Id)), grants);
         return new CapabilityBrokerContext(new CapabilitySession(identity, 1), policy, limits ?? new CapabilityResourceLimits(), audit);
     }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLinkW(string fileName, string existingFileName, IntPtr security);
+
+    [DllImport("libc", SetLastError = true, EntryPoint = "link")]
+    private static extern int UnixLink(string existing, string link);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern SafeFileHandle CreateFileW(

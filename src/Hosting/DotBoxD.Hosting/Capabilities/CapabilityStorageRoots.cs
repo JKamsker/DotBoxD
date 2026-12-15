@@ -1,5 +1,5 @@
 using DotBoxD.Capabilities;
-using DotBoxD.Hosting.Capabilities.Storage;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
 
@@ -52,7 +52,7 @@ internal static class CapabilityStorageRoots
     public static void EnsureOwned(
         CapabilityStorageRootRegistry registry,
         CapabilityBrokerContext context,
-        StorageDirectory directory,
+        PinnedDirectory directory,
         string? claimedRoot,
         bool write)
     {

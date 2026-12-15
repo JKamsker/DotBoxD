@@ -1,5 +1,5 @@
 using DotBoxD.Capabilities;
-using DotBoxD.Hosting.Capabilities.Storage;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
 
@@ -7,7 +7,9 @@ namespace DotBoxD.Hosting.Capabilities;
 /// Byte and file-count accounting for one quota scope. The scope is walked through pinned directory
 /// handles: links, junctions and other non-regular entries are never traversed. They count as one
 /// stored file of zero bytes, and brokered operations on them are rejected, so a planted link can
-/// neither redirect accounting nor block later writes.
+/// neither redirect accounting nor block later writes. Regular files with several hard links are
+/// counted at their full size (a conservative over-count that never hides bytes), and brokered reads
+/// and writes of them are rejected.
 /// </summary>
 internal static class CapabilityStorageQuota
 {
@@ -15,20 +17,25 @@ internal static class CapabilityStorageQuota
 
     public static (long StoredBytes, int StoredFiles) Ensure(
         CapabilityBrokerContext context,
-        StorageDirectory scope,
-        StorageDirectory target,
+        PinnedDirectory scope,
+        PinnedDirectory target,
         string leaf,
         int incomingBytes,
         CancellationToken cancellationToken)
     {
         var stored = Measure(scope, context.Limits.MaxStoredFiles, cancellationToken, removeTemporaries: false);
         var existing = target.Stat(leaf);
-        if (existing.Kind is StorageEntryKind.Directory or StorageEntryKind.Other)
+        if (existing.Kind is PinnedEntryKind.Directory or PinnedEntryKind.Other)
         {
-            throw StorageDirectory.NotRegular();
+            throw PinnedDirectory.NotRegular();
         }
 
-        var exists = existing.Kind == StorageEntryKind.File;
+        if (existing.Links > 1)
+        {
+            throw PinnedDirectory.HardLinked();
+        }
+
+        var exists = existing.Kind == PinnedEntryKind.File;
         if (!exists && stored.Files >= context.Limits.MaxStoredFiles)
         {
             throw new CapabilityStorageException("Storage file-count quota was exceeded.");
@@ -77,7 +84,7 @@ internal static class CapabilityStorageQuota
 
     /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
     internal static (long Bytes, int Files, int Removed) Measure(
-        StorageDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
+        PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
     {
         long bytes = 0;
         var files = 0;
@@ -85,7 +92,7 @@ internal static class CapabilityStorageQuota
         Walk(scope, 0);
         return (bytes, files, removed);
 
-        void Walk(StorageDirectory directory, int depth)
+        void Walk(PinnedDirectory directory, int depth)
         {
             if (depth > MaxDepth)
             {
@@ -95,19 +102,19 @@ internal static class CapabilityStorageQuota
             foreach (var entry in directory.Enumerate())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (entry.Kind == StorageEntryKind.Missing)
+                if (entry.Kind == PinnedEntryKind.Missing)
                 {
                     continue; // Removed between listing and inspection.
                 }
 
-                if (entry.Kind == StorageEntryKind.Directory)
+                if (entry.Kind == PinnedEntryKind.Directory)
                 {
                     using var child = directory.OpenChild(entry.Name);
                     Walk(child, depth + 1);
                     continue;
                 }
 
-                if (removeTemporaries && entry.Kind == StorageEntryKind.File &&
+                if (removeTemporaries && entry.Kind == PinnedEntryKind.File &&
                     entry.Name.StartsWith(CapabilityStoragePathResolver.TemporaryPrefix, StringComparison.Ordinal))
                 {
                     directory.DeleteFile(entry.Name);
