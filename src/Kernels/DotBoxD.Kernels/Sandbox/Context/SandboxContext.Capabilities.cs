@@ -43,6 +43,18 @@ public sealed partial class SandboxContext : IDisposable
                 SandboxPolicy.HostGrantClock)
             : throw new InvalidOperationException("No shared capability policy is attached to this sandbox policy.");
 
+    // File bindings match paths with the storage broker's shared matcher so both reach the same decision.
+    internal CapabilityDecision AuthorizeFileCapability(string capabilityId, string fullPath, string action)
+        => Policy.CapabilityPolicy is { } policy
+            ? CapabilityResourcePaths.AuthorizeFile(
+                policy,
+                CapabilitySession ?? throw DenyCapability(capabilityId, "missing host session"),
+                capabilityId,
+                fullPath,
+                action,
+                SandboxPolicy.HostGrantClock)
+            : throw new InvalidOperationException("No shared capability policy is attached to this sandbox policy.");
+
     // Generic call admission. A binding that authorizes its natural resource needs only operation
     // admission here; every other binding must be granted `invoke` on its binding id, so a grant scoped
     // to some other resource or action can never authorize a call that checks neither.
