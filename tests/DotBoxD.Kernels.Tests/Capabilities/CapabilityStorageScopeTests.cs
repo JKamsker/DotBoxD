@@ -1,5 +1,6 @@
 using DotBoxD.Capabilities;
 using DotBoxD.Hosting.Capabilities;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 using Grant = DotBoxD.Capabilities.CapabilityGrant;
 
 namespace DotBoxD.Kernels.Tests.Capabilities;
@@ -49,7 +50,7 @@ public sealed class CapabilityStorageScopeTests : IDisposable
         var parent = _root.CreateSubdirectory("parent");
         var nested = parent.CreateSubdirectory("child");
         var moved = Path.Combine(_root.FullName, "moved");
-        using (WindowsStorageDirectory.Pin(nested.FullName))
+        using (WindowsPinnedDirectory.Pin(nested.FullName))
         {
             Assert.Throws<IOException>(() => Directory.Move(parent.FullName, moved));
             Assert.Throws<IOException>(() => Directory.Move(nested.FullName, moved));

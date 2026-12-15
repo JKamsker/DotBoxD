@@ -9,6 +9,7 @@ public sealed record WorkerResourceUsage(TimeSpan CpuTime, long ResidentBytes, i
 /// <summary>Owns a launched worker process and guarantees process-tree cleanup.</summary>
 public sealed class WorkerProcess : IAsyncDisposable
 {
+    private static readonly TimeSpan DisposeExitTimeout = TimeSpan.FromSeconds(5);
     private readonly Process _process;
     private readonly CancellationTokenSource _deadline;
     private readonly CancellationTokenRegistration _timeoutRegistration;
@@ -153,7 +154,7 @@ public sealed class WorkerProcess : IAsyncDisposable
         {
             throw new WorkerAuthenticationException("Worker channel is unavailable for this session.");
         }
-        return new WorkerRpcChannel(StandardOutput, StandardInput, maxFrameBytes, maxFramesPerSecond);
+        return new WorkerRpcChannel(StandardOutput, StandardInput, session, maxFrameBytes, maxFramesPerSecond);
     }
 
     internal void BindRevocation(CancellationToken revocationToken)
@@ -200,7 +201,13 @@ public sealed class WorkerProcess : IAsyncDisposable
         try
         {
             KillTree();
-            await _process.WaitForExitAsync().ConfigureAwait(false);
+            // A process stuck in uninterruptible kernel state must not hang host shutdown.
+            using var exitWait = new CancellationTokenSource(DisposeExitTimeout);
+            await _process.WaitForExitAsync(exitWait.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Release the handles anyway. The kill was already delivered.
         }
         finally
         {

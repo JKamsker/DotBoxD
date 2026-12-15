@@ -1,4 +1,5 @@
 public CapabilityBroker( SafeInMemoryHttpMessageInvoker? httpInvoker = null, ICapabilityAuditSink? audit = null)
+public CapabilityBroker( SafeInMemoryHttpMessageInvoker? httpInvoker, ICapabilityAuditSink? audit, CapabilityStorageRootRegistry? roots)
 # DotBoxD.Kernels public API baseline
 # Package: DotBoxD.Hosting.Http
 # Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
@@ -22,4 +23,5 @@ public static SandboxPolicyBuilder GrantHttpGet( this SandboxPolicyBuilder build
 public ValueTask WriteFileAsync( CapabilityBrokerContext context, string path, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken = default)
 public ValueTask<byte[]> ReadFileAsync( CapabilityBrokerContext context, string path, CancellationToken cancellationToken = default)
 public ValueTask<CapabilityHttpResponse> GetHttpAsync( CapabilityBrokerContext context, Uri uri, CancellationToken cancellationToken = default)
+public ValueTask<CapabilityStorageReconcileResult> ReconcileStorageAsync( CapabilityBrokerContext context, CancellationToken cancellationToken = default)
 public void Dispose()

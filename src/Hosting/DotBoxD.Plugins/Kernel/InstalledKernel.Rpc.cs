@@ -17,10 +17,33 @@ public sealed partial class InstalledKernel
     /// under the execution gate, and its result value is returned. Unlike <see cref="HandleAsync"/> the
     /// result is not discarded. The kernel must have been installed via
     /// <see cref="PluginServer.InstallServerExtensionAsync"/> (its manifest declares the rpcEntrypoint).
+    /// A kernel installed with a shared capability policy rejects this overload; use the overload that
+    /// names the caller so the kernel never runs under its installer's identity for an unknown caller.
     /// </summary>
-    public async ValueTask<SandboxValue> InvokeServerExtensionAsync(
+    public ValueTask<SandboxValue> InvokeServerExtensionAsync(
         IReadOnlyList<SandboxValue> arguments,
         CancellationToken cancellationToken = default)
+        => InvokeServerExtensionCoreAsync(caller: null, arguments, cancellationToken);
+
+    /// <summary>
+    /// Invokes the server extension for the host-authenticated <paramref name="caller"/>. Under a shared
+    /// capability policy the caller must be the installing plugin (same identity and policy version), or
+    /// the installer's policy must grant <c>kernel.invoke</c> on the caller's plugin id with action
+    /// <c>invoke</c>. Without a shared policy the caller is not checked.
+    /// </summary>
+    public ValueTask<SandboxValue> InvokeServerExtensionAsync(
+        DotBoxD.Capabilities.CapabilitySession caller,
+        IReadOnlyList<SandboxValue> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return InvokeServerExtensionCoreAsync(caller, arguments, cancellationToken);
+    }
+
+    private async ValueTask<SandboxValue> InvokeServerExtensionCoreAsync(
+        DotBoxD.Capabilities.CapabilitySession? caller,
+        IReadOnlyList<SandboxValue> arguments,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ThrowIfContainsNullArgument(arguments);
@@ -30,6 +53,7 @@ public sealed partial class InstalledKernel
                 $"Kernel '{Manifest.PluginId}' is not a server extension (no rpcEntrypoint).");
         }
 
+        AuthorizeServerExtensionCaller(caller);
         await AcquireExecutionGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -45,6 +69,17 @@ public sealed partial class InstalledKernel
         }
     }
 
+    private void AuthorizeServerExtensionCaller(DotBoxD.Capabilities.CapabilitySession? caller)
+    {
+        if (_plan.Policy.CapabilityPolicy is { } policy &&
+            (caller is null || !InstalledKernelPermissions.CanInvoke(policy, _executionOptions.CapabilitySession!, caller)))
+        {
+            throw new SandboxRuntimeException(new SandboxError(
+                SandboxErrorCode.PermissionDenied,
+                "server extension caller is not authorized by the shared capability policy"));
+        }
+    }
+
     /// <summary>
     /// Invokes this server extension over the RPC wire codec in one step: decodes the caller arguments from
     /// <paramref name="arguments"/>, converts each to a sandbox value against the verified entrypoint's
@@ -52,17 +87,36 @@ public sealed partial class InstalledKernel
     /// and encodes the result back to bytes. This is the marshalling ceremony every host used to hand-write; the
     /// host keeps only the ownership/authz check (e.g. <see cref="PluginSession.Owns"/>) before calling it. The
     /// result is encoded directly from its sandbox value through the byte-identical wire codec, avoiding an
-    /// intermediate <see cref="KernelRpcValue"/> tree.
+    /// intermediate <see cref="KernelRpcValue"/> tree. Shared-policy kernels require the caller overload.
     /// </summary>
-    public async ValueTask<byte[]> InvokeServerExtensionRpcAsync(
+    public ValueTask<byte[]> InvokeServerExtensionRpcAsync(
         byte[] arguments,
         CancellationToken cancellationToken = default)
+        => InvokeServerExtensionRpcCoreAsync(caller: null, arguments, cancellationToken);
+
+    /// <summary>
+    /// Wire-codec form of <see cref="InvokeServerExtensionAsync(DotBoxD.Capabilities.CapabilitySession, IReadOnlyList{SandboxValue}, CancellationToken)"/>.
+    /// </summary>
+    public ValueTask<byte[]> InvokeServerExtensionRpcAsync(
+        DotBoxD.Capabilities.CapabilitySession caller,
+        byte[] arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return InvokeServerExtensionRpcCoreAsync(caller, arguments, cancellationToken);
+    }
+
+    private async ValueTask<byte[]> InvokeServerExtensionRpcCoreAsync(
+        DotBoxD.Capabilities.CapabilitySession? caller,
+        byte[] arguments,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         var function = _rpcEntrypointFunction ?? throw new InvalidOperationException(
             $"Kernel '{Manifest.PluginId}' is not a server extension (no rpcEntrypoint).");
 
         cancellationToken.ThrowIfCancellationRequested();
+        AuthorizeServerExtensionCaller(caller);
         var rpcArguments = DecodeRpcArguments(arguments);
         var callerCount = _rpcCallerArgumentCount;
         if (callerCount < 0)
@@ -85,7 +139,7 @@ public sealed partial class InstalledKernel
             sandboxArguments[i] = ConvertRpcArgument(rpcArguments[i], function.Parameters[i].Type);
         }
 
-        var result = await InvokeServerExtensionAsync(sandboxArguments, cancellationToken).ConfigureAwait(false);
+        var result = await InvokeServerExtensionCoreAsync(caller, sandboxArguments, cancellationToken).ConfigureAwait(false);
         return KernelRpcBinaryCodec.EncodeValue(result);
     }
 

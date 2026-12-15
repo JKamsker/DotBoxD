@@ -10,8 +10,8 @@ internal static class SafeFilePathResolver
         string capabilityId,
         string bindingId)
     {
-        // GetCapability performs authorization and denial audit in one indexed lookup.
-        var grant = context.GetCapability(capabilityId);
+        // Admission and denial audit in one indexed lookup; the shared resource check follows below.
+        var grant = context.GetCapabilityForResource(capabilityId);
         if (!grant.Parameters.TryGetValue("root", out var root) || string.IsNullOrWhiteSpace(root))
         {
             throw SafeFileSystem.Error(SandboxErrorCode.PermissionDenied, $"{bindingId} denied: file root is not configured");
@@ -30,8 +30,10 @@ internal static class SafeFilePathResolver
         SafeFilePathGuard.EnsureNoReparsePoint(rootFull, fullPath);
         if (context.Policy.CapabilityPolicy is not null)
         {
+            // File grants use the shared resource matcher so IR bindings and the storage broker
+            // reach identical decisions for the same grant and path. A missing session is denied.
             var action = string.Equals(capabilityId, "file.write", StringComparison.Ordinal) ? "write" : "read";
-            var decision = context.AuthorizeCapability(capabilityId, fullPath, action);
+            var decision = context.AuthorizeFileCapability(capabilityId, fullPath, action);
             if (!decision.Allowed)
             {
                 throw SafeFileSystem.Error(SandboxErrorCode.PermissionDenied, $"{bindingId} denied: {decision.Reason}");

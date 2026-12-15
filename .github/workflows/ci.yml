@@ -79,6 +79,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap util-linux libseccomp2
 
+      # Linux workers fail closed without a delegated cgroup v2 parent. Create one, hand it to the
+      # runner user and move the runner worker process into a sibling leaf, so later steps start
+      # inside the delegated subtree and may place each worker in its own child cgroup.
+      - name: Delegate a cgroup v2 parent for Linux workers
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          root=/sys/fs/cgroup
+          sudo sh -c "echo '+memory +pids +cpu' > $root/cgroup.subtree_control"
+          sudo mkdir -p "$root/dotboxd/host" "$root/dotboxd/workers"
+          sudo sh -c "echo '+memory +pids +cpu' > $root/dotboxd/cgroup.subtree_control"
+          sudo chown -R "$(id -u):$(id -g)" "$root/dotboxd"
+          echo "$PPID" | sudo tee "$root/dotboxd/host/cgroup.procs" > /dev/null
+          grep -q '^0::/dotboxd/host$' "/proc/$PPID/cgroup"
+          echo "DOTBOXD_WORKER_CGROUP_PARENT=$root/dotboxd/workers" >> "$GITHUB_ENV"
+          echo "DOTBOXD_REQUIRE_WORKER_ISOLATION=1" >> "$GITHUB_ENV"
+
       - name: Capability worker security integration
         run: dotnet run --project samples/CapabilityBroker -c Release --no-build
 
@@ -86,6 +102,20 @@ jobs:
       # Run the OS tests here too, after the sample has proved the backend can launch.
       - name: Worker isolation and broker tests
         run: dotnet test tests/DotBoxD.Kernels.Tests -c Release --no-build --filter "FullyQualifiedName~Tests.Isolation.|FullyQualifiedName~Tests.Capabilities."
+
+      # The sample and the Windows isolation tests (LPAC workers, crash recovery and orphan
+      # cleanup) must leave no AppContainer profile or lease journal behind.
+      - name: Verify Windows isolation left no AppContainer profiles or lease journals
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $mappings = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings'
+          $profiles = @(Get-ChildItem $mappings -ErrorAction SilentlyContinue |
+            Where-Object { (Get-ItemProperty $_.PSPath).Moniker -like 'dotboxd.*' })
+          $journals = @(Get-ChildItem "$env:LOCALAPPDATA\DotBoxD\WindowsIsolation" -Filter *.lease -ErrorAction SilentlyContinue)
+          if ($profiles.Count -or $journals.Count) {
+            throw "Leaked $($profiles.Count) DotBoxD AppContainer profiles and $($journals.Count) lease journals."
+          }
 
       - name: NativeAOT Services + MessagePack + TCP smoke
         if: matrix.os == 'ubuntu-latest'

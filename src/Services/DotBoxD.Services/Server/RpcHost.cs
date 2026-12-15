@@ -15,7 +15,7 @@ public sealed partial class RpcHost : IAsyncDisposable
 {
     private readonly IServerTransport _listener;
     private readonly ISerializer _serializer;
-    private readonly RpcPeerOptions _options;
+    private readonly RpcHostPeerOptionsSource _options;
     private readonly RpcHostAcceptLoop _acceptLoop;
     private readonly object _lifecycleLock = new();
     private readonly RpcHostPeerConfiguration _configure = new();
@@ -36,30 +36,45 @@ public sealed partial class RpcHost : IAsyncDisposable
     internal Func<Task>? _onListenerStartedForTest;
     internal Func<IRpcChannel, RpcPeer>? _peerFactoryForTest;
 
-    private RpcHost(IServerTransport listener, ISerializer serializer, RpcPeerOptions options)
+    private RpcHost(IServerTransport listener, ISerializer serializer, RpcHostPeerOptionsSource options)
     {
         _listener = listener;
         _serializer = serializer;
         _options = options;
-        _admission = new RpcHostPeerAdmission(options.MaxAcceptedPeers);
+        _admission = new RpcHostPeerAdmission(options.HostOptions.MaxAcceptedPeers);
         _acceptLoop = new RpcHostAcceptLoop(listener, AddPeerAsync, RaiseAcceptError);
     }
 
     /// <summary>Creates a host that turns every accepted connection into a peer.</summary>
+    /// <remarks>Connections share <paramref name="options"/>, so it must not carry capability state; bind that
+    /// per connection with the peer options factory overload.</remarks>
     public static RpcHost Listen(IServerTransport listener, ISerializer serializer, RpcPeerOptions? options = null)
-    {
-        if (listener is null)
-        {
-            throw new ArgumentNullException(nameof(listener));
-        }
+        => new(
+            listener ?? throw new ArgumentNullException(nameof(listener)),
+            serializer ?? throw new ArgumentNullException(nameof(serializer)),
+            RpcHostPeerOptionsSource.Shared(options ?? new RpcPeerOptions(), nameof(options)));
 
-        if (serializer is null)
-        {
-            throw new ArgumentNullException(nameof(serializer));
-        }
-
-        return new RpcHost(listener, serializer, options ?? new RpcPeerOptions());
-    }
+    /// <summary>
+    /// Creates a host that asks <paramref name="peerOptionsFactory"/> for the options of each accepted
+    /// connection before its peer is created. The factory receives the connection, so it can authenticate
+    /// it and return options bound to that party's own capability session and policy. It runs after peer
+    /// admission, and its token is cancelled when the host stops. A throwing factory rejects the connection
+    /// and raises <see cref="AcceptError"/>. <paramref name="hostOptions"/> supplies host-level settings such as
+    /// <see cref="RpcPeerOptions.MaxAcceptedPeers"/> and must not carry capability state. Returning the same
+    /// options for every connection explicitly opts in to sharing them.
+    /// </summary>
+    public static RpcHost Listen(
+        IServerTransport listener,
+        ISerializer serializer,
+        RpcPeerOptions? hostOptions,
+        Func<IRpcChannel, CancellationToken, ValueTask<RpcPeerOptions>> peerOptionsFactory)
+        => new(
+            listener ?? throw new ArgumentNullException(nameof(listener)),
+            serializer ?? throw new ArgumentNullException(nameof(serializer)),
+            RpcHostPeerOptionsSource.PerConnection(
+                hostOptions ?? new RpcPeerOptions(),
+                peerOptionsFactory ?? throw new ArgumentNullException(nameof(peerOptionsFactory)),
+                nameof(hostOptions)));
 
     /// <summary>Registers configuration that runs for every accepted peer before its read loop
     /// starts. Use it to <see cref="RpcPeer.Provide{TService}(TService)"/> exports (and optionally
@@ -134,7 +149,10 @@ public sealed partial class RpcHost : IAsyncDisposable
 
         try
         {
-            var peer = _peerFactoryForTest?.Invoke(connection) ?? RpcPeer.Over(connection, _serializer, _options);
+            var peer = _peerFactoryForTest?.Invoke(connection) ?? RpcPeer.Over(
+                connection,
+                _serializer,
+                await _options.CreateAsync(connection, CurrentRunToken()).ConfigureAwait(false));
             return new AcceptedPeer(peer, admission);
         }
         catch
@@ -229,6 +247,16 @@ public sealed partial class RpcHost : IAsyncDisposable
             _peers.Remove(peer);
             await peer.DisposeAsync().ConfigureAwait(false);
             throw;
+        }
+    }
+
+    // Stop cancels this token before it drains in-flight hand-offs, so a factory cannot stall shutdown.
+    private CancellationToken CurrentRunToken()
+    {
+        lock (_lifecycleLock)
+        {
+            // An assigned source is disposed only after cancellation, so Token is read from a live source.
+            return _cts is { IsCancellationRequested: false } cts ? cts.Token : new CancellationToken(canceled: true);
         }
     }
 

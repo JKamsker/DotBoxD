@@ -21,22 +21,36 @@ public sealed partial class InstalledKernel
         return PluginExecutionCancellation.Create(caller, RevocationToken);
     }
 
-    private void RequireActivePermissions(string? callbackEvent = null)
+    // Grants and expiry are rechecked on every delivery, so a grant that expires stops later deliveries.
+    private void RequireActivePermissions(string? callbackEvent = null, string? deliveredEvent = null)
     {
-        if (_plan.Policy.CapabilityPolicy is { } policy &&
-            !InstalledKernelPermissions.CanExecute(policy, _executionOptions.CapabilitySession!, Manifest, callbackEvent))
+        if (_plan.Policy.CapabilityPolicy is not { } policy)
+        {
+            return;
+        }
+
+        var session = _executionOptions.CapabilitySession!;
+        if (!InstalledKernelPermissions.CanExecute(policy, session, Manifest, callbackEvent))
         {
             Revoke();
             PluginKernelRevocation.ThrowIfRevoked(true);
+        }
+
+        if (deliveredEvent is not null && !InstalledKernelPermissions.CanDeliver(policy, session, Manifest, deliveredEvent))
+        {
+            throw new SandboxRuntimeException(new SandboxError(
+                SandboxErrorCode.PermissionDenied,
+                "event delivery is not declared by the kernel manifest or granted by its policy"));
         }
     }
 
     private async ValueTask<SandboxValue> ExecutePreparedAsync(
         string entrypoint,
         SandboxValue input,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? deliveredEvent = null)
     {
-        RequireActivePermissions();
+        RequireActivePermissions(deliveredEvent: deliveredEvent);
         using var executionCancellation = PluginExecutionCancellation.Create(
             cancellationToken,
             _revocation.Token);

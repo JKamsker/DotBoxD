@@ -128,7 +128,7 @@ public static class SafeHttpClient
     {
         // GetCapability authorizes and audits denial in a single indexed lookup,
         // so the prior RequireCapability call would just repeat the same work.
-        var grant = context.GetCapability("net.http.get");
+        var grant = context.GetCapabilityForResource("net.http.get");
         var grantOptions = SafeHttpGrantReader.Read(grant);
         if (!Uri.TryCreate(sandboxUri.Value, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
         {
@@ -143,7 +143,7 @@ public static class SafeHttpClient
         if (context.Policy.CapabilityPolicy is { } policy)
         {
             if (context.CapabilitySession is not { } session || uri.Scheme != Uri.UriSchemeHttps ||
-                !CapabilityHttpBrokerPolicy.Granted(policy, session, "net.http.get", uri.Authority))
+                !CapabilityHttpBrokerPolicy.Granted(policy, session, "net.http.get", uri))
             {
                 throw Error(SandboxErrorCode.PermissionDenied, "net.http.get denied: authority is not granted");
             }
@@ -151,9 +151,9 @@ public static class SafeHttpClient
             grantOptions = grantOptions with
             {
                 AllowIpLiterals = grantOptions.AllowIpLiterals && CapabilityHttpBrokerPolicy.Granted(
-                    policy, session, CapabilityHttpBrokerPolicy.IpLiteralCapabilityId, uri.Authority),
+                    policy, session, CapabilityHttpBrokerPolicy.IpLiteralCapabilityId, uri),
                 AllowPrivateNetwork = grantOptions.AllowPrivateNetwork && CapabilityHttpBrokerPolicy.Granted(
-                    policy, session, CapabilityHttpBrokerPolicy.PrivateNetworkCapabilityId, uri.Authority)
+                    policy, session, CapabilityHttpBrokerPolicy.PrivateNetworkCapabilityId, uri)
             };
         }
 

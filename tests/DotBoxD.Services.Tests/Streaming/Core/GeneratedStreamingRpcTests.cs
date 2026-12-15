@@ -37,6 +37,34 @@ public sealed class GeneratedStreamingRpcTests
     }
 
     [Fact]
+    public async Task ResponseStreamAdmittedBeforeGrantExpiryIsCancelledAtExpiry()
+    {
+        var identity = new PluginIdentity("expiring", "1");
+        var expiresAt = DateTimeOffset.UtcNow.AddMilliseconds(750);
+        var policy = new CapabilityPolicy(identity, 1, [new("stream.read")],
+            [new("stream.read", nameof(IGeneratedStreamingService), ["Numbers"], expiresAt)]);
+        var service = new GeneratedStreamingService();
+        var serializer = new MessagePackRpcSerializer();
+        var (left, right) = InMemoryPipe.CreateConnectionPair();
+        await using var server = RpcPeer.Over(left, serializer, new RpcPeerOptions
+        {
+            InboundCapabilitySession = new CapabilitySession(identity, 1),
+            InboundCapabilityPolicy = policy,
+            InboundCapabilityResolver = static (_, _, _) => "stream.read",
+            DisableInboundRequestCancellation = true
+        }).Provide<IGeneratedStreamingService>(service).Start();
+        await using var client = RpcPeer.Over(right, serializer).Start();
+        await using var enumerator = client.Get<IGeneratedStreamingService>().Numbers().GetAsyncEnumerator();
+
+        Assert.True(await enumerator.MoveNextAsync().AsTask().WaitAsync(Timeout));
+        Assert.False(service.NumbersCancelled.Task.IsCompleted);
+        await service.NumbersCancelled.Task.WaitAsync(Timeout);
+
+        // The producer stays live until the grant expires, then the request token cancels it.
+        Assert.True(DateTimeOffset.UtcNow >= expiresAt.AddMilliseconds(-50));
+    }
+
+    [Fact]
     public async Task GeneratedProxyAndDispatcher_StreamResponsesAndArguments()
     {
         var service = new GeneratedStreamingService();

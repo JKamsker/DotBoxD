@@ -74,7 +74,8 @@ public sealed class NamedPipeClientTransport : ITransport
                 _serverName,
                 _pipeName,
                 PipeDirection.InOut,
-                PipeOptions.Asynchronous);
+                // CurrentUserOnly: refuse a server end owned by another user that squats the name.
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _stream = stream;
             _connectCts = connectCts;

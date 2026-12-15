@@ -24,7 +24,8 @@ public static class SafeFileBindings
         },
         CompiledBinding.RuntimeStub(typeof(CompiledRuntime).FullName!, nameof(CompiledRuntime.CallBinding)))
     {
-        IsAsync = true
+        IsAsync = true,
+        AuthorizesCapabilityResource = true
     };
 
     public static BindingDescriptor WriteText { get; } = new(
@@ -48,6 +49,7 @@ public static class SafeFileBindings
         },
         CompiledBinding.RuntimeStub(typeof(CompiledRuntime).FullName!, nameof(CompiledRuntime.CallBinding)))
     {
-        IsAsync = true
+        IsAsync = true,
+        AuthorizesCapabilityResource = true
     };
 }

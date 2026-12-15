@@ -140,9 +140,9 @@ public sealed partial class SandboxContext : IDisposable
     {
         _ = GetCapability(capabilityId);
     }
-    public CapabilityGrant GetCapability(string capabilityId)
+
+    private CapabilityGrant GetLocalCapability(string capabilityId)
     {
-        AuthorizeSharedCapability(capabilityId);
         var now = EffectiveGrantClock;
         if (_lastCapabilityGrant is { } cachedGrant &&
             _lastCapabilityClock == now &&

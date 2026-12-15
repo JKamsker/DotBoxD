@@ -1,31 +1,47 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
 
+/// <summary>
+/// Byte and file-count accounting for one quota scope. The scope is walked through pinned directory
+/// handles: links, junctions and other non-regular entries are never traversed. They count as one
+/// stored file of zero bytes, and brokered operations on them are rejected, so a planted link can
+/// neither redirect accounting nor block later writes. Regular files with several hard links are
+/// counted at their full size (a conservative over-count that never hides bytes), and brokered reads
+/// and writes of them are rejected.
+/// </summary>
 internal static class CapabilityStorageQuota
 {
+    private const int MaxDepth = 64;
+
     public static (long StoredBytes, int StoredFiles) Ensure(
         CapabilityBrokerContext context,
-        string path,
+        PinnedDirectory scope,
+        PinnedDirectory target,
+        string leaf,
         int incomingBytes,
-        string scope,
         CancellationToken cancellationToken)
     {
-        if (context.Limits.MaxStoredBytes < 0 || context.Limits.MaxStoredFiles < 1)
+        var stored = Measure(scope, context.Limits.MaxStoredFiles, cancellationToken, removeTemporaries: false);
+        var existing = target.Stat(leaf);
+        if (existing.Kind is PinnedEntryKind.Directory or PinnedEntryKind.Other)
         {
-            throw new CapabilityStorageException("Storage quota configuration is invalid.");
+            throw PinnedDirectory.NotRegular();
         }
 
-        var stored = EnumerateStored(context, scope, cancellationToken);
+        if (existing.Links > 1)
+        {
+            throw PinnedDirectory.HardLinked();
+        }
 
-        var exists = File.Exists(path);
-        var existingBytes = exists ? new FileInfo(path).Length : 0;
+        var exists = existing.Kind == PinnedEntryKind.File;
         if (!exists && stored.Files >= context.Limits.MaxStoredFiles)
         {
             throw new CapabilityStorageException("Storage file-count quota was exceeded.");
         }
 
-        var nextBytes = checked(stored.Bytes - existingBytes + incomingBytes);
+        var nextBytes = checked(stored.Bytes - existing.Length + incomingBytes);
         if (nextBytes > context.Limits.MaxStoredBytes)
         {
             throw new CapabilityStorageException("Storage byte quota was exceeded.");
@@ -34,121 +50,88 @@ internal static class CapabilityStorageQuota
         return (nextBytes, stored.Files + (exists ? 0 : 1));
     }
 
-    internal static string GetQuotaScope(CapabilityBrokerContext context, string path)
+    /// <summary>Returns the outermost writable directory grant covering the file, else its parent directory.</summary>
+    internal static (string Scope, bool IsDirectoryGrant) GetQuotaScope(CapabilityBrokerContext context, CapabilityStoragePath path)
     {
-        var normalizedPath = NormalizePath(path);
-        var scope = Path.GetDirectoryName(path)!;
+        var scope = path.Directory;
+        var isDirectoryGrant = false;
         // A narrower grant must not create another quota or writer lock inside a granted root.
         var selectedLength = int.MaxValue;
+        var now = DateTimeOffset.UtcNow;
         foreach (var grant in context.Policy.Grants)
         {
-            var resource = NormalizePath(grant.Resource);
+            var resource = CapabilityResourcePaths.Normalize(grant.Resource);
             if (!string.Equals(grant.Id, "file.write", StringComparison.Ordinal) ||
                 !resource.EndsWith("/*", StringComparison.Ordinal) ||
-                !grant.IsActive(DateTimeOffset.UtcNow) ||
-                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")))
+                !grant.IsActive(now) ||
+                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
+                !CapabilityResourcePaths.Matches(grant.Resource, path.FullPath) ||
+                !CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory))
             {
                 continue;
             }
 
-            var normalizedRoot = resource[..^1];
-            if (normalizedPath.StartsWith(normalizedRoot, PathComparison) &&
-                normalizedRoot.Length < selectedLength)
+            if (directory.Length < selectedLength)
             {
-                scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(grant.Resource[..^1]));
-                selectedLength = normalizedRoot.Length;
+                scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+                selectedLength = directory.Length;
+                isDirectoryGrant = true;
             }
         }
 
-        return scope;
+        return (scope, isDirectoryGrant);
     }
 
-    private static (long Bytes, int Files) EnumerateStored(
-        CapabilityBrokerContext context, string scope, CancellationToken cancellationToken)
+    /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
+    internal static (long Bytes, int Files, int Removed) Measure(
+        PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
     {
-        if (!Directory.Exists(scope))
-        {
-            throw new CapabilityStorageException("Storage quota scope is unavailable.");
-        }
-
         long bytes = 0;
         var files = 0;
-        var pending = new Stack<string>();
-        pending.Push(scope);
-        while (pending.TryPop(out var directory))
+        var removed = 0;
+        Walk(scope, 0);
+        return (bytes, files, removed);
+
+        void Walk(PinnedDirectory directory, int depth)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            if (depth > MaxDepth)
+            {
+                throw new CapabilityStorageException("Storage quota scope is too deep.");
+            }
+
+            foreach (var entry in directory.Enumerate())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var attributes = File.GetAttributes(entry);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                if (entry.Kind == PinnedEntryKind.Missing)
                 {
-                    throw new CapabilityStorageException("Storage quota scope contains a reparse point.");
+                    continue; // Removed between listing and inspection.
                 }
 
-                if ((attributes & FileAttributes.Directory) != 0)
+                if (entry.Kind == PinnedEntryKind.Directory)
                 {
-                    pending.Push(entry);
+                    using var child = directory.OpenChild(entry.Name);
+                    Walk(child, depth + 1);
+                    continue;
                 }
-                else
+
+                if (removeTemporaries && entry.Kind == PinnedEntryKind.File &&
+                    entry.Name.StartsWith(CapabilityStoragePathResolver.TemporaryPrefix, StringComparison.Ordinal))
                 {
-                    ValidateFile(context, entry, ref bytes, ref files);
+                    directory.DeleteFile(entry.Name);
+                    removed++;
+                    continue;
                 }
+
+                files++;
+                if (!removeTemporaries && files > maxFiles)
+                {
+                    throw new CapabilityStorageException("Storage file-count quota was exceeded.");
+                }
+
+                bytes = checked(bytes + entry.Length);
             }
         }
-
-        return (bytes, files);
     }
-
-    private static void ValidateFile(CapabilityBrokerContext context, string file, ref long bytes, ref int files)
-    {
-        if ((File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-        {
-            throw new CapabilityStorageException("Storage quota scope contains a reparse point.");
-        }
-
-        files++;
-        if (files > context.Limits.MaxStoredFiles)
-        {
-            throw new CapabilityStorageException("Storage file-count quota was exceeded.");
-        }
-
-        bytes = checked(bytes + new FileInfo(file).Length);
-    }
-
-    public static bool HasReparsePoint(string path)
-    {
-        var current = path;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (File.Exists(current) || Directory.Exists(current))
-            {
-                var attributes = File.GetAttributes(current);
-                if (attributes.HasFlag(FileAttributes.ReparsePoint))
-                {
-                    return true;
-                }
-            }
-
-            var parent = Directory.GetParent(current)?.FullName;
-            if (string.Equals(parent, current, StringComparison.Ordinal))
-            {
-                break;
-            }
-
-            current = parent!;
-        }
-
-        return false;
-    }
-
-    private static string NormalizePath(string path)
-        => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
-
-    private static StringComparison PathComparison =>
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
 }
 
 internal sealed class CapabilityStorageException(string message) : Exception(message);

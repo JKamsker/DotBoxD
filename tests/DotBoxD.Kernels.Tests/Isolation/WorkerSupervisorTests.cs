@@ -1,6 +1,6 @@
+using System.Runtime.Versioning;
 using DotBoxD.Capabilities;
 using DotBoxD.Isolation;
-using System.Runtime.Versioning;
 
 namespace DotBoxD.Kernels.Tests.Isolation;
 
@@ -163,66 +163,47 @@ public sealed class WorkerSupervisorTests
         await Assert.ThrowsAsync<WorkerIpcProtocolException>(() => WorkerIpcProtocol.ReadChallengeAsync(stream).AsTask());
     }
 
-    [Fact]
+    [LinuxWorkerFact]
     public async Task LinuxBackendRunsAProcessInsideTheRequiredNamespaceWhenAvailable()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
-        var profile = new IsolationProfile(
-            "integration-linux",
-            AllowedReadPaths: new[] { "/bin" },
-            MaxMemoryBytes: 2L * 1024 * 1024 * 1024,
-            MaxProcesses: 256,
-            MaxLifetime: TimeSpan.FromSeconds(5))
-        {
-            RequireAuthenticatedIpc = false
-        };
-        var backend = new LinuxBubblewrapBackend();
-        if (!backend.IsSupported(profile))
-        {
-            return;
-        }
-
-        await using var process = await backend.LaunchAsync(
-            new WorkerLaunchRequest(new PluginIdentity("integration.worker", "1.0.0"), "/bin/true"),
+        var profile = LinuxWorkerEnvironment.ShellProfile(TimeSpan.FromSeconds(5), "integration-linux");
+        await using var process = await LinuxWorkerEnvironment.CreateBackend().LaunchAsync(
+            new WorkerLaunchRequest(new PluginIdentity("integration.worker", "1.0.0"), "/usr/bin/true"),
             profile);
         Assert.Equal(0, await process.WaitForExitAsync());
     }
 
-    [Fact]
+    [LinuxWorkerFact]
     public async Task LinuxBackendDoesNotExposeHostEtcOrNetworkInterfaces()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
-        var profile = new IsolationProfile(
-            "integration-deny-host",
-            AllowedReadPaths: new[] { "/bin" },
-            MaxMemoryBytes: 2L * 1024 * 1024 * 1024,
-            MaxProcesses: 256,
-            MaxLifetime: TimeSpan.FromSeconds(5))
-        {
-            RequireAuthenticatedIpc = false
-        };
-        var backend = new LinuxBubblewrapBackend();
-        if (!backend.IsSupported(profile))
-        {
-            return;
-        }
-
-        await using var process = await backend.LaunchAsync(
-            new WorkerLaunchRequest(
-                new PluginIdentity("integration.worker", "1.0.0"),
-                "/bin/sh",
-                new[] { "-c", "test ! -e /etc/passwd && test ! -e /sys/class/net/eth0" }),
+        // The private network namespace has only an unconfigured loopback interface. External
+        // addresses are unreachable, and host abstract sockets belong to the host namespace.
+        using var hostSocket = new System.Net.Sockets.Socket(
+            System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
+        var abstractName = "dotboxd-test-" + Guid.NewGuid().ToString("N");
+        hostSocket.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint("\0" + abstractName));
+        hostSocket.Listen(1);
+        const string script = """
+            test ! -e /etc/passwd || exit 10
+            test ! -e /sys/class || exit 11
+            interfaces=0
+            while read -r name rest; do
+              case $name in *:) interfaces=$((interfaces + 1)); test "$name" = "lo:" || exit 12 ;; esac
+            done < /proc/net/dev
+            test "$interfaces" -eq 1 || exit 13
+            while read -r entry; do
+              case $entry in *"$1"*) exit 14 ;; esac
+            done < /proc/net/unix
+            exit 0
+            """;
+        var profile = LinuxWorkerEnvironment.ShellProfile(TimeSpan.FromSeconds(5), "integration-deny-host");
+        await using var process = await LinuxWorkerEnvironment.CreateBackend().LaunchAsync(
+            new WorkerLaunchRequest(new PluginIdentity("integration.worker", "1.0.0"), "/usr/bin/sh",
+                ["-c", script, "probe", abstractName]),
             profile);
 
-        Assert.Equal(0, await process.WaitForExitAsync());
+        var (exitCode, output) = await LinuxWorkerEnvironment.RunAsync(process);
+        Assert.True(exitCode == 0, $"Worker exited with {exitCode}: {output}");
     }
 
     private sealed class UnsupportedBackend : IWorkerIsolationBackend

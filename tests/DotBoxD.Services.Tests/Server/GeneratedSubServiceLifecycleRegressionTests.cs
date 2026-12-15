@@ -47,7 +47,8 @@ public sealed class GeneratedSubServiceLifecycleRegressionTests
         await using var secondClient = RpcPeer.Over(secondRight, serializer).Start();
         var failure = await Assert.ThrowsAsync<RemoteServiceException>(() =>
             secondClient.InvokeOnInstanceAsync<int>(nameof(ISubServiceLifecycleChild), handle!, "PingAsync").WaitAsync(Timeout));
-        Assert.Equal(RpcErrorTypes.InstanceNotFound, failure.RemoteExceptionType);
+        // A handle this peer never issued has no recorded scope, so authorization rejects it before lookup.
+        Assert.Equal(RpcErrorTypes.CapabilityDenied, failure.RemoteExceptionType);
         Assert.True(store.Revoke(identity.Id));
         await server.CloseAsync().WaitAsync(Timeout);
         Assert.True(service.Child.Disposed);

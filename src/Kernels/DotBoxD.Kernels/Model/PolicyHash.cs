@@ -36,6 +36,15 @@ internal static class PolicyHash
                 shared.Identity.Version,
                 Format(shared.Version),
                 shared.Revoked.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (shared.IssuerId != Guid.Empty)
+            {
+                // Two issuers can publish the same identity and version; their snapshots are not
+                // interchangeable, so cached plans must not be shared between them.
+                records.Add(CanonicalEncoding.Record(
+                    "shared-capability-issuer",
+                    shared.IssuerId.ToString("N", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+
             foreach (var request in shared.Requested.OrderBy(item => item.Id, StringComparer.Ordinal))
             {
                 records.Add(CanonicalEncoding.Record("shared-request", request.Id, request.Description));

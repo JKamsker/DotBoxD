@@ -9,20 +9,23 @@ internal static class CapabilityHttpBrokerPolicy
     internal const string IpLiteralCapabilityId = "net.http.get.ipLiteral";
     internal const string PrivateNetworkCapabilityId = "net.http.get.privateNetwork";
 
-    public static bool Granted(CapabilityPolicy policy, CapabilitySession session, string id, string authority)
+    /// <summary>Checks a grant whose resource canonicalizes to the request's authority.</summary>
+    public static bool Granted(CapabilityPolicy policy, CapabilitySession session, string id, Uri uri)
     {
         var now = DateTimeOffset.UtcNow;
-        return CapabilityAuthorizer.AuthorizeRequested(policy, session, id).Allowed &&
+        return SafeHttpAuthority.TryFromRequest(uri, out var request) &&
+            CapabilityAuthorizer.AuthorizeRequested(policy, session, id).Allowed &&
             policy.Grants.Any(grant => string.Equals(grant.Id, id, StringComparison.Ordinal) &&
-                string.Equals(grant.Resource, authority, StringComparison.OrdinalIgnoreCase) &&
                 grant.IsActive(now) &&
                 (grant.Actions.Contains("*", StringComparer.Ordinal) ||
-                 grant.Actions.Contains("get", StringComparer.Ordinal)));
+                 grant.Actions.Contains("get", StringComparer.Ordinal)) &&
+                SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) &&
+                allowed.Covers(request, uri));
     }
 
-    public static void EnsureCapability(CapabilityBrokerContext context, string resource)
+    public static void EnsureCapability(CapabilityBrokerContext context, Uri uri)
     {
-        if (!Granted(context.Policy, context.Session, CapabilityId, resource))
+        if (!Granted(context.Policy, context.Session, CapabilityId, uri))
         {
             throw new CapabilityHttpException("HTTPS authority is not granted.");
         }
@@ -46,10 +49,10 @@ internal static class CapabilityHttpBrokerPolicy
         var limits = context.Limits;
         var options = new SafeHttpGrantOptions(
             new HashSet<string>(StringComparer.Ordinal) { "https" },
-            new SafeHttpAllowedAuthorityIndex([uri.Authority]),
+            new SafeHttpAllowedAuthorityIndex([SafeHttpUriAudit.AuditAuthority(uri)]),
             limits.MaxBytesWritten, limits.MaxBytesRead, limits.EffectiveOperationTimeout,
-            Granted(context.Policy, context.Session, IpLiteralCapabilityId, uri.Authority),
-            Granted(context.Policy, context.Session, PrivateNetworkCapabilityId, uri.Authority));
+            Granted(context.Policy, context.Session, IpLiteralCapabilityId, uri),
+            Granted(context.Policy, context.Session, PrivateNetworkCapabilityId, uri));
         return SafeHttpDnsResolution.ResolveAsync(options, uri.IdnHost, null, cancellationToken);
     }
 }

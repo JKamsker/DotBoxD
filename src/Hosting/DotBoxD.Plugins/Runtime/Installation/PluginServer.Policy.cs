@@ -1,5 +1,6 @@
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
+using DotBoxD.Plugins.Runtime;
 using DotBoxD.Plugins.Runtime.Validation;
 
 namespace DotBoxD.Plugins;
@@ -8,11 +9,32 @@ using DotBoxD.Kernels;
 
 public sealed partial class PluginServer
 {
+    /// <summary>
+    /// Analyzes a package against this server's registered host bindings and returns the concrete
+    /// capabilities its verified module requires. Use this to build a least-privilege install policy
+    /// from host-trusted binding metadata instead of trusting the package manifest.
+    /// </summary>
+    public IReadOnlyList<string> GetRequiredCapabilities(PluginPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ThrowIfDisposed();
+        PluginPackageRootValidator.Validate(package);
+        var required = _host.GetRequiredCapabilities(package.Module)
+            .ToHashSet(StringComparer.Ordinal);
+        if (package.Manifest.RpcEntrypoint is null)
+        {
+            required.UnionWith(PluginManifestCapabilityValidator.ModuleNonBindingRequiredCapabilities(package.Module));
+        }
+
+        return required.Order(StringComparer.Ordinal).ToArray();
+    }
+
     private (SandboxModule Module, SandboxPolicy Policy) PrepareSandboxInputs(
         PluginPackage package,
-        SandboxPolicy installPolicy)
+        SandboxPolicy installPolicy,
+        Capabilities.CapabilitySession? capabilitySession)
     {
-        ValidateSharedCapabilityPolicy(package, installPolicy);
+        PluginInstallIdentityValidator.Validate(package, installPolicy, capabilitySession);
         var includeNonBindingCapabilities = package.Manifest.RpcEntrypoint is null;
         ValidatePluginCapabilityRequests(package.Module, installPolicy, includeNonBindingCapabilities);
         var nonBindingCapabilities = includeNonBindingCapabilities
@@ -50,47 +72,6 @@ public sealed partial class PluginServer
                 .Select(static capability => new CapabilityRequest(capability, "non-binding runtime capability")))
             .ToArray();
         return (package.Module with { CapabilityRequests = runtimeRequests }, installPolicy with { Grants = grants });
-    }
-
-    private static void ValidateSharedCapabilityPolicy(PluginPackage package, SandboxPolicy policy)
-    {
-        if (policy.CapabilityPolicy is not { } shared)
-        {
-            return;
-        }
-
-        var diagnostics = new List<SandboxDiagnostic>();
-        var session = new Capabilities.CapabilitySession(shared.Identity, shared.Version, shared.RevocationToken);
-        if (!string.Equals(shared.Identity.Id, package.Manifest.PluginId, StringComparison.Ordinal) ||
-            !string.Equals(shared.Identity.Version, package.Module.Version.ToString(), StringComparison.Ordinal))
-        {
-            diagnostics.Add(new SandboxDiagnostic(
-                "E-POLICY-ID",
-                "Shared capability policy identity must match the plugin manifest."));
-        }
-
-        if (!Capabilities.CapabilityAuthorizer.Authorize(shared, session, "kernel.install",
-                package.Manifest.PluginId, "install", DateTimeOffset.UtcNow).Allowed ||
-            !Kernel.InstalledKernelPermissions.CanExecute(shared, session, package.Manifest))
-        {
-            diagnostics.Add(new SandboxDiagnostic("E-POLICY-CAP", "shared policy denies installation or execution"));
-        }
-
-        foreach (var id in package.Module.CapabilityRequests.Select(request => request.Id)
-                     .Union(package.Manifest.RequiredCapabilities, StringComparer.Ordinal))
-        {
-            if (!Capabilities.CapabilityAuthorizer.AllowsOperation(shared, session, id))
-            {
-                diagnostics.Add(new SandboxDiagnostic(
-                    "E-POLICY-CAP",
-                    $"shared capability policy does not authorize '{id}'"));
-            }
-        }
-
-        if (diagnostics.Count > 0)
-        {
-            throw new SandboxValidationException(diagnostics);
-        }
     }
 
     private static void ValidatePluginCapabilityRequests(

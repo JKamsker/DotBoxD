@@ -1,5 +1,8 @@
 using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Runtime.Bindings.FileSystem;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 using DotBoxD.Kernels.Sandbox;
+using Microsoft.Win32.SafeHandles;
 
 namespace DotBoxD.Kernels.Runtime.Bindings;
 
@@ -102,43 +105,79 @@ internal static class SafeFileWritePublisher
         return next;
     }
 
-    public static void PublishTempFile(
-        string tempPath,
-        string finalPath,
-        SafeFileWritePermission permission)
+    /// <summary>
+    /// Writes a temporary file next to the target and renames it into place, all relative to the pinned
+    /// parent directory, so a link swapped in after the path checks cannot redirect the write.
+    /// </summary>
+    public static async ValueTask WriteAsync(
+        SandboxContext context,
+        SafeFileResolvedPath resolved,
+        byte[] bytes,
+        SafeFileWritePermission permission,
+        CancellationToken cancellationToken)
     {
-        lock (GetPublishLock(finalPath))
+        const string bindingId = "file.writeText";
+        using var directory = SafeFilePinnedIo.OpenParent(resolved.RootFull, resolved.FullPath, bindingId);
+        var leaf = Path.GetFileName(resolved.FullPath);
+        var temporaryName = leaf + ".tmp-" + FileSystem.SafeFileSystem.CreateTempSuffix();
+        FileSystem.SafeFileSystem.BeforeTempCreateForTests.Value?.Invoke();
+        SafeFilePinnedIo.BeforeLeafAccess(resolved.FullPath);
+        using var temporary = SafeFilePinnedIo.Translate(bindingId, () => directory.CreateTemporary(temporaryName));
+        var committed = false;
+        try
         {
-            try
+            await RandomAccess.WriteAsync(temporary, bytes, 0, cancellationToken).ConfigureAwait(false);
+            SafeFilePinnedIo.AfterLeafAccess(resolved.FullPath);
+            context.CancellationToken.ThrowIfCancellationRequested();
+            context.Budget.CheckDeadline();
+            lock (GetPublishLock(resolved.FullPath))
             {
-                EnsurePublishAllowed(finalPath, permission);
-                if (!permission.AllowCreate)
-                {
-                    File.Replace(tempPath, finalPath, destinationBackupFileName: null);
-                    return;
-                }
+                SafeFilePinnedIo.Translate(bindingId, () => Publish(directory, temporary, temporaryName, leaf, permission));
+            }
 
-                File.Move(tempPath, finalPath, overwrite: permission.AllowOverwrite);
-            }
-            catch (IOException) when (!permission.AllowOverwrite && File.Exists(finalPath))
+            committed = true;
+            context.Budget.CheckDeadline();
+        }
+        finally
+        {
+            if (!committed)
             {
-                throw Error(SandboxErrorCode.PermissionDenied, "file.writeText denied: overwrite is not allowed");
-            }
-            catch (IOException) when (!permission.AllowCreate && !File.Exists(finalPath))
-            {
-                throw Error(SandboxErrorCode.PermissionDenied, "file.writeText denied: create is not allowed");
+                TryDeleteTemporary(directory, temporary, temporaryName);
             }
         }
     }
 
-    public static void TryDelete(string path)
+    private static void Publish(
+        PinnedDirectory directory, SafeFileHandle temporary, string temporaryName, string leaf, SafeFileWritePermission permission)
+    {
+        var target = directory.Stat(leaf);
+        if (target.Kind is PinnedEntryKind.Directory or PinnedEntryKind.Other)
+        {
+            throw Error(SandboxErrorCode.PermissionDenied, "file access denied: reparse points are not allowed");
+        }
+
+        if (target.Links > 1)
+        {
+            throw Error(SandboxErrorCode.PermissionDenied, "file access denied: hard links are not allowed");
+        }
+
+        EnsurePublishAllowed(target.Kind == PinnedEntryKind.File, permission);
+        try
+        {
+            // Without overwrite permission the rename itself refuses an existing target.
+            directory.Replace(temporary, temporaryName, leaf, replaceExisting: permission.AllowOverwrite);
+        }
+        catch (PinnedPathException ex) when (ex.Failure == PinnedPathFailure.Exists)
+        {
+            throw Error(SandboxErrorCode.PermissionDenied, "file.writeText denied: overwrite is not allowed");
+        }
+    }
+
+    private static void TryDeleteTemporary(PinnedDirectory directory, SafeFileHandle temporary, string temporaryName)
     {
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
+            directory.DeleteTemporary(temporary, temporaryName);
         }
         catch (IOException)
         {
@@ -151,9 +190,8 @@ internal static class SafeFileWritePublisher
     private static SandboxRuntimeException Error(SandboxErrorCode code, string message)
         => new(new SandboxError(code, message));
 
-    private static void EnsurePublishAllowed(string finalPath, SafeFileWritePermission permission)
+    private static void EnsurePublishAllowed(bool exists, SafeFileWritePermission permission)
     {
-        var exists = File.Exists(finalPath);
         if (exists && !permission.AllowOverwrite)
         {
             throw Error(SandboxErrorCode.PermissionDenied, "file.writeText denied: overwrite is not allowed");

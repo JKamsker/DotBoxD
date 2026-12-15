@@ -27,7 +27,9 @@ public sealed class UseProjectingResultCancellationSurpriseTests
         var sandbox = SandboxPolicyBuilder.Create().WithCapabilityPolicy(policy).WithFuel(100_000)
             .WithWallTime(TimeSpan.FromSeconds(10)).Build();
         using var server = PluginServer.Create(defaultPolicy: sandbox);
-        var kernel = await server.InstallAsync(package);
+        using var lease = store.OpenSession(identity);
+        using var session = server.CreateSession(lease.Session);
+        var kernel = await session.InstallAsync(package);
         var eventName = Assert.Single(package.Manifest.Subscriptions).Event;
         var adapter = new DamageEventAdapter(eventName);
         var response = new DamageResult(true, "approved", 7);

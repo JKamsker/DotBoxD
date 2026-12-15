@@ -51,7 +51,10 @@ internal sealed class WindowsEnvironment : IDisposable
             environment["TMP"] = environment["TEMP"];
             environment["USERPROFILE"] = appContainer.FolderPath;
             environment["APPDATA"] = Path.Combine(appContainer.FolderPath, "Roaming");
-            var block = string.Join('\0', environment.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => $"{entry.Key}={entry.Value}")) + "\0\0";
+            // CreateProcess expects names sorted case-insensitively, independent of locale.
+            var block = string.Join('\0', environment
+                .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(entry => $"{entry.Key}={entry.Value}")) + "\0\0";
             return new WindowsEnvironment(Marshal.StringToHGlobalUni(block));
         }
         finally

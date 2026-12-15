@@ -149,7 +149,8 @@ public sealed partial class SandboxContext : IDisposable
 
         if (descriptor.RequiredCapability is not null)
         {
-            RequireCapability(descriptor.RequiredCapability);
+            AuthorizeSharedBinding(descriptor, descriptor.RequiredCapability);
+            _ = GetLocalCapability(descriptor.RequiredCapability);
         }
 
         Budget.ChargeHostCall(descriptor.Id, descriptor.CostModel.MaxCallsPerRun);
