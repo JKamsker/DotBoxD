@@ -6,6 +6,9 @@
     <Project Path="samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj" />
   </Folder>
   <Folder Name="/samples/SandboxedUi/" />
+  <Folder Name="/samples/CapabilityBroker/">
+    <Project Path="samples/CapabilityBroker/DotBoxD.CapabilityBroker.Sample.csproj" />
+  </Folder>
   <Folder Name="/samples/SandboxedUi/BlazorHost/">
     <Project Path="samples/SandboxedUi/BlazorHost/Examples.SandboxedUi.BlazorHost.csproj" />
   </Folder>
@@ -29,6 +32,12 @@
 
   <Folder Name="/src/Services/">
     <Project Path="src/Services/DotBoxD.Services/DotBoxD.Services.csproj" />
+  </Folder>
+  <Folder Name="/src/Capabilities/">
+    <Project Path="src/Capabilities/DotBoxD.Capabilities/DotBoxD.Capabilities.csproj" />
+  </Folder>
+  <Folder Name="/src/Isolation/">
+    <Project Path="src/Isolation/DotBoxD.Isolation/DotBoxD.Isolation.csproj" />
   </Folder>
 
   <Folder Name="/src/Meta/">
@@ -87,6 +96,8 @@
     <Project Path="tests/DotBoxD.Kernels.TestFixtures.MergeableIr/DotBoxD.Kernels.TestFixtures.MergeableIr.csproj" />
     <Project Path="tests/DotBoxD.Kernels.TestFixtures.PluginAbstractions/DotBoxD.Kernels.TestFixtures.PluginAbstractions.csproj" />
     <Project Path="tests/DotBoxD.Kernels.TestFixtures.PluginLocal/DotBoxD.Kernels.TestFixtures.PluginLocal.csproj" />
+    <Project Path="tests/DotBoxD.Isolation.TestWorker/DotBoxD.Isolation.TestWorker.csproj" />
+    <Project Path="tests/DotBoxD.Kernels.TestFixtures.WindowsProbe/DotBoxD.Kernels.TestFixtures.WindowsProbe.csproj" />
     <Project Path="tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj" />
     <Project Path="tests/DotBoxD.Services.TestContracts/DotBoxD.Services.TestContracts.csproj" />
     <Project Path="tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj" />

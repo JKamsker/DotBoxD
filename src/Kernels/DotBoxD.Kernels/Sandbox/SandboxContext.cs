@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using DotBoxD.Capabilities;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox.Values;
@@ -28,7 +29,8 @@ public sealed partial class SandboxContext : IDisposable
         CancellationToken cancellationToken,
         IReadOnlySet<string>? allowedBindingIds = null,
         string? moduleHash = null,
-        string? policyHash = null)
+        string? policyHash = null,
+        CapabilitySession? capabilitySession = null)
         : this(
             runId,
             policy,
@@ -39,6 +41,7 @@ public sealed partial class SandboxContext : IDisposable
             allowedBindingIds,
             moduleHash,
             policyHash,
+            capabilitySession,
             initializeAuditEnvelopeLazily: false)
     {
     }
@@ -53,6 +56,7 @@ public sealed partial class SandboxContext : IDisposable
         IReadOnlySet<string>? allowedBindingIds,
         string? moduleHash,
         string? policyHash,
+        CapabilitySession? capabilitySession,
         bool initializeAuditEnvelopeLazily)
     {
         _runId = runId;
@@ -60,7 +64,7 @@ public sealed partial class SandboxContext : IDisposable
         Budget = budget ?? throw new ArgumentNullException(nameof(budget));
         Bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
         _audit = initializeAuditEnvelopeLazily ? null : audit ?? throw new ArgumentNullException(nameof(audit));
-        CancellationToken = cancellationToken;
+        CancellationToken = SandboxCapabilitySessionState.Attach(this, capabilitySession, cancellationToken);
         AllowedBindingIds = allowedBindingIds;
         ModuleHash = moduleHash ?? "";
         PolicyHash = policyHash ?? "";
@@ -70,7 +74,6 @@ public sealed partial class SandboxContext : IDisposable
     {
         get => _runId ?? InitializeRunId();
     }
-
     public SandboxPolicy Policy { get; }
     public ResourceMeter Budget { get; }
     public BindingRegistry Bindings { get; }
@@ -106,7 +109,8 @@ public sealed partial class SandboxContext : IDisposable
         CancellationToken cancellationToken,
         IReadOnlySet<string>? allowedBindingIds,
         string moduleHash,
-        string policyHash)
+        string policyHash,
+        CapabilitySession? capabilitySession = null)
         => new(
             runId,
             policy,
@@ -117,6 +121,7 @@ public sealed partial class SandboxContext : IDisposable
             allowedBindingIds,
             moduleHash,
             policyHash,
+            capabilitySession,
             initializeAuditEnvelopeLazily: true);
 
     private SandboxRunId InitializeRunId()
@@ -136,7 +141,7 @@ public sealed partial class SandboxContext : IDisposable
         _ = GetCapability(capabilityId);
     }
 
-    public CapabilityGrant GetCapability(string capabilityId)
+    private CapabilityGrant GetLocalCapability(string capabilityId)
     {
         var now = EffectiveGrantClock;
         if (_lastCapabilityGrant is { } cachedGrant &&
@@ -146,9 +151,8 @@ public sealed partial class SandboxContext : IDisposable
             return cachedGrant;
         }
 
-        // Single indexed lookup: resolve the grant once and reuse it for the
-        // permission decision instead of scanning the grant list twice (once to
-        // authorize, once to fetch). The denial audit and error stay identical.
+        // Single indexed lookup resolves the grant once and reuses it for permission and fetch.
+
         if (Policy.TryGetGrant(capabilityId, now, out var grant))
         {
             _lastCapabilityId = capabilityId;
@@ -160,7 +164,8 @@ public sealed partial class SandboxContext : IDisposable
         throw DenyCapability(capabilityId);
     }
 
-    private SandboxRuntimeException DenyCapability(string capabilityId)
+
+    private SandboxRuntimeException DenyCapability(string capabilityId, string? reason = null)
     {
         Audit.Write(new SandboxAuditEvent(
             RunId,
@@ -170,7 +175,7 @@ public sealed partial class SandboxContext : IDisposable
             CapabilityId: capabilityId,
             ResourceId: $"capability:{capabilityId}",
             ErrorCode: SandboxErrorCode.PermissionDenied,
-            Message: $"capability {capabilityId} denied"));
+            Message: $"capability {capabilityId} denied: {reason ?? "not granted"}"));
         return new SandboxRuntimeException(new SandboxError(
             SandboxErrorCode.PermissionDenied,
             $"capability {capabilityId} is not granted"));
@@ -190,6 +195,7 @@ public sealed partial class SandboxContext : IDisposable
         _lastBindingDescriptor = descriptor;
         return descriptor;
     }
+
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ChargeFuel(long amount)
@@ -211,6 +217,7 @@ public sealed partial class SandboxContext : IDisposable
         Budget.ChargeLoopIterations(iterations, fuelPerIteration);
     }
 
+
     internal bool CanBulkChargeLoopIterations(long iterations, long fuelPerIteration)
         => Budget.CanChargeLoopIterations(iterations, fuelPerIteration);
 
@@ -219,6 +226,7 @@ public sealed partial class SandboxContext : IDisposable
         CancellationToken.ThrowIfCancellationRequested();
         Budget.CheckDeadline();
     }
+
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void EnterCall()
@@ -250,12 +258,7 @@ public sealed partial class SandboxContext : IDisposable
 
     public void ChargeValue(SandboxValue value) => Budget.ChargeValue(value, CancellationToken);
 
-    /// <summary>
-    /// Charges a precomputed value shape and the scan-fuel its metering walk would have cost
-    /// (<c>nodes / 64</c>), instead of re-walking the value. The charged fuel and shape are identical to
-    /// <see cref="ChargeValue"/>; this is used by incremental collection operations (see
-    /// <see cref="ValueShapeCache"/>) to avoid an O(n) re-walk on every add/set.
-    /// </summary>
+    /// <summary>Charges a precomputed value shape and its scan fuel.</summary>
     internal void ChargeComposedValue(in ShapeInfo info)
     {
         CancellationToken.ThrowIfCancellationRequested();
@@ -270,10 +273,7 @@ public sealed partial class SandboxContext : IDisposable
 
     public void ChargeLogEvent(string message) => Budget.ChargeLogEvent(message);
 
-    /// <summary>
-    /// Releases execution-scoped resources, including an armed binding wall-time timer. A disposed
-    /// context must not be used for further binding dispatch or wall-time token creation.
-    /// </summary>
+    /// <summary>Releases execution-scoped resources.</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -282,5 +282,7 @@ public sealed partial class SandboxContext : IDisposable
         }
 
         ReleaseExecutionResources();
+        SandboxCapabilitySessionState.Remove(this);
     }
+
 }

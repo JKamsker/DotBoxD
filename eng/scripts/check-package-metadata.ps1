@@ -45,6 +45,15 @@ $expectedLicenseExpression = "MIT"
 $expectedRepositoryUrl = "https://github.com/JKamsker/DotBoxD"
 $expectedRepositoryType = "git"
 $expectedPackageMetadata = @{
+    "DotBoxD.Capabilities" = @{
+        Description = "Shared plugin identity and capability authorization primitives for DotBoxD RPC and IR runtimes."
+        Tags = @("dotboxd", "capabilities", "authorization", "plugins", "security")
+        Tfm = "netstandard2.1"
+    }
+    "DotBoxD.Isolation" = @{
+        Description = "Fail-closed OS-isolated plugin worker launch and supervision primitives for DotBoxD."
+        Tags = @("dotboxd", "isolation", "workers", "linux", "sandbox", "security")
+    }
     "DotBoxD.UI.Razor" = @{
         Description = "Safe Razor authoring compiler over renderer-neutral sandbox UI primitives."
         Tags = @("dotboxd", "sandbox", "ui", "razor", "source-generator")
@@ -399,6 +408,8 @@ function AssertSymbolPackage(
 }
 
 $expectedIds = [string[]] @(
+    "DotBoxD.Capabilities",
+    "DotBoxD.Isolation",
     "DotBoxD.UI.Razor",
     "DotBoxD.UI.Blazor",
     "DotBoxD.UI.Avalonia",

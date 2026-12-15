@@ -16,4 +16,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotBoxD.Hosting" />
+  </ItemGroup>
 </Project>

@@ -162,14 +162,23 @@ internal sealed partial class RpcPeerInboundDispatcher
     private CancellationTokenSource? CreateRequestCancellationSource(
         RpcRequest request,
         bool requiresStreamingContext)
-        => RequestNeedsCancellationSource(request, requiresStreamingContext)
-            ? new CancellationTokenSource()
-            : null;
+    {
+        if (!RequestNeedsCancellationSource(request, requiresStreamingContext))
+        {
+            return null;
+        }
+
+        var revocationToken = _capabilitySession?.RevocationToken ?? default;
+        return revocationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(revocationToken)
+            : new CancellationTokenSource();
+    }
 
     private bool RequestNeedsCancellationSource(RpcRequest request, bool requiresStreamingContext)
         => !_disableInboundRequestCancellation ||
            request.Streams is not null ||
-           requiresStreamingContext;
+           requiresStreamingContext ||
+           _capabilitySession is not null;
 
     private bool TryTrackInboundRequest(
         int messageId,

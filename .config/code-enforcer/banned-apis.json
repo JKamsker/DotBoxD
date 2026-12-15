@@ -16,7 +16,12 @@
     {
       "name": "No raw process spawning in shipping runtime code",
       "forbiddenIn": [ "src/**" ],
-      "allowedIn": [],
+      "allowedIn": [
+        {
+          "path": "src/Isolation/DotBoxD.Isolation/Linux/LinuxWorkerLauncher.cs",
+          "reason": "The Linux IWorkerIsolationBackend starts only a fixed bash wrapper script (positional arguments, cleared environment, redirected pipes) that joins the worker cgroup, closes inherited descriptors and executes /usr/bin/bwrap with a validated profile."
+        }
+      ],
       "symbols": [
         {
           "name": "Process.Start",
@@ -66,7 +71,7 @@
         },
         {
           "path": "src/Kernels/DotBoxD.Kernels/Policy.cs",
-          "reason": "SandboxPolicy owns the nondeterministic grant clock fallback for non-deterministic policies."
+          "reason": "SandboxPolicy owns the host clock for shared grant expiry and the fallback clock for local grants."
         },
         {
           "path": "src/Kernels/DotBoxD.Kernels/Sandbox/Values/SandboxContextSources.cs",

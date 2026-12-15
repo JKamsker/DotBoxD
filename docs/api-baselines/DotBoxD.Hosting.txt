@@ -2,15 +2,24 @@
 # Package: DotBoxD.Hosting
 # Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
 
+public async ValueTask WriteAsync(CapabilityBrokerContext context, string path, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken)
+public async ValueTask<CapabilityStorageReconcileResult> ReconcileAsync( CapabilityBrokerContext context, CancellationToken cancellationToken = default)
 public async ValueTask<SandboxExecutionResult> ExecuteAsync( ExecutionPlan plan, string entrypoint, SandboxValue input, SandboxExecutionOptions? options = null, CancellationToken cancellationToken = default)
 public async ValueTask<SandboxExecutionResult> ExecuteInWorkerAsync( ExecutionPlan plan, string entrypoint, SandboxValue input, SandboxExecutionOptions options, CancellationToken cancellationToken = default)
+public bool TryEnter(string pluginId, int maxConcurrentOperations)
+public bool Unregister(string pluginId, string root)
+public CapabilityStorageBroker( ICapabilityAuditSink? defaultAudit, CapabilityOperationAdmission? admission, CapabilityStorageRootRegistry? roots)
+public CapabilityStorageBroker(ICapabilityAuditSink? defaultAudit)
+public CapabilityUsage GetUsage(PluginIdentity identity)
 public const string InstrumentationName = "DotBoxD.Hosting"
 public ExecutionModeDecision Choose( ExecutionPlan plan, SandboxExecutionOptions options, ModuleHotnessStats hotness, CompiledCacheStatus cacheStatus)
 public int CompileFailures { get; init; }
 public int CompletedRunCount { get; init; }
+public int GetActiveOperations(string pluginId)
 public int RunCount { get; init; }
 public interface IExecutionModeSelector
 public interface ISandboxWorkerClient
+public IReadOnlyList<string> GetRoots(string pluginId)
 public ModuleHotnessStats(int runCount)
 public SandboxHostBuilder AddBinding(BindingDescriptor descriptor)
 public SandboxHostBuilder AddDefaultPureBindings()
@@ -25,15 +34,20 @@ public SandboxHostBuilder UseExecutionModeSelector(IExecutionModeSelector select
 public SandboxHostBuilder UseInterpreter(ISandboxInterpreter? interpreter = null)
 public SandboxHostBuilder UseWorkerClient( ISandboxWorkerClient workerClient, SandboxWorkerProfile profile)
 public SandboxHostWorkerClient(Func<SandboxHost> hostFactory)
+public sealed class CapabilityOperationAdmission
+public sealed class CapabilityStorageBroker : IDisposable
+public sealed class CapabilityStorageRootRegistry
 public sealed class HotnessExecutionModeSelector : IExecutionModeSelector
 public sealed class SandboxHostBuilder
 public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
 public sealed partial class SandboxHost
 public sealed partial class SandboxHost : IDisposable
+public sealed record CapabilityStorageReconcileResult(int RemovedTemporaryFiles, long StoredBytes, int StoredFiles)
 public sealed record ExecutionModeDecision(ExecutionMode Mode)
 public sealed record ModuleHotnessStats( string PlanHash, string Entrypoint, int RunCount, int CompletedRunCount, TimeSpan AverageInterpretedDuration, long AverageFuelUsed, DateTimeOffset? LastRunAt, int CompileFailures, string? LastCompiledArtifactHash)
 public sealed record SandboxWorkerProfile( bool OutOfProcess, bool SecretsIsolated, bool ResourceLimitsConfigured)
 public static ActivitySource Activities { get; } = new(InstrumentationName)
+public static CapabilityStorageRootRegistry Shared { get; } = new()
 public static class SandboxTelemetry
 public static ExecutionModeDecision Compiled { get; } = new(ExecutionMode.Compiled)
 public static ExecutionModeDecision Interpreted { get; } = new(ExecutionMode.Interpreted)
@@ -43,6 +57,9 @@ public static SandboxWorkerProfile HardenedOutOfProcess { get; } = new( OutOfPro
 public static void Observe(SandboxAuditEvent auditEvent)
 public string Entrypoint { get; init; }
 public string PlanHash { get; init; }
+public string Register(string pluginId, string root)
+public ValueTask<byte[]> ReadAsync(CapabilityBrokerContext context, string path, CancellationToken cancellationToken)
 public ValueTask<ExecutionPlan> PrepareAsync( SandboxModule module, SandboxPolicy policy, CancellationToken cancellationToken = default)
 public void Dispose()
+public void Exit(string pluginId)
 public void RevokeCapability(string capabilityId, string reason = "")

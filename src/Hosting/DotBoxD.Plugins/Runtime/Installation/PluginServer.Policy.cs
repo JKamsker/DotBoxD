@@ -1,5 +1,6 @@
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
+using DotBoxD.Plugins.Runtime;
 using DotBoxD.Plugins.Runtime.Validation;
 
 namespace DotBoxD.Plugins;
@@ -8,10 +9,32 @@ using DotBoxD.Kernels;
 
 public sealed partial class PluginServer
 {
+    /// <summary>
+    /// Analyzes a package against this server's registered host bindings and returns the concrete
+    /// capabilities its verified module requires. Use this to build a least-privilege install policy
+    /// from host-trusted binding metadata instead of trusting the package manifest.
+    /// </summary>
+    public IReadOnlyList<string> GetRequiredCapabilities(PluginPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ThrowIfDisposed();
+        PluginPackageRootValidator.Validate(package);
+        var required = _host.GetRequiredCapabilities(package.Module)
+            .ToHashSet(StringComparer.Ordinal);
+        if (package.Manifest.RpcEntrypoint is null)
+        {
+            required.UnionWith(PluginManifestCapabilityValidator.ModuleNonBindingRequiredCapabilities(package.Module));
+        }
+
+        return required.Order(StringComparer.Ordinal).ToArray();
+    }
+
     private (SandboxModule Module, SandboxPolicy Policy) PrepareSandboxInputs(
         PluginPackage package,
-        SandboxPolicy installPolicy)
+        SandboxPolicy installPolicy,
+        Capabilities.CapabilitySession? capabilitySession)
     {
+        PluginInstallIdentityValidator.Validate(package, installPolicy, capabilitySession);
         var includeNonBindingCapabilities = package.Manifest.RpcEntrypoint is null;
         ValidatePluginCapabilityRequests(package.Module, installPolicy, includeNonBindingCapabilities);
         var nonBindingCapabilities = includeNonBindingCapabilities

@@ -112,11 +112,13 @@ internal static partial class HostServiceBindingFactory
     {
         cancellationToken.ThrowIfCancellationRequested();
         var startedAt = DateTimeOffset.UtcNow;
+        RequireSharedMethod(context, metadata.Capability, metadata.Id);
         var factoryValues = ConvertArguments(factoryCallTarget.ParameterTypes, args, startIndex: 0);
         var factoryResult = factoryCallTarget.Invoke(factoryTarget, factoryValues);
         var handle = await factoryCallTarget.ReadReturnAsync(factoryResult, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Host service factory '{factoryInterfaceMethod.Name}' returned null.");
         cancellationToken.ThrowIfCancellationRequested();
+        RequireSharedMethod(context, metadata.Capability, metadata.Id);
         var handleValues = ConvertArguments(handleCallTarget.ParameterTypes, args, factoryCallTarget.ParameterTypes.Length);
         var result = handleCallTarget.Invoke(handle, handleValues);
         var payload = await handleCallTarget.ReadReturnAsync(result, cancellationToken).ConfigureAwait(false);

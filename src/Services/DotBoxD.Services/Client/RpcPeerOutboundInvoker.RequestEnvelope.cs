@@ -18,10 +18,17 @@ internal sealed partial class RpcPeerOutboundInvoker
         }
     }
 
-    private void ValidateTargetAndStart(string service, string method, CancellationToken ct)
+    private void ValidateTargetAndStart(string service, string method, string? instanceId, CancellationToken ct)
     {
         ValidateTarget(service, method);
         ct.ThrowIfCancellationRequested();
+        if (_policy is not null && (_session is null ||
+            !Capabilities.CapabilityAuthorizer.Authorize(_policy, _session, "rpc.callback",
+                instanceId ?? service, method, DateTimeOffset.UtcNow).Allowed))
+        {
+            throw new UnauthorizedAccessException("RPC callback is not granted.");
+        }
+        _session?.RevocationToken.ThrowIfCancellationRequested();
         _ensureStarted();
     }
 

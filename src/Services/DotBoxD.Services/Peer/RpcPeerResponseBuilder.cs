@@ -1,3 +1,4 @@
+using DotBoxD.Capabilities;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Protocol;
@@ -18,9 +19,22 @@ internal sealed class RpcPeerResponseBuilder
         InstanceRegistry registry,
         IReadOnlyDictionary<string, IServiceDispatcher> dispatchers,
         bool rejectInboundCalls,
-        Func<Exception, RpcErrorInfo?>? exceptionTransformer = null)
+        Func<Exception, RpcErrorInfo?>? exceptionTransformer = null,
+        CapabilitySession? capabilitySession = null,
+        Func<CapabilitySession, string, string, string?, CapabilityDecision>? capabilityAuthorizer = null,
+        CapabilityPolicy? capabilityPolicy = null,
+        Func<string, string, string?, string?>? capabilityResolver = null,
+        ICapabilityAuditSink? capabilityAudit = null)
     {
-        _inner = new RpcDispatchResponseBuilder(serializer, dispatchers, exceptionTransformer);
+        _inner = new RpcDispatchResponseBuilder(
+            serializer,
+            dispatchers,
+            exceptionTransformer,
+            capabilitySession,
+            capabilityAuthorizer,
+            capabilityPolicy,
+            capabilityResolver,
+            capabilityAudit);
         _registry = registry;
         _rejectInboundCalls = rejectInboundCalls;
     }
@@ -61,7 +75,8 @@ internal sealed class RpcPeerResponseBuilder
         ReadOnlyMemory<byte> payload,
         RpcStreamingContext streaming,
         IServiceDispatcher? dispatcher,
-        CancellationToken ct)
+        CancellationToken ct,
+        CancellationTokenSource? requestCancellation = null)
     {
         if (_rejectInboundCalls)
         {
@@ -72,7 +87,7 @@ internal sealed class RpcPeerResponseBuilder
                 stream: null));
         }
 
-        return _inner.BuildAsync(request, messageId, payload, _registry, streaming, dispatcher, ct);
+        return _inner.BuildAsync(request, messageId, payload, _registry, streaming, dispatcher, ct, requestCancellation);
     }
 
     public Payload BuildProtocolErrorFrame(int messageId, string errorMessage) =>

@@ -7,7 +7,9 @@
           <Format>cobertura</Format>
           <Include>[DotBoxD.Kernels*]*,[DotBoxD.Abstractions]*,[DotBoxD.Hosting*]*,[DotBoxD.Plugins]*,[DotBoxD.Queryable]*,[DotBoxD.Pushdown.Services]*,[DotBoxD.Services.SourceGenerator]*,[DotBoxD.UI*]*</Include>
           <Exclude>[*.Tests]*,[DotBoxD.Kernels.TestFixtures.*]*,[DotBoxD.Services]*,[DotBoxD.Codecs.MessagePack]*,[DotBoxD.Transports.*]*,[Examples.*]*</Exclude>
-          <ExcludeByFile>**/obj/**/*.cs,**/bin/**/*.cs</ExcludeByFile>
+          <!-- The coverage job runs on Linux, where the Windows-only pinned-file natives never execute;
+               the Windows test matrix exercises them. -->
+          <ExcludeByFile>**/obj/**/*.cs,**/bin/**/*.cs,**/PinnedFiles/Windows*.cs</ExcludeByFile>
           <SingleHit>true</SingleHit>
         </Configuration>
       </DataCollector>

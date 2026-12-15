@@ -17,7 +17,19 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
     private readonly HashSet<string> _ownedInstallIds = new(StringComparer.Ordinal);
     private int _disposed;
 
-    internal PluginSession(PluginServer server) => _server = server;
+    internal PluginSession(PluginServer server, DotBoxD.Capabilities.CapabilitySession? capabilitySession = null)
+    {
+        _server = server;
+        CapabilitySession = capabilitySession;
+    }
+
+    /// <summary>
+    /// Host-owned capability session bound by <see cref="PluginServer.CreateSession(DotBoxD.Capabilities.CapabilitySession)"/>,
+    /// or <see langword="null"/> for an unbound session. Installs through a bound session must use a manifest
+    /// whose plugin id equals this identity, and a shared capability policy must match it. Select install
+    /// policies from this identity, never from the untrusted package.
+    /// </summary>
+    public DotBoxD.Capabilities.CapabilitySession? CapabilitySession { get; }
 
     private void ThrowIfDisposed()
     {

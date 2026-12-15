@@ -19,6 +19,49 @@ internal static class PolicyHash
 
         AddGrantRecords(records, policy.Grants);
         AddDeclaredOpaqueIdTypeRecords(records, policy.DeclaredOpaqueIdTypes);
+        if (policy.PluginIdentity is not null || policy.PolicyVersion != 1)
+        {
+            records.Add(CanonicalEncoding.Record(
+                "plugin-policy",
+                policy.PluginIdentity?.Id,
+                policy.PluginIdentity?.Version,
+                Format(policy.PolicyVersion)));
+        }
+
+        if (policy.CapabilityPolicy is { } shared)
+        {
+            records.Add(CanonicalEncoding.Record(
+                "shared-capability-policy",
+                shared.Identity.Id,
+                shared.Identity.Version,
+                Format(shared.Version),
+                shared.Revoked.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (shared.IssuerId != Guid.Empty)
+            {
+                // Two issuers can publish the same identity and version; their snapshots are not
+                // interchangeable, so cached plans must not be shared between them.
+                records.Add(CanonicalEncoding.Record(
+                    "shared-capability-issuer",
+                    shared.IssuerId.ToString("N", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+
+            foreach (var request in shared.Requested.OrderBy(item => item.Id, StringComparer.Ordinal))
+            {
+                records.Add(CanonicalEncoding.Record("shared-request", request.Id, request.Description));
+            }
+
+            foreach (var grant in shared.Grants.OrderBy(item => item.Id, StringComparer.Ordinal)
+                                               .ThenBy(item => item.Resource, StringComparer.Ordinal))
+            {
+                records.Add(CanonicalEncoding.Record(
+                    "shared-grant",
+                    grant.Id,
+                    grant.Resource,
+                    CanonicalEncoding.Record(grant.Actions.OrderBy(action => action, StringComparer.Ordinal).ToArray()),
+                    Format(grant.ExpiresAt?.UtcTicks)));
+            }
+        }
+
         return CanonicalEncoding.HashRecords(records);
     }
 
@@ -101,7 +144,7 @@ internal static class PolicyHash
         var fields = new List<string?>(5 + grant.Parameters.Count) {
             "grant",
             grant.Id,
-            Format(grant.ExpiresAt?.ToUnixTimeMilliseconds()),
+            Format(grant.ExpiresAt?.UtcTicks),
             grant.GrantedBy,
             grant.Reason
         };

@@ -67,7 +67,7 @@ public sealed partial class SandboxHost
         CancellationToken cancellationToken)
     {
         var runId = options.RunId ?? SandboxRunId.New();
-        var fallbackOptions = options with { RunId = runId };
+        var fallbackOptions = options with { RunId = runId, CapabilitySession = options.CapabilitySession };
         var result = await ExecuteInterpretedAsync(plan, entrypoint, input, fallbackOptions, cancellationToken)
             .ConfigureAwait(false);
         var audit = new InMemoryAuditSink();

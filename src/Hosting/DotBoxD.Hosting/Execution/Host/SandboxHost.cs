@@ -174,7 +174,7 @@ public sealed partial class SandboxHost : IDisposable
             return true;
         }
 
-        if (TryGetCapabilityDenial(plan, entrypoint, out var denial))
+        if (TryGetCapabilityDenial(plan, entrypoint, options, out var denial))
         {
             result = CapabilityDeniedResult(plan, options, denial);
             return true;

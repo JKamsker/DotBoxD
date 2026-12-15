@@ -114,7 +114,9 @@ internal static class LocalCallbackProjection
         // copying the bytes; returning it sooner would alias a buffer the send still reads from.
         using var writer = PooledRpcBufferWriter.Rent();
         KernelRpcBinaryCodec.EncodeValue(payloadValue, writer);
-        await push(subscriptionId, writer.WrittenMemory, context.CancellationToken).ConfigureAwait(false);
+        using var callback = kernel.BeginCallback(adapter.EventName, context.CancellationToken);
+        callback.Token.ThrowIfCancellationRequested();
+        await push(subscriptionId, writer.WrittenMemory, callback.Token).ConfigureAwait(false);
     }
 
     public static async ValueTask<byte[]> RequestResultAsync<TEvent>(

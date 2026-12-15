@@ -1,0 +1,77 @@
+# DotBoxD.Kernels public API baseline
+# Package: DotBoxD.Capabilities
+# Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
+
+public bool Allows(string resource, string action)
+public bool IsActive(DateTimeOffset now) => ExpiresAt is null || ExpiresAt > now
+public bool IsUnscoped => string.Equals(Resource, "*", StringComparison.Ordinal) && Actions.Contains("*")
+public bool Revoke(string pluginId)
+public bool Revoked { get; init; }
+public bool TryGet(string pluginId, out CapabilityPolicy policy)
+public CancellationToken CancellationToken => Session.RevocationToken
+public CancellationToken PolicyToken { get; init; } = RevocationToken
+public CancellationToken RevocationToken { get; } = RevocationToken
+public CancellationToken RevocationToken { get; init; }
+public CapabilityAuditBuffer(int capacity = 256)
+public CapabilityGrant( string id, string resource = "*", IReadOnlyCollection<string>? actions = null, DateTimeOffset? expiresAt = null)
+public CapabilityPolicy Publish( PluginIdentity identity, IEnumerable<CapabilityRequest> requested, IEnumerable<CapabilityGrant> grants)
+public CapabilityPolicy( PluginIdentity identity, long version, IEnumerable<CapabilityRequest> requested, IEnumerable<CapabilityGrant> grants)
+public CapabilityRequest(string id, string? description = null)
+public CapabilityResourceLimits Limits { get; } =
+public CapabilitySession Session { get; }
+public CapabilitySessionLease OpenSession(PluginIdentity identity)
+public CapabilitySessionLease(CapabilityPolicy policy)
+public DateTimeOffset? ExpiresAt { get; }
+public DateTimeOffset? ExpiresAt { get; init; }
+public Guid IssuerId { get; init; }
+public Guid IssuerId => _issuerId
+public ICapabilityAuditSink AuditSink => Audit ?? NullCapabilityAuditSink.Instance
+public interface ICapabilityAuditSink
+public interface ICapabilityBroker
+public IReadOnlyCollection<string> Actions { get; }
+public IReadOnlyList<CapabilityAuditEvent> Snapshot()
+public IReadOnlyList<CapabilityGrant> Grants { get; }
+public IReadOnlyList<CapabilityRequest> Requested { get; }
+public long PolicyVersion { get; } = PolicyVersion > 0
+public long Version { get; }
+public PluginIdentity Identity { get; }
+public PluginIdentity Identity { get; } = Identity ?? throw new ArgumentNullException(nameof(Identity))
+public PluginIdentity(string id, string version)
+public sealed class CapabilityAuditBuffer : ICapabilityAuditSink
+public sealed class CapabilityPolicyStore : IDisposable
+public sealed class CapabilitySessionLease : IDisposable
+public sealed class NullCapabilityAuditSink : ICapabilityAuditSink
+public sealed record CapabilityAuditEvent( DateTimeOffset Timestamp, Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, string Operation, string Resource, bool Allowed, string Reason, long BytesRead = 0, long BytesWritten = 0, TimeSpan? Duration = null)
+public sealed record CapabilityBrokerContext( CapabilitySession Session, CapabilityPolicy Policy, CapabilityResourceLimits Limits, ICapabilityAuditSink? Audit = null)
+public sealed record CapabilityDecision( bool Allowed, string Reason, PluginIdentity Identity, long PolicyVersion)
+public sealed record CapabilityGrant
+public sealed record CapabilityHttpResponse( int StatusCode, IReadOnlyDictionary<string, string> Headers, byte[] Body)
+public sealed record CapabilityPolicy
+public sealed record CapabilityRequest
+public sealed record CapabilityResourceLimits( long MaxBytesRead = 1_048_576, long MaxBytesWritten = 1_048_576, int MaxConcurrentOperations = 8, TimeSpan? OperationTimeout = null, long MaxStoredBytes = 16_777_216, int MaxStoredFiles = 256, int MaxHttpRequestsPerMinute = 60)
+public sealed record CapabilitySession( PluginIdentity Identity, long PolicyVersion, CancellationToken RevocationToken = default)
+public sealed record CapabilityUsage( long BytesRead = 0, long BytesWritten = 0, long StoredBytes = 0, int StoredFiles = 0, int ActiveOperations = 0)
+public sealed record PluginIdentity
+public static bool AllowsOperation(CapabilityPolicy policy, CapabilitySession session, string capabilityId)
+public static bool AllowsUnscopedOperation(CapabilityPolicy policy, CapabilitySession session, string capabilityId)
+public static bool IsCurrent(CapabilityPolicy policy, CapabilitySession? session)
+public static bool Matches(string grantResource, string fullPath)
+public static bool TryGetGrantDirectory(string grantResource, out string directory)
+public static CapabilityDecision Authorize( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string resource, string action, DateTimeOffset now)
+public static CapabilityDecision AuthorizeFile( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string fullPath, string action, DateTimeOffset now, out CapabilityGrant? matchedGrant)
+public static CapabilityDecision AuthorizeFile( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string fullPath, string action, DateTimeOffset now)
+public static CapabilityDecision AuthorizeRequested( CapabilityPolicy policy, CapabilitySession session, string capabilityId)
+public static CapabilityDecision Denied(CapabilitySession session, string reason)
+public static class CapabilityAuthorizer
+public static class CapabilityResourcePaths
+public static NullCapabilityAuditSink Instance { get; } = new()
+public static string Normalize(string path)
+public static StringComparison PathComparison { get; } =
+public string Id { get; }
+public string Resource { get; }
+public string Version { get; }
+public string? Description { get; }
+public TimeSpan EffectiveOperationTimeout => OperationTimeout ?? TimeSpan.FromSeconds(30)
+public void Dispose()
+public void Record(CapabilityAuditEvent auditEvent)
+public void Record(CapabilityAuditEvent auditEvent) { }

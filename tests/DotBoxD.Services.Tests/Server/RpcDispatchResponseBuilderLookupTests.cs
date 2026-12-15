@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using DotBoxD.Capabilities;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Protocol;
@@ -12,6 +13,37 @@ namespace DotBoxD.Services.Tests.Server;
 
 public sealed class RpcDispatchResponseBuilderLookupTests
 {
+    [Fact]
+    public async Task BuildAsync_DeniedCapabilityDoesNotInvokeDispatcher()
+    {
+        var serializer = new MessagePackRpcSerializer();
+        var dispatcher = new CountingDispatcher("Protected");
+        var identity = new PluginIdentity("plugin", "1.0.0");
+        var session = new CapabilitySession(identity, 1);
+        var builder = new RpcDispatchResponseBuilder(
+            serializer,
+            new ConcurrentDictionary<string, IServiceDispatcher>(
+                new[] { new KeyValuePair<string, IServiceDispatcher>(dispatcher.ServiceName, dispatcher) }),
+            capabilitySession: session,
+            capabilityAuthorizer: static (_, _, _, _) =>
+                new CapabilityDecision(false, "denied", new PluginIdentity("plugin", "1.0.0"), 1));
+
+        using var result = await builder.BuildAsync(
+            new RpcRequest { MessageId = 9, ServiceName = dispatcher.ServiceName, MethodName = "Run" },
+            9,
+            ReadOnlyMemory<byte>.Empty,
+            new InstanceRegistry(),
+            RpcStreamingContext.Disabled,
+            dispatcher,
+            CancellationToken.None);
+
+        Assert.Equal(0, dispatcher.Calls);
+        Assert.True(MessageFramer.TryReadFrame(result.FrameMemory, out _, out var messageType, out var envelope, out _));
+        Assert.Equal(MessageType.Error, messageType);
+        var response = serializer.Deserialize<RpcResponse>(envelope);
+        Assert.Equal(RpcErrorTypes.CapabilityDenied, response.ErrorType);
+    }
+
     [Fact]
     public void FreezeDispatchers_KeepsSnapshotForLaterResolution()
     {

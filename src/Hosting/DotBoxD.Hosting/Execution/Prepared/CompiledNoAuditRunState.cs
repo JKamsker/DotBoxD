@@ -11,17 +11,21 @@ internal sealed class CompiledNoAuditRunState(ExecutionPlan plan)
     private Dictionary<string, CompiledExecutable>? _executables;
     private SandboxContext? _context;
     private CancellationToken _contextToken;
+    private DotBoxD.Capabilities.CapabilitySession? _contextSession;
     private int _disposed;
 
     public ResourceMeter Budget { get; } = new(plan.Budget);
 
     public SandboxContext ContextFor(
         IReadOnlySet<string> allowedBindings,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DotBoxD.Capabilities.CapabilitySession? capabilitySession = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         Budget.ResetForReuse();
-        if (_context is not null && _contextToken.Equals(cancellationToken))
+        if (_context is not null &&
+            _contextToken.Equals(cancellationToken) &&
+            Equals(_contextSession, capabilitySession))
         {
             _context.ResetForCompiledNoAuditReuse();
             return _context;
@@ -29,6 +33,7 @@ internal sealed class CompiledNoAuditRunState(ExecutionPlan plan)
 
         _context?.Dispose();
         _contextToken = cancellationToken;
+        _contextSession = capabilitySession;
         _context = new SandboxContext(
             SandboxRunId.Suppressed,
             plan.Policy,
@@ -38,7 +43,8 @@ internal sealed class CompiledNoAuditRunState(ExecutionPlan plan)
             cancellationToken,
             allowedBindings,
             plan.ModuleHash,
-            plan.PolicyHash);
+            plan.PolicyHash,
+            capabilitySession);
         return _context;
     }
 

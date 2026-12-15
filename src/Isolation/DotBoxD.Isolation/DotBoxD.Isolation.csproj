@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Description>Fail-closed OS-isolated plugin worker launch and supervision primitives for DotBoxD.</Description>
+    <PackageTags>dotboxd;isolation;workers;linux;sandbox;security</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Capabilities\DotBoxD.Capabilities\DotBoxD.Capabilities.csproj" />
+    <ProjectReference Include="../../Services/DotBoxD.Services/DotBoxD.Services.csproj" />
+  </ItemGroup>
+</Project>

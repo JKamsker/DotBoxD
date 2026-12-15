@@ -24,7 +24,7 @@ public sealed partial class PluginServer
         ThrowIfDisposed();
         PluginPackageValidator.Validate(package);
         var installPolicy = policy ?? _defaultPolicy;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy);
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, capabilitySession: null);
         var plan = await _host.PrepareAsync(
                 sandboxModule,
                 sandboxPolicy,
@@ -69,11 +69,12 @@ public sealed partial class PluginServer
         ThrowIfDisposed();
         RpcKernelPackageValidator.Validate(package);
         var installPolicy = policy ?? _defaultPolicy;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy);
+        var session = (owner as PluginSession)?.CapabilitySession;
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session);
         var plan = await _host.PrepareAsync(sandboxModule, sandboxPolicy, cancellationToken)
             .ConfigureAwait(false);
         RpcKernelPackageValidator.ValidatePrepared(package, plan, installPolicy);
-        var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner);
+        var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner, session);
         var replaced = AddKernel(kernel);
         if (replaced is not null)
         {
@@ -96,14 +97,15 @@ public sealed partial class PluginServer
         ThrowIfDisposed();
         PluginPackageValidator.Validate(package);
         var installPolicy = policy ?? _defaultPolicy;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy);
+        var session = (owner as PluginSession)?.CapabilitySession;
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session);
         var plan = await _host.PrepareAsync(
                 sandboxModule,
                 sandboxPolicy,
                 cancellationToken)
             .ConfigureAwait(false);
         PluginPackageValidator.ValidatePrepared(package, plan, Events, installPolicy);
-        var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner);
+        var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner, session);
         if (deferActivation)
         {
             // Register as a non-current instance only; the caller wires it and then promotes it (which revokes the

@@ -1,3 +1,4 @@
+using DotBoxD.Capabilities;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
@@ -11,6 +12,48 @@ namespace DotBoxD.Services.Tests.Server;
 public sealed class GeneratedSubServiceLifecycleRegressionTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public async Task SessionRevokeDisposesNestedServiceAndCrossPeerHandleIsRejected()
+    {
+        var store = new CapabilityPolicyStore();
+        var identity = new PluginIdentity("nested", "1");
+        var policy = store.Publish(identity, [new("nested")], [new("nested", "*", ["CreateAsync", "PingAsync"])]);
+        using var lease = store.OpenSession(identity);
+        string? handle = null;
+        var service = new LifecycleRootService();
+        var serializer = new MessagePackRpcSerializer();
+        var audit = new CapabilityAuditBuffer();
+        var options = new RpcPeerOptions
+        {
+            InboundCapabilitySession = lease.Session,
+            InboundCapabilityPolicy = policy,
+            CapabilityAudit = audit,
+            InboundCapabilityResolver = (_, _, instance) =>
+            {
+                handle ??= instance;
+                return "nested";
+            }
+        };
+        var (left, right) = InMemoryPipe.CreateConnectionPair();
+        await using var server = RpcPeer.Over(left, serializer, options).ProvideSubServiceLifecycleRoot(service).Start();
+        await using var client = RpcPeer.Over(right, serializer).Start();
+        var child = await client.Get<ISubServiceLifecycleRoot>().CreateAsync().WaitAsync(Timeout);
+        Assert.Equal(42, await child.PingAsync().WaitAsync(Timeout));
+        Assert.NotNull(handle);
+        var (secondLeft, secondRight) = InMemoryPipe.CreateConnectionPair();
+        await using var secondServer = RpcPeer.Over(secondLeft, serializer, options)
+            .ProvideSubServiceLifecycleRoot(new LifecycleRootService()).Start();
+        await using var secondClient = RpcPeer.Over(secondRight, serializer).Start();
+        var failure = await Assert.ThrowsAsync<RemoteServiceException>(() =>
+            secondClient.InvokeOnInstanceAsync<int>(nameof(ISubServiceLifecycleChild), handle!, "PingAsync").WaitAsync(Timeout));
+        // A handle this peer never issued has no recorded scope, so authorization rejects it before lookup.
+        Assert.Equal(RpcErrorTypes.CapabilityDenied, failure.RemoteExceptionType);
+        Assert.True(store.Revoke(identity.Id));
+        await server.CloseAsync().WaitAsync(Timeout);
+        Assert.True(service.Child.Disposed);
+        Assert.Contains(audit.Snapshot(), entry => entry.Operation == "rpc.dispatch" && entry.Allowed);
+    }
 
     [Fact]
     public async Task DisposeAsync_OnGeneratedSubService_ReleasesServerInstance()

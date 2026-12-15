@@ -7,7 +7,7 @@ namespace Snap.Nested
     /// <summary>
     /// Server dispatcher for IRootSnap.
     /// </summary>
-    public sealed class RootSnapDispatcher : global::DotBoxD.Services.Server.IServiceDispatcher, global::DotBoxD.Services.Server.INonStreamingServiceDispatcher
+    public sealed class RootSnapDispatcher : global::DotBoxD.Services.Server.IServiceDispatcher, global::DotBoxD.Services.Server.INonStreamingServiceDispatcher, global::DotBoxD.Services.Server.ICapabilityMetadataDispatcher
     {
         private readonly global::Snap.Nested.IRootSnap? _service;
 
@@ -21,6 +21,16 @@ namespace Snap.Nested
         }
 
         public string ServiceName => "IRootSnap";
+
+        public bool TryGetCapabilityId(string methodName, out string? capabilityId)
+        {
+            switch (methodName)
+            {
+                default:
+                    capabilityId = null;
+                    return false;
+            }
+        }
 
         public global::System.Threading.Tasks.Task DispatchAsync(string method, global::System.ReadOnlyMemory<byte> payload, global::DotBoxD.Services.Serialization.ISerializer serializer, global::DotBoxD.Services.Server.IInstanceRegistry registry, global::System.Buffers.IBufferWriter<byte> output, global::System.Threading.CancellationToken ct = default) =>
             DispatchAsync(method, payload, serializer, registry, output, global::DotBoxD.Services.Streaming.Remote.RpcStreamingContext.Disabled, ct);

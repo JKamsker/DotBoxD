@@ -7,6 +7,11 @@ namespace DotBoxD.Hosting.Http.Internal;
 
 internal static class SafeHttpDnsResolution
 {
+    /// <summary>Upper bound on default OS DNS lookups in flight, including abandoned ones.</summary>
+    internal const int MaxConcurrentDefaultResolutions = 16;
+
+    private static readonly SemaphoreSlim DefaultResolutionSlots = new(MaxConcurrentDefaultResolutions, MaxConcurrentDefaultResolutions);
+
     internal static async ValueTask<IReadOnlyList<IPAddress>> ResolveAsync(
         SafeHttpGrantOptions grant,
         string host,
@@ -108,7 +113,37 @@ internal static class SafeHttpDnsResolution
     }
 
     private static async ValueTask<IReadOnlyList<IPAddress>> ResolveDefaultAsync(string host, CancellationToken cancellationToken)
-        => await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
+    {
+        // Cancellation only detaches the waiter on platforms where the OS lookup cannot be
+        // interrupted (getaddrinfo on Linux), so a slot is held until the lookup itself completes.
+        // This bounds the threads that abandoned lookups can keep busy.
+        await DefaultResolutionSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Task<IPAddress[]> lookup;
+        try
+        {
+            lookup = Dns.GetHostAddressesAsync(host, cancellationToken);
+        }
+        catch
+        {
+            DefaultResolutionSlots.Release();
+            throw;
+        }
+
+        using (ExecutionContext.SuppressFlow())
+        {
+            _ = lookup.ContinueWith(
+                static completed =>
+                {
+                    _ = completed.Exception;
+                    DefaultResolutionSlots.Release();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+
+        return await lookup.ConfigureAwait(false);
+    }
 
     private static SandboxRuntimeException Error(SandboxErrorCode code, string message) => new(new SandboxError(code, message));
 }

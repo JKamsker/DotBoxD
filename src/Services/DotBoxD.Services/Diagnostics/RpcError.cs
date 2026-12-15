@@ -66,6 +66,11 @@ internal static class RpcErrors
             "Service not found.",
             RpcErrorTypes.ServiceNotFound);
 
+    public static RpcError CapabilityDenied() =>
+        new(
+            "Capability denied.",
+            RpcErrorTypes.CapabilityDenied);
+
     public static RpcError QueueFull() =>
         new(
             "Inbound request queue is full; the call was dropped.",

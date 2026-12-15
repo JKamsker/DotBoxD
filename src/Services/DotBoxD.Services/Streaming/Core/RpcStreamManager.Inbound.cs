@@ -94,7 +94,7 @@ internal sealed partial class RpcStreamManager
         RpcStreamValidation.ValidateStreamId(handle.StreamId);
         RpcStreamValidation.ValidateKind(handle.Kind);
         RpcStreamReceiver receiver;
-        lock (_inboundGate)
+        lock (InboundGate)
         {
             _canceledInbound.ThrowIfOverflowed();
             EnsureInboundCapacityLocked(1);
@@ -122,7 +122,7 @@ internal sealed partial class RpcStreamManager
 
     private void EnsureCanRegisterInbound(int count)
     {
-        lock (_inboundGate)
+        lock (InboundGate)
         {
             _canceledInbound.ThrowIfOverflowed();
             EnsureInboundCapacityLocked(count);
@@ -164,7 +164,7 @@ internal sealed partial class RpcStreamManager
 
     private bool TryCompleteInbound(int streamId, Exception? error)
     {
-        lock (_inboundGate)
+        lock (InboundGate)
         {
             if (_receivers.TryGetValue(streamId, out var receiver))
             {
@@ -202,7 +202,7 @@ internal sealed partial class RpcStreamManager
 
     internal void RemoveCompletedInbound(RpcStreamReceiver receiver)
     {
-        lock (_inboundGate)
+        lock (InboundGate)
         {
             var streamId = receiver.Handle.StreamId;
             if (_receivers.TryGetValue(streamId, out var current) &&
@@ -215,7 +215,7 @@ internal sealed partial class RpcStreamManager
 
     internal void RemoveCanceledInbound(int streamId)
     {
-        lock (_inboundGate)
+        lock (InboundGate)
         {
             try
             {

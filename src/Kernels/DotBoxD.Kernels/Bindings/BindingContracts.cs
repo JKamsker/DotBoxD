@@ -93,6 +93,16 @@ public sealed record BindingDescriptor(
     public bool IsAsync { get; init; }
     public string AuditKind { get; init; } = BindingAuditKinds.BindingCall;
 
+    /// <summary>
+    /// Declares that the binding authorizes its natural resource and action, such as a file path, an
+    /// HTTP authority or a message target, through <see cref="SandboxContext.AuthorizeCapability"/>
+    /// before it acts. Under a shared <see cref="SandboxPolicy.CapabilityPolicy"/> the generic call
+    /// admission then only requires an active grant for <see cref="RequiredCapability"/>. When
+    /// <see langword="false"/> (the default), the shared policy must grant resource = <see cref="Id"/>
+    /// and action <c>invoke</c>, or an unscoped grant.
+    /// </summary>
+    public bool AuthorizesCapabilityResource { get; init; }
+
     private static SandboxType[] CopyParameters(IReadOnlyList<SandboxType> parameters)
     {
         if (parameters.Count == 0)

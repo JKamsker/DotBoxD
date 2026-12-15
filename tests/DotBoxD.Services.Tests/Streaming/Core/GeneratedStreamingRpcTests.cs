@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using DotBoxD.Capabilities;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Tests.GeneratedFixtures;
@@ -10,6 +11,58 @@ namespace DotBoxD.Services.Tests.Streaming.Core;
 public sealed class GeneratedStreamingRpcTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public async Task ReplacingSharedPolicyCancelsTheLiveResponseProducer()
+    {
+        var store = new CapabilityPolicyStore();
+        var identity = new PluginIdentity("stream", "1");
+        var policy = store.Publish(identity, [new("stream.read")], [new("stream.read", nameof(IGeneratedStreamingService), ["Numbers"])]);
+        using var lease = store.OpenSession(identity);
+        var service = new GeneratedStreamingService();
+        var serializer = new MessagePackRpcSerializer();
+        var (left, right) = InMemoryPipe.CreateConnectionPair();
+        await using var server = RpcPeer.Over(left, serializer, new RpcPeerOptions
+        {
+            InboundCapabilitySession = lease.Session,
+            InboundCapabilityPolicy = policy,
+            InboundCapabilityResolver = static (_, _, _) => "stream.read"
+        }).Provide<IGeneratedStreamingService>(service).Start();
+        await using var client = RpcPeer.Over(right, serializer).Start();
+        await using var enumerator = client.Get<IGeneratedStreamingService>().Numbers().GetAsyncEnumerator();
+        Assert.True(await enumerator.MoveNextAsync().AsTask().WaitAsync(Timeout));
+        store.Publish(identity, [], []);
+        await service.NumbersCancelled.Task.WaitAsync(Timeout);
+        Assert.True(lease.CancellationToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task ResponseStreamAdmittedBeforeGrantExpiryIsCancelledAtExpiry()
+    {
+        var identity = new PluginIdentity("expiring", "1");
+        var expiresAt = DateTimeOffset.UtcNow.AddMilliseconds(750);
+        var policy = new CapabilityPolicy(identity, 1, [new("stream.read")],
+            [new("stream.read", nameof(IGeneratedStreamingService), ["Numbers"], expiresAt)]);
+        var service = new GeneratedStreamingService();
+        var serializer = new MessagePackRpcSerializer();
+        var (left, right) = InMemoryPipe.CreateConnectionPair();
+        await using var server = RpcPeer.Over(left, serializer, new RpcPeerOptions
+        {
+            InboundCapabilitySession = new CapabilitySession(identity, 1),
+            InboundCapabilityPolicy = policy,
+            InboundCapabilityResolver = static (_, _, _) => "stream.read",
+            DisableInboundRequestCancellation = true
+        }).Provide<IGeneratedStreamingService>(service).Start();
+        await using var client = RpcPeer.Over(right, serializer).Start();
+        await using var enumerator = client.Get<IGeneratedStreamingService>().Numbers().GetAsyncEnumerator();
+
+        Assert.True(await enumerator.MoveNextAsync().AsTask().WaitAsync(Timeout));
+        Assert.False(service.NumbersCancelled.Task.IsCompleted);
+        await service.NumbersCancelled.Task.WaitAsync(Timeout);
+
+        // The producer stays live until the grant expires, then the request token cancels it.
+        Assert.True(DateTimeOffset.UtcNow >= expiresAt.AddMilliseconds(-50));
+    }
 
     [Fact]
     public async Task GeneratedProxyAndDispatcher_StreamResponsesAndArguments()
@@ -101,14 +154,27 @@ public sealed class GeneratedStreamingRpcTests
 
         public int StreamUploadInvocationCount { get; private set; }
 
+        public TaskCompletionSource NumbersCancelled { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public void ReleaseNumbers() => _numbersGate.TrySetResult();
 
         public async IAsyncEnumerable<int> Numbers(
             [EnumeratorCancellation] CancellationToken ct = default)
         {
-            yield return 1;
-            await _numbersGate.Task.WaitAsync(ct).ConfigureAwait(false);
-            yield return 2;
+            try
+            {
+                yield return 1;
+                await _numbersGate.Task.WaitAsync(ct).ConfigureAwait(false);
+                yield return 2;
+            }
+            finally
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    NumbersCancelled.TrySetResult();
+                }
+            }
         }
 
         public Task<IAsyncEnumerable<int>> NumbersAsync(CancellationToken ct = default)

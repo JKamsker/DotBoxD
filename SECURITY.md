@@ -30,7 +30,7 @@ setting):
 |------|-----------|-----------|
 | **Safe mode (Kernels)** | Validated, capability-gated, fuel/quota-metered restricted **IR** (intermediate representation) - never C#, IL, reflection, CLR member names, or arbitrary host calls. Compiled kernels are additionally verified before execution. | **Yes** - this is the real in-process boundary DotBoxD is built to defend. |
 | **Trusted-plugin mode** | Normal .NET assemblies loaded via `AssemblyLoadContext`. | **No.** `AssemblyLoadContext` is *not* a security sandbox - loaded code runs with the full permissions of the process. Use only for code you already trust. |
-| **Untrusted arbitrary .NET code** | Any third-party assembly you do not trust. | Requires an **OS-level** boundary - a separate worker process, container, VM, or equivalent. In-process restrictions are not sufficient. |
+| **Untrusted arbitrary .NET code** | Any third-party assembly you do not trust. | Requires an **OS-enforced** boundary such as a sandboxed worker, container or VM. An ordinary child process alone provides insufficient isolation. |
 
 The kernel sandbox defends against runaway resource use, disallowed effects, and disallowed host
 access for *author-supplied logic expressed as IR*. It does **not** turn `AssemblyLoadContext` into a
@@ -39,3 +39,21 @@ sandbox and does **not** make loading untrusted compiled assemblies safe.
 For the full threat model, capability/binding model, and the verifier's guarantees, see
 [Sandbox caveats](https://dotboxd.kamsker.at/security/sandbox-caveats/) and the kernel sandbox specification under
 [`docs/Specs/`](https://github.com/JKamsker/DotBoxD/tree/main/docs/Specs).
+
+## Native worker preview
+
+The Linux bubblewrap launcher, Windows AppContainer launcher and capability broker are experimental.
+The Windows launcher runs workers as Less Privileged AppContainers by default. Opting into a standard
+AppContainer is weaker because the worker can then read everything granted to ALL APPLICATION PACKAGES.
+After a host crash, call `WindowsAppContainerBackend.RemoveOrphanedResources` to undo leftover profiles
+and ACL grants.
+Treat all worker input, including IR, callback targets and resource identifiers, as untrusted.
+Keep permission grants, session identity, credentials and private storage in the trusted broker.
+Approved destinations can still receive information a plugin can read.
+On Linux the launcher refuses to run as root and fails closed unless the host supplies a delegated
+cgroup v2 parent for per-worker memory and task limits. List broker private roots in
+`WorkerSupervisorOptions.DeniedPaths` so no backend mounts them into a worker.
+The [deployment and threat model](docs/design/plugin-capability-policy/README.md)
+describes the OS prerequisites, residual risks, cancellation semantics and unsupported platforms.
+An independent security review is outstanding. No production guarantee for hostile multi-tenant
+deployment is made.

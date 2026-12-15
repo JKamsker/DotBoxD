@@ -131,6 +131,7 @@ internal sealed record MethodModel(
     string? UnsupportedReason = null,
     SubServiceInfo? SubService = null,
     string RawRpcName = "",
+    string? CapabilityId = null,
     string MetadataReturnType = "",
     string? MetadataResultType = null,
     EquatableArray<string> ExternAliases = default,

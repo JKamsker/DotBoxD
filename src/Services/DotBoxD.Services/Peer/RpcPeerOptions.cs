@@ -1,6 +1,7 @@
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Transport;
+using DotBoxD.Capabilities;
 
 namespace DotBoxD.Services.Peer;
 
@@ -58,6 +59,20 @@ public sealed class RpcPeerOptions
     /// Optional service provider for dispatcher factories that resolve dependencies.
     /// </summary>
     public IServiceProvider? ServiceProvider { get; init; }
+
+    public ICapabilityAuditSink? CapabilityAudit { get; init; }
+    /// <summary>Authenticated session used by inbound capability authorization.</summary>
+    public CapabilitySession? InboundCapabilitySession { get; init; }
+    /// <summary>Host-owned policy for inbound calls and outbound rpc.callback grants.</summary>
+    public CapabilityPolicy? InboundCapabilityPolicy { get; init; }
+    /// <summary>Maps inbound service metadata to a capability id, or null to deny.</summary>
+    public Func<string, string, string?, string?>? InboundCapabilityResolver { get; init; }
+    /// <summary>
+    /// Optional fail-closed authorization hook for inbound service calls. The callback receives the
+    /// authenticated session, service name, method name, and instance id. It runs before dispatch,
+    /// so denied calls cannot invoke handlers or acquire nested service handles.
+    /// </summary>
+    public Func<CapabilitySession, string, string, string?, CapabilityDecision>? InboundCapabilityAuthorizer { get; init; }
 
     /// <summary>
     /// Optional hook, invoked on the side that runs the service, that turns an exception thrown by a

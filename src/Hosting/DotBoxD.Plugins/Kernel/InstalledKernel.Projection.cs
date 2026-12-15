@@ -47,7 +47,7 @@ public sealed partial class InstalledKernel
 
             var parameters = ValidateFor(adapter);
             var input = BuildInput(adapter, e, _entrypoints.ShouldHandle, parameters, cancellationToken);
-            var result = await ExecutePreparedAsync(_entrypoints.ShouldHandle, input, cancellationToken).ConfigureAwait(false);
+            var result = await ExecutePreparedAsync(_entrypoints.ShouldHandle, input, cancellationToken, adapter.EventName).ConfigureAwait(false);
             if (!AsShouldHandleResult(result) || IsRevoked)
             {
                 return ProjectionResult.NotMatched;
@@ -59,7 +59,7 @@ public sealed partial class InstalledKernel
                 input = SnapshotInput(input);
             }
 
-            var projected = await ExecutePreparedAsync(_entrypoints.Handle, input, cancellationToken).ConfigureAwait(false);
+            var projected = await ExecutePreparedAsync(_entrypoints.Handle, input, cancellationToken, adapter.EventName).ConfigureAwait(false);
             return IsRevoked ? ProjectionResult.NotMatched : new ProjectionResult(true, projected);
         }
         finally

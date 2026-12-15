@@ -73,6 +73,27 @@ public sealed class StreamingRemoteCancelTombstoneTests
     }
 
     [Fact]
+    public async Task LocalCancellationRacingTerminalFrame_ReleasesReceiverAndTombstone()
+    {
+        var streams = new RpcStreamManager(new MessagePackRpcSerializer(), static (_, _) => Task.CompletedTask,
+            exceptionTransformer: null, maxInboundStreamsPerPeer: 1);
+
+        for (var id = 1; id <= 256; id++)
+        {
+            var handle = new RpcStreamHandle(id, RpcStreamKind.Binary);
+            var receiver = streams.RegisterInboundResponse(handle, CancellationToken.None);
+            var cancel = Task.Run(receiver.Cancel);
+            var complete = Task.Run(() => streams.TryCompleteInbound(handle.StreamId));
+            await Task.WhenAll(cancel, complete).WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.True(await complete);
+            Assert.True(receiver.IsCompleted);
+            Assert.Equal(0, streams.InboundReceiverCount);
+            Assert.Equal(0, streams.CanceledInboundCount);
+        }
+    }
+
+    [Fact]
     public async Task RolledBackInboundRegistration_AsksSenderForTerminalFrame()
     {
         var frames = new FrameLog();

@@ -63,6 +63,8 @@ internal static class ServicesGeneratorTypeNames
     public const string GlobalInstanceRegistry = GlobalPrefix + "DotBoxD.Services.Server.IInstanceRegistry";
     public const string GlobalRpcInvoker = GlobalPrefix + "DotBoxD.Services.Server.IRpcInvoker";
     public const string GlobalServiceDispatcher = GlobalPrefix + "DotBoxD.Services.Server.IServiceDispatcher";
+    public const string GlobalCapabilityMetadataDispatcher =
+        GlobalPrefix + "DotBoxD.Services.Server.ICapabilityMetadataDispatcher";
     public const string GlobalNonStreamingServiceDispatcher =
         GlobalPrefix + "DotBoxD.Services.Server.INonStreamingServiceDispatcher";
     public const string GlobalSerializer = GlobalPrefix + "DotBoxD.Services.Serialization.ISerializer";

@@ -37,7 +37,8 @@ public sealed partial class InstalledKernel
         ExecutionPlan plan,
         PluginPackage package,
         ExecutionMode executionMode,
-        object? ownerId = null)
+        object? ownerId = null,
+        DotBoxD.Capabilities.CapabilitySession? capabilitySession = null)
     {
         _host = host;
         _plan = plan;
@@ -54,7 +55,32 @@ public sealed partial class InstalledKernel
         _rpcCallerArgumentCount = _rpcEntrypointFunction is null
             ? 0
             : _rpcEntrypointFunction.Parameters.Count - Manifest.LiveSettings.Count;
+        if (plan.Policy.CapabilityPolicy is { } policy)
+        {
+            var session = capabilitySession ?? throw new InvalidOperationException(
+                "A shared capability policy requires a host capability session.");
+            _executionOptions = _executionOptions with { CapabilitySession = session };
+            RegisterRevocation(policy.RevocationToken);
+            if (session.RevocationToken != policy.RevocationToken)
+            {
+                RegisterRevocation(session.RevocationToken);
+            }
+        }
     }
+
+    private void RegisterRevocation(CancellationToken token)
+    {
+        var registration = token.UnsafeRegister(static value => ((InstalledKernel)value!).Revoke(), this);
+        RegisterRevocationCallback(_ => registration.Unregister());
+    }
+
+    /// <summary>
+    /// The host capability session this kernel executes under, or <see langword="null"/> when it was
+    /// installed without a shared capability policy. Pass it as the caller of
+    /// <see cref="InvokeServerExtensionAsync(DotBoxD.Capabilities.CapabilitySession, IReadOnlyList{SandboxValue}, CancellationToken)"/>
+    /// only when the host itself acts for the installing plugin.
+    /// </summary>
+    public DotBoxD.Capabilities.CapabilitySession? CapabilitySession => _executionOptions.CapabilitySession;
 
     public PluginPackage Package { get; }
     public PluginManifest Manifest { get; }
@@ -145,7 +171,7 @@ public sealed partial class InstalledKernel
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
             var parameters = ValidateFor(adapter);
             var input = BuildInput(adapter, e, _entrypoints.ShouldHandle, parameters, cancellationToken);
-            var result = await ExecutePreparedAsync(_entrypoints.ShouldHandle, input, cancellationToken).ConfigureAwait(false);
+            var result = await ExecutePreparedAsync(_entrypoints.ShouldHandle, input, cancellationToken, adapter.EventName).ConfigureAwait(false);
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
             return AsShouldHandleResult(result);
         }
@@ -166,7 +192,7 @@ public sealed partial class InstalledKernel
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
             var parameters = ValidateFor(adapter);
             var input = BuildInput(adapter, e, _entrypoints.Handle, parameters, cancellationToken);
-            _ = await ExecutePreparedAsync(_entrypoints.Handle, input, cancellationToken).ConfigureAwait(false);
+            _ = await ExecutePreparedAsync(_entrypoints.Handle, input, cancellationToken, adapter.EventName).ConfigureAwait(false);
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
         }
         finally
@@ -199,7 +225,7 @@ public sealed partial class InstalledKernel
 
             var parameters = ValidateFor(adapter);
             var input = BuildInput(adapter, e, _entrypoints.ShouldHandle, parameters, cancellationToken);
-            var result = await ExecutePreparedAsync(_entrypoints.ShouldHandle, input, cancellationToken).ConfigureAwait(false);
+            var result = await ExecutePreparedAsync(_entrypoints.ShouldHandle, input, cancellationToken, adapter.EventName).ConfigureAwait(false);
             if (AsShouldHandleResult(result))
             {
                 if (IsRevoked)
@@ -213,7 +239,7 @@ public sealed partial class InstalledKernel
                     input = SnapshotInput(input);
                 }
 
-                _ = await ExecutePreparedAsync(_entrypoints.Handle, input, cancellationToken).ConfigureAwait(false);
+                _ = await ExecutePreparedAsync(_entrypoints.Handle, input, cancellationToken, adapter.EventName).ConfigureAwait(false);
             }
         }
         finally

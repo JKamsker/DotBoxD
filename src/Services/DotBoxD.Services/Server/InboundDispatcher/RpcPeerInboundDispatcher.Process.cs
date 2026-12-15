@@ -49,7 +49,8 @@ internal sealed partial class RpcPeerInboundDispatcher
                     inbound.Body,
                     streaming,
                     inbound.Dispatcher,
-                    inbound.CancellationToken).ConfigureAwait(false);
+                    inbound.CancellationToken,
+                    inbound.RequestCts).ConfigureAwait(false);
                 try
                 {
                     var responseStream = response.Stream;

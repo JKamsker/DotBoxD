@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using DotBoxD.Capabilities;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
@@ -254,6 +255,9 @@ public sealed record SandboxExecutionOptions
     public bool RequireDeterministic { get; init; }
     public SandboxRunId? RunId { get; init; }
     public int AutoCompileThreshold { get; init; } = 20;
+
+    /// <summary>Host-created capability session applied to both interpreted and compiled IR execution.</summary>
+    public CapabilitySession? CapabilitySession { get; init; }
 
     /// <summary>
     /// Drops the successful-run <c>RunSummary</c> audit event to avoid its allocation on the hot

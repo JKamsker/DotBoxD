@@ -1,5 +1,6 @@
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
+using DotBoxD.Capabilities;
 namespace DotBoxD.Kernels.Policies;
 
 using DotBoxD.Kernels;
@@ -13,10 +14,28 @@ public sealed class SandboxPolicyBuilder
     private DateTimeOffset? _logicalNow;
     private ulong? _randomSeed;
     private string _policyId = "default";
+    private readonly SandboxCapabilityPolicyState _capability = new();
     public static SandboxPolicyBuilder Create() => new();
     public SandboxPolicyBuilder WithPolicyId(string policyId)
     {
         _policyId = policyId;
+        return this;
+    }
+    public SandboxPolicyBuilder ForPlugin(PluginIdentity identity)
+    {
+        _capability.SetPlugin(identity);
+        return this;
+    }
+
+    public SandboxPolicyBuilder WithPolicyVersion(long version)
+    {
+        _capability.SetVersion(version);
+        return this;
+    }
+
+    public SandboxPolicyBuilder WithCapabilityPolicy(CapabilityPolicy policy)
+    {
+        _capability.SetPolicy(policy);
         return this;
     }
     public SandboxPolicyBuilder AllowPureComputation()
@@ -37,7 +56,6 @@ public sealed class SandboxPolicyBuilder
         var grant = new CapabilityGrant(capabilityId, ParameterReader.Read(parameters));
         var limits = configureLimits is null ? _limits : configureLimits(_limits);
         ArgumentNullException.ThrowIfNull(limits, nameof(configureLimits));
-
         _allowedEffects |= allowedEffects;
         _grants.Add(grant);
         _limits = limits;
@@ -103,18 +121,15 @@ public sealed class SandboxPolicyBuilder
         _grants.Add(new CapabilityGrant(RuntimeCapabilityIds.Reentrant, new Dictionary<string, string>()));
         return this;
     }
-
     public SandboxPolicyBuilder DeclareOpaqueIdType(string name)
     {
         if (!SandboxType.IsWellFormedOpaqueIdName(name))
         {
             throw new ArgumentException(SandboxPolicy.OpaqueIdTypeNameValidationMessage, nameof(name));
         }
-
         _declaredOpaqueIdTypes.Add(name);
         return this;
     }
-
     public SandboxPolicyBuilder DeclareOpaqueIdTypes(IEnumerable<string> names)
     {
         ArgumentNullException.ThrowIfNull(names);
@@ -126,15 +141,12 @@ public sealed class SandboxPolicyBuilder
                 throw new ArgumentException(SandboxPolicy.OpaqueIdTypeNameValidationMessage, nameof(name));
             }
         }
-
         foreach (var name in declaredNames)
         {
             _declaredOpaqueIdTypes.Add(name);
         }
-
         return this;
     }
-
     public SandboxPolicyBuilder WithFuel(long maxFuel)
     {
         _limits = _limits with { MaxFuel = maxFuel };
@@ -155,31 +167,26 @@ public sealed class SandboxPolicyBuilder
         _limits = _limits with { MaxCallDepth = depth };
         return this;
     }
-
     public SandboxPolicyBuilder WithWallTime(TimeSpan maxWallTime)
     {
         _limits = _limits with { MaxWallTime = maxWallTime };
         return this;
     }
-
     public SandboxPolicyBuilder WithMaxAllocatedBytes(long bytes)
     {
         _limits = _limits with { MaxAllocatedBytes = bytes };
         return this;
     }
-
     public SandboxPolicyBuilder WithMaxListLength(int length)
     {
         _limits = _limits with { MaxListLength = length };
         return this;
     }
-
     public SandboxPolicyBuilder WithMaxMapEntries(int entries)
     {
         _limits = _limits with { MaxMapEntries = entries };
         return this;
     }
-
     public SandboxPolicyBuilder WithMaxCollectionDepth(int depth)
     {
         _limits = _limits with { MaxCollectionDepth = depth };
@@ -236,7 +243,12 @@ public sealed class SandboxPolicyBuilder
             _deterministic,
             _logicalNow,
             _randomSeed,
-            new HashSet<string>(_declaredOpaqueIdTypes, StringComparer.Ordinal));
+            new HashSet<string>(_declaredOpaqueIdTypes, StringComparer.Ordinal),
+            _capability.Identity,
+            _capability.Version)
+        {
+            CapabilityPolicy = _capability.Policy
+        };
     }
 
     private void ValidateRuntimeCapabilities()

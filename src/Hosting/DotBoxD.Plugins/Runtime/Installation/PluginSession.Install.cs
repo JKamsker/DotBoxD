@@ -36,7 +36,7 @@ public sealed partial class PluginSession
     /// Installs a <b>server extension</b> package owned by this session (see
     /// <see cref="PluginServer.InstallServerExtensionAsync"/>). Same ownership/atomicity guarantees as
     /// <see cref="InstallAsync"/>; the kernel is invoked request/response via
-    /// <see cref="InstalledKernel.InvokeServerExtensionAsync"/> and revoked when the session is disposed.
+    /// <see cref="InstalledKernel.InvokeServerExtensionAsync(System.Collections.Generic.IReadOnlyList{DotBoxD.Kernels.Sandbox.SandboxValue}, System.Threading.CancellationToken)"/> and revoked when the session is disposed.
     /// </summary>
     public async ValueTask<InstalledKernel> InstallServerExtensionAsync(
         PluginPackage package,

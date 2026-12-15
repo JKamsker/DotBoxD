@@ -16,7 +16,7 @@ namespace DotBoxD.Pushdown.Services;
 /// dispose-on-disconnect step silently leaks a peer's kernels, so the framework owns it; the host is left with
 /// only the genuinely connection-specific work of choosing which services to provide. The helper is opt-in:
 /// everything it does is reproducible with public API (<see cref="RpcMessagePackIpc.Listen"/> /
-/// <see cref="PluginServer.CreateSession"/> / <c>peer.Provide</c> / <c>peer.Disconnected</c>).
+/// <see cref="PluginServer.CreateSession()"/> / <c>peer.Provide</c> / <c>peer.Disconnected</c>).
 /// </para>
 /// </summary>
 /// <typeparam name="TConnection">The per-connection object <c>configure</c> returns (e.g. the control service).</typeparam>

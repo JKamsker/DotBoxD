@@ -73,6 +73,50 @@ jobs:
       - name: Build
         run: dotnet build DotBoxD.slnx -c Release --no-restore
 
+      - name: Install Linux worker isolation dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap util-linux libseccomp2
+
+      # Linux workers fail closed without a delegated cgroup v2 parent. Create one, hand it to the
+      # runner user and move the runner worker process into a sibling leaf, so later steps start
+      # inside the delegated subtree and may place each worker in its own child cgroup.
+      - name: Delegate a cgroup v2 parent for Linux workers
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          root=/sys/fs/cgroup
+          sudo sh -c "echo '+memory +pids +cpu' > $root/cgroup.subtree_control"
+          sudo mkdir -p "$root/dotboxd/host" "$root/dotboxd/workers"
+          sudo sh -c "echo '+memory +pids +cpu' > $root/dotboxd/cgroup.subtree_control"
+          sudo chown -R "$(id -u):$(id -g)" "$root/dotboxd"
+          echo "$PPID" | sudo tee "$root/dotboxd/host/cgroup.procs" > /dev/null
+          grep -q '^0::/dotboxd/host$' "/proc/$PPID/cgroup"
+          echo "DOTBOXD_WORKER_CGROUP_PARENT=$root/dotboxd/workers" >> "$GITHUB_ENV"
+          echo "DOTBOXD_REQUIRE_WORKER_ISOLATION=1" >> "$GITHUB_ENV"
+
+      - name: Capability worker security integration
+        run: dotnet run --project samples/CapabilityBroker -c Release --no-build
+
+      # The ordinary test matrix runs on separate machines where bubblewrap is optional.
+      # Run the OS tests here too, after the sample has proved the backend can launch.
+      - name: Worker isolation and broker tests
+        run: dotnet test tests/DotBoxD.Kernels.Tests -c Release --no-build --filter "FullyQualifiedName~Tests.Isolation.|FullyQualifiedName~Tests.Capabilities."
+
+      # The sample and the Windows isolation tests (LPAC workers, crash recovery and orphan
+      # cleanup) must leave no AppContainer profile or lease journal behind.
+      - name: Verify Windows isolation left no AppContainer profiles or lease journals
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $mappings = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings'
+          $profiles = @(Get-ChildItem $mappings -ErrorAction SilentlyContinue |
+            Where-Object { (Get-ItemProperty $_.PSPath).Moniker -like 'dotboxd.*' })
+          $journals = @(Get-ChildItem "$env:LOCALAPPDATA\DotBoxD\WindowsIsolation" -Filter *.lease -ErrorAction SilentlyContinue)
+          if ($profiles.Count -or $journals.Count) {
+            throw "Leaked $($profiles.Count) DotBoxD AppContainer profiles and $($journals.Count) lease journals."
+          }
+
       - name: NativeAOT Services + MessagePack + TCP smoke
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -1050,7 +1094,9 @@ jobs:
   coverage:
     name: Coverage thresholds
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Coverlet instrumentation substantially increases the Kernels suite's memory and
+    # wall-clock cost on hosted runners. Build once, then run the instrumented binaries.
+    timeout-minutes: 90
     permissions:
       contents: read
 
@@ -1074,7 +1120,11 @@ jobs:
         run: dotnet restore DotBoxD.slnx
 
       - name: Build coverage prerequisites
-        run: dotnet build samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj -c Release --no-restore
+        run: |
+          dotnet build samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj -c Release --no-restore
+          dotnet build tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-restore
+          dotnet build tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-restore
+          dotnet build tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-restore
 
       # Collect runtime and generator coverage, then enforce the global, area, and
       # critical-component floors across the shipping code.
@@ -1086,14 +1136,14 @@ jobs:
           # partial coverage could let check-coverage.ps1 pass while a suite never contributed.
           # Allocation-measurement tests run in the normal matrix. Do not run them under
           # Coverlet: coverage instrumentation changes the allocation profile they assert.
-          dotnet test tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-restore `
+          dotnet test tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services coverage test run failed (exit $LASTEXITCODE)." }
-          dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-restore `
+          dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-build --no-restore `
             --filter "Category!=AllocationMeasurement" `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Kernels coverage test run failed (exit $LASTEXITCODE)." }
-          dotnet test tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-restore `
+          dotnet test tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services generator coverage test run failed (exit $LASTEXITCODE)." }
           ./eng/scripts/check-coverage.ps1 -CoverageDirectory artifacts/coverage

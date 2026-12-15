@@ -3,8 +3,19 @@
 # Update intentionally with scripts/check-api-compat-baseline.ps1 -Update when approving public API changes.
 
 public async Task StopAsync()
+public async Task WriteAsync(string name, string text, CancellationToken ct = default)
+public async Task WriteBytesAsync(string name, byte[] contents, CancellationToken ct = default)
+public async Task<string> ExecuteAsync(string moduleJson, CancellationToken ct = default)
+public async Task<string> GetAsync(string url, CancellationToken ct = default)
+public async Task<string> ReadAsync(string name, CancellationToken ct = default)
+public async Task<byte[]> ReadBytesAsync(string name, CancellationToken ct = default)
 public async ValueTask DisposeAsync()
+public interface IWorkerCapabilities
+public IReadOnlyList<BindingDescriptor> CreateBindings() =>
+public RpcPeerOptions CreatePeerOptions() => new()
+public SandboxPolicy CreateSandboxPolicy()
 public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
+public sealed class WorkerCapabilities : IWorkerCapabilities
 public sealed record NamedPipeTransportOptions(bool AllowUnsafeLowEntropyName = false)
 public static class RpcMessagePackIpc
 public static NamedPipeTransportOptions Default { get; } = new()
@@ -24,3 +35,4 @@ public static Task<RpcPeerSession> ConnectNamedPipeAsync( string serverName, str
 public string PipeName { get; }
 public Task Disconnected => _disconnected.Task
 public Task<TConnection> Connected => _connected.Task
+public WorkerCapabilities(CapabilityBrokerContext context, ICapabilityBroker broker, string storageRoot)

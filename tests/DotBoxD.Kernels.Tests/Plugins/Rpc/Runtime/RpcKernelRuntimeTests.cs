@@ -10,7 +10,7 @@ namespace DotBoxD.Kernels.Tests.Plugins.Rpc;
 /// <summary>
 /// Runtime proof of the server extension path (Followup #2): a hand-built batch kernel loops over a
 /// <c>List&lt;I32&gt;</c> input server-side, calls a host binding per element, accumulates a
-/// <c>List&lt;Record&gt;</c> (a list of objects), and returns it in one <see cref="InstalledKernel.InvokeServerExtensionAsync"/>
+/// <c>List&lt;Record&gt;</c> (a list of objects), and returns it in one <see cref="InstalledKernel.InvokeServerExtensionAsync(System.Collections.Generic.IReadOnlyList{DotBoxD.Kernels.Sandbox.SandboxValue}, System.Threading.CancellationToken)"/>
 /// roundtrip — the result is returned, not discarded. Also proves the package (including the manifest's
 /// rpcEntrypoint) survives a JSON export/import round-trip and that capability gating still applies.
 /// </summary>
