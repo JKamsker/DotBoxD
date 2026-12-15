@@ -253,8 +253,9 @@ can only degrade its own features, and one that keeps overusing the host is stop
 | The worker process itself (memory, files, network, child processes, CPU) | Runs in the OS sandbox (see [Architecture](#architecture)): memory capped at 1 GB by the OS, no network, no files outside the runtime and its own directory, no child processes, below-normal priority so it cannot take CPU from the game loop. A plain worker (no sandbox available) has its memory sampled each second and is quarantined over the cap. |
 | Connecting in another plugin's place | There is no named pipe to find: every worker, sandboxed or not, is reached only through its own standard streams after it proves a secret generated for that launch. |
 | Finishing comparisons, or flooding them | `CompleteComparisonAsync` needs the bot-intent capability and is rate-limited; only the pending comparison can be finished, once. |
+| Flooding the connection itself (cheap calls, junk frames, huge payloads) | The host reads at most 4 000 frames and 1 MB per second from a worker (4 MB burst; live play uses under 50 frames and 10 KB); past that it waits before reading on, so the worker is slowed down and the host's decode and dispatch cost stays bounded. The operator page shows how long each plugin was slowed. Frames over 1 MB, stream frames and more than 20 000 frames per second drop the connection. |
 
-`tests/DotArena.Tests/Server/Security/PluginAbuseTests.cs`, `PluginFloodTests.cs`, `WorkerContainmentTests.cs` and
+`tests/DotArena.Tests/Server/Security/PluginAbuseTests.cs`, `PluginFloodTests.cs`, `WorkerContainmentTests.cs`, `WorkerTrafficLimitTests.cs` and
 `Engine/Perks/PerkBudgetTests.cs` pin these bounds; the smoke run fails if the sandbox is available but a worker
 started outside it.
 

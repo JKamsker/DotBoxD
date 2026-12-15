@@ -300,7 +300,8 @@
     nodes.push(grants, el('h3', null, 'IPC (transport)'), kv([
       ['Frames in / out', int(ipc.framesIn) + ' / ' + int(ipc.framesOut)],
       ['Bytes in / out', bytes(ipc.bytesIn) + ' / ' + bytes(ipc.bytesOut)],
-      ['Rate', fix(ipc.framesPerSec, 1) + ' frames/s · ' + fix(ipc.kbPerSec, 1) + ' KB/s']
+      ['Rate', fix(ipc.framesPerSec, 1) + ' frames/s · ' + fix(ipc.kbPerSec, 1) + ' KB/s'],
+      ['Slowed down', ipc.throttledMs > 0 ? fix(ipc.throttledMs / 1000, 1) + ' s (sent over budget)' : 'never']
     ]), el('h3', null, 'Server extension (pushdown)'), kv([
       ['Calls', int(ext.calls)],
       ['Arg / result bytes', bytes(ext.argBytes) + ' / ' + bytes(ext.resultBytes)],

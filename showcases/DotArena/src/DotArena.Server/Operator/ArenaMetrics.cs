@@ -125,6 +125,9 @@ public sealed class PluginCounters(string name)
 
     public long FramesIn;
     public long FramesOut;
+
+    /// <summary>Time the host spent waiting before reading on, because the worker sent faster than its budget.</summary>
+    public long ThrottledTicks;
     public long BytesIn;
     public long BytesOut;
     public long ExtensionCalls;

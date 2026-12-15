@@ -117,7 +117,11 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
 
         _connection = await PluginConnectionHost<ArenaControlService>.StartAsync(
             host.Server,
-            new CountingServerTransport(new SingleConnectionServerTransport(channel, ownsConnection: true), counters),
+            new CountingServerTransport(
+                new SingleConnectionServerTransport(channel, ownsConnection: true),
+                counters,
+                host.Limits,
+                reason => host.Metrics.Fault(Name, reason)),
             (peer, session) =>
             {
                 host.Owners.Register(session, Name);

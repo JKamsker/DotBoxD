@@ -112,7 +112,8 @@ public sealed class OperatorState(ArenaRuntime runtime)
                     bytesIn = c.BytesIn,
                     bytesOut = c.BytesOut,
                     framesPerSec = (c.FramesIn + c.FramesOut - last.FramesIn - last.FramesOut) / seconds,
-                    kbPerSec = (c.BytesIn + c.BytesOut - last.BytesIn - last.BytesOut) / seconds / 1024
+                    kbPerSec = (c.BytesIn + c.BytesOut - last.BytesIn - last.BytesOut) / seconds / 1024,
+                    throttledMs = TimeSpan.FromTicks(Interlocked.Read(ref c.ThrottledTicks)).TotalMilliseconds
                 },
                 extension = new
                 {

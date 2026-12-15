@@ -86,6 +86,22 @@ public sealed record ArenaLimits
     /// <summary>Processes in one isolated worker's sandbox (the dotnet host runs the plugin in-process).</summary>
     public int WorkerMaxProcesses { get; init; } = 4;
 
+    /// <summary>
+    /// Frames per second the host reads from a worker; past it the host waits before reading on, so the worker is
+    /// slowed down. Live play sends under 50; the deliberately chatty per-entity comparison mode sends thousands.
+    /// Every frame costs the host a decode and a dispatch, so this bounds what a flood of cheap calls can cost.
+    /// </summary>
+    public int WorkerFramesPerSecond { get; init; } = 4_000;
+
+    /// <summary>
+    /// Bytes per second the host reads from a worker on average, and in one burst, before it slows the worker down.
+    /// Live play sends about 10 KB/s plus the packages at install. A byte can decode into a host object, so this also
+    /// bounds how fast a worker can make the host allocate.
+    /// </summary>
+    public int WorkerBytesPerSecond { get; init; } = 1024 * 1024;
+
+    public int WorkerBurstBytes { get; init; } = 4 * 1024 * 1024;
+
     /// <summary>Install calls one plugin session may make, successful or not. Each one parses and validates a package.</summary>
     public int MaxInstallAttemptsPerSession { get; init; } = 32;
 
