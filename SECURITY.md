@@ -46,6 +46,9 @@ The Linux bubblewrap launcher, Windows AppContainer launcher and capability brok
 Treat all worker input, including IR, callback targets and resource identifiers, as untrusted.
 Keep permission grants, session identity, credentials and private storage in the trusted broker.
 Approved destinations can still receive information a plugin can read.
+On Linux the launcher refuses to run as root and fails closed unless the host supplies a delegated
+cgroup v2 parent for per-worker memory and task limits. List broker private roots in
+`WorkerSupervisorOptions.DeniedPaths` so no backend mounts them into a worker.
 The [deployment and threat model](docs/design/plugin-capability-policy/README.md)
 describes the OS prerequisites, residual risks, cancellation semantics and unsupported platforms.
 An independent security review is outstanding. No production guarantee for hostile multi-tenant

@@ -4,6 +4,7 @@ namespace DotBoxD.Isolation;
 public sealed class WorkerSupervisor
 {
     private readonly IWorkerIsolationBackend _backend;
+    private readonly string[] _deniedPaths;
     private readonly object _gate = new();
     private readonly Dictionary<string, WorkerProcess> _workers = new(StringComparer.Ordinal);
 
@@ -13,7 +14,16 @@ public sealed class WorkerSupervisor
     }
 
     public WorkerSupervisor(IWorkerIsolationBackend backend)
-        => _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        : this(backend, new WorkerSupervisorOptions())
+    {
+    }
+
+    public WorkerSupervisor(IWorkerIsolationBackend backend, WorkerSupervisorOptions options)
+    {
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        ArgumentNullException.ThrowIfNull(options);
+        _deniedPaths = [.. options.DeniedPaths];
+    }
 
     public async ValueTask<WorkerProcess> StartAsync(
         WorkerLaunchRequest request,
@@ -27,6 +37,7 @@ public sealed class WorkerSupervisor
             throw new WorkerIsolationUnavailableException($"Isolation profile '{profile.Name}' is unsupported.");
         }
 
+        WorkerPathPolicy.EnsureNotDenied(request, profile, _deniedPaths);
         ValidateSessionBinding(request, profile);
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken, request.Session?.RevocationToken ?? default);

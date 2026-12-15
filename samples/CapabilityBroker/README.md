@@ -1,10 +1,22 @@
 # Capability broker sample
 
 Run on a supported Linux or Windows host with .NET 10. Linux additionally needs bubblewrap,
-prlimit and libseccomp.
+prlimit, bash, libseccomp and a delegated cgroup v2 parent in `DOTBOXD_WORKER_CGROUP_PARENT`.
+Without one the Linux launch fails closed.
 
 ```sh
 dotnet run --project samples/CapabilityBroker -c Release
+```
+
+On a systemd Linux host, a user scope with delegation provides the cgroup. The host moves itself
+into a leaf so the sibling `workers` directory can hold one child cgroup per worker:
+
+```sh
+systemd-run --user --scope -p Delegate=yes -- sh -c '
+  cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+  mkdir "$cg/host" "$cg/workers" && echo $$ > "$cg/host/cgroup.procs"
+  echo "+memory +pids" > "$cg/cgroup.subtree_control"
+  DOTBOXD_WORKER_CGROUP_PARENT="$cg/workers" exec dotnet run --project samples/CapabilityBroker -c Release'
 ```
 
 The sample starts a separate .NET worker through the default fail-closed isolation backend. It

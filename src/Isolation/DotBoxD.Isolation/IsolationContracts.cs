@@ -84,3 +84,13 @@ public sealed class WorkerIsolationUnavailableException(string message) : Except
 
 public sealed class WorkerLaunchException(string message, Exception? innerException = null)
     : Exception(message, innerException);
+
+/// <summary>Host-wide rules <see cref="WorkerSupervisor"/> applies before any backend sees a launch.</summary>
+public sealed record WorkerSupervisorOptions
+{
+    /// <summary>
+    /// Absolute host paths no worker may see, such as broker private storage roots. A launch fails when
+    /// any worker path equals, lies inside or contains one of them after links are resolved.
+    /// </summary>
+    public IReadOnlyList<string> DeniedPaths { get; init; } = [];
+}

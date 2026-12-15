@@ -29,7 +29,11 @@ accept a caller's policy, session, credential, runtime mode or list of trusted t
    and a bounded sink such as `CapabilityAuditBuffer`. Share a long-lived `CapabilityBroker`
    between sessions for usage and rate accounting.
 3. Create a private directory per plugin, writable only by the broker. Pass its absolute path
-   to `WorkerCapabilities`. Give the worker no mount of this directory or its ancestors.
+   to `WorkerCapabilities`. Give the worker no mount of this directory or its ancestors. List the
+   private roots in `WorkerSupervisorOptions.DeniedPaths`. The supervisor then rejects, for every
+   backend, any worker path that equals, lies inside or contains one of them after links are
+   resolved. A host that calls a backend directly can call `WorkerPathPolicy.EnsureNotDenied` itself.
+   Hard links and other bind mounts of a private root are not detectable and remain host concerns.
 4. Construct `WorkerSupervisor` with its default fail-closed backend or an explicitly reviewed backend, then launch through `WorkerSupervisor.StartAsync` with a fresh `WorkerIpcAuthenticator`, the
    session, an absolute executable and an explicit allowlist. Open the RPC channel once via
    `worker.OpenRpcChannel(context.Session)`. Provide `IWorkerCapabilities` with the service's
@@ -86,8 +90,9 @@ and result requests receive cancellation on revocation. A result returned after 
 Await peer disposal and worker exit for teardown completion. A completed write or a sent HTTP
 request cannot be undone. Host implementations must honor cancellation.
 
-`WorkerSupervisor.GetUsage(pluginId)` samples CPU time, resident bytes and process count for the
-live Linux worker tree including bubblewrap. On Windows the CPU time and process count cover
+`WorkerSupervisor.GetUsage(pluginId)` samples CPU time, memory and process count. On Linux they
+come from the worker's cgroup (`cpu.stat`, `memory.current` including tmpfs and kernel memory, and
+`cgroup.procs`), or from the bubblewrap process tree under the per-process opt-out. On Windows the CPU time and process count cover
 the job and resident bytes reflect the primary process working set. It returns null during teardown, when the tree
 changes during sampling or when procfs is unavailable. Shared memory can count more than once.
 These live counters are for observation. Use cgroup accounting for aggregate enforcement.
@@ -119,16 +124,28 @@ Use the normal authenticated peer for streaming services.
 
 | Platform | Status |
 | --- | --- |
-| Linux x64 and arm64 | Preview. Requires non-root execution, user and PID namespaces, procfs, bubblewrap with `--disable-userns` and `--size`, util-linux prlimit, libseccomp.so.2 and compatible system policy. CI exercises Linux x64. |
+| Linux x64 and arm64 | Preview. Requires a non-root host (enforced), Linux 5.6 or newer with cgroup v2, user, PID, network and cgroup namespaces, procfs, bubblewrap 0.8 or newer (`--disable-userns`, `--size`, `--bind-fd`), bash, util-linux prlimit, libseccomp.so.2, a delegated cgroup v2 parent and compatible system policy. CI exercises Linux x64. |
 | Windows 10 version 1709 and newer | Preview. Uses an AppContainer with no network capabilities, temporary ACL grants for the explicit read/write paths, an inherited-handle allowlist and a Job Object for process-tree membership, process, memory and CPU limits. The host must run under an account allowed to create AppContainer profiles and modify the granted paths' ACLs. |
 | Other platforms | Unsupported. No ordinary process fallback. |
 
-The Linux backend creates new user, PID, network, IPC, mount and UTS views, drops capabilities,
-disables nested user namespaces and filters process creation while allowing runtime threads.
-It supplies a private procfs and devices, library paths, prlimit and a 16 MiB temporary filesystem.
-The operator must review the contents of all mounts, including system library trees. Never bind
-home directories, management sockets, credentials or shared writable scratch. Use the smallest
-runtime distribution practical. Leave network isolation and startup authentication enabled.
+The Linux backend creates new user, PID, network, IPC, mount, cgroup and UTS views, drops
+capabilities and disables nested user namespaces. It always isolates the network and rejects
+`RequireNetworkIsolation = false`. Its seccomp filter denies child processes while allowing
+runtime threads, namespace and mount calls including the new mount API, tracing and cross-process
+memory access, kernel keyrings, BPF, io_uring, module, swap, reboot and quota calls, and sockets
+other than Unix, IPv4 and IPv6. It supplies a private procfs and devices, library paths, prlimit
+and a 16 MiB temporary filesystem. A host-side wrapper joins the worker's cgroup before bubblewrap
+runs and closes every inherited descriptor except standard input, output and error. Each read
+and write path must be absolute and free of symbolic links. The host opens it without following
+links and bubblewrap binds that descriptor, so a later swap cannot redirect the mount. Paths that
+equal, enter or contain kernel interfaces, `/etc`, `/run`, `/var/lib`, `/root`, credential
+directories in home directories or the runtime directory are rejected, as are `/`, `/home`, a
+home directory itself, `/tmp` and `/var/tmp` as a whole. A read path inside a writable path is
+rejected. The operator must still review the contents of all mounts, including system library
+trees. Never bind management sockets, credentials or shared writable scratch. Use the smallest
+runtime distribution practical. Leave startup authentication enabled: it turns every sandbox
+setup failure into a launch failure. Without it, failures before the namespaces exist throw,
+while later setup failures surface as a nonzero exit.
 The challenge binds one launch to a plugin identity and policy version. The worker knows its
 own startup secret. The private pipe pair and host session determine authority.
 
@@ -150,15 +167,31 @@ The Windows isolation tests exercise host-secret filtering, cross-worker reads, 
 host named pipes, loopback connections, protected paths, lease cleanup and process limits.
 CI runs the authenticated sample and the isolation tests in the same job on each operating
 system. The Linux tests include two live workers with separate private mounts, process
-creation restrictions, lifetime enforcement, crash recovery and usage accounting.
+creation restrictions, lifetime enforcement, crash recovery, usage accounting, cgroup memory
+kills for tmpfs and memfd exhaustion, the sandbox-wide task limit, inherited descriptors,
+syscall and socket-family denials, the private network namespace, and rejected symlinked,
+reserved, overlapping and host-denied mounts. CI delegates a cgroup to the runner and sets
+`DOTBOXD_WORKER_CGROUP_PARENT` for the sample and tests.
 
-On Linux, CPU time and virtual address space are per process. Linux nproc counts tasks by real UID and
-can interact with other workloads. It is not a per-plugin cgroup. Set a .NET GC heap limit
-and leave room for runtime reservations. For aggregate resource containment deploy the broker
-and workers under appropriate cgroup and service-manager limits. The supervisor starts a
+On Linux, pass a delegated cgroup v2 directory as `LinuxBubblewrapOptions.CgroupParentPath`, for
+example through `WorkerIsolationBackendFactory.CreateDefault(LinuxBubblewrapOptions)`. The
+directory must offer the memory and pids controllers, hold no processes itself and share a
+host-writable ancestor with the host's own cgroup, for example a systemd unit with `Delegate=yes`
+whose host process sits in a sibling leaf. Each worker gets a child cgroup with `memory.max` set
+to `MaxMemoryBytes`, `memory.swap.max` set to zero, `memory.oom.group` enabled and `pids.max` set
+to `MaxProcesses`, which counts bubblewrap's monitor and init too. `MaxCpus` optionally sets
+`cpu.max`. Stop and lifetime expiry kill the whole cgroup, which is removed after exit. Launches
+fail closed when no parent is configured or it is unusable, unless the host sets
+`AllowPerProcessLimitsOnly`. That opt-out leaves tmpfs, shared memory and memfd pages unbounded
+and makes the nproc limit count every task of the host user, so never use it for untrusted
+plugins. The per-process rlimits for address space, tasks, CPU time, descriptors and core
+dumps remain as defense in depth. Set a .NET GC heap limit and leave room for runtime
+reservations. The cgroup does not bound disk usage of writable mounts. Back them with a
+filesystem quota or a size-limited mount. The supervisor starts a
 wall-clock deadline at launch, limits authentication to ten seconds and kills the process tree
 on cancellation or stop. A crash ends the session's transport. The host chooses whether to
 restart, with a new authenticator and lease. Use `StopAsync` or `StopAllAsync` for shutdown.
+Disposal waits at most five seconds for the killed process to exit before releasing its handles.
 Drain stderr into a bounded, untrusted diagnostic sink if needed. Avoid logging its contents
 verbatim. Unsupported systems, invalid limits, failed namespace setup and rejected proofs
 must stop startup.
