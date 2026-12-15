@@ -10,6 +10,9 @@ namespace DotBoxD.UI.Razor;
 [Generator(LanguageNames.CSharp)]
 public sealed class UiRazorGenerator : IIncrementalGenerator
 {
+    private const string AuthoringAssemblyName = "DotBoxD.UI";
+    private const string RemoteHandlerMetadataName = "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute";
+
     private static readonly DiagnosticDescriptor Unsupported = new(
         "DBXR001", "Unsupported safe Razor component", "Safe Razor cannot be generated: {0}",
         "DotBoxD.UI", DiagnosticSeverity.Error, isEnabledByDefault: true);
@@ -93,10 +96,22 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
 
     private static bool GeneratesRemoteEndpoint(IMethodSymbol method, INamedTypeSymbol type, Compilation compilation)
     {
+        var remoteHandler = GetAuthoringType(compilation, RemoteHandlerMetadataName);
         var remote = method.GetAttributes().FirstOrDefault(attribute =>
-            attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute");
+            SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, remoteHandler));
         return remote is not null && compilation.IsSymbolAccessibleWithin(method, type) && !remote.NamedArguments.Any(argument =>
             argument.Key == "GenerateEndpoint" && argument.Value.Value is false);
+    }
+
+    private static INamedTypeSymbol? GetAuthoringType(Compilation compilation, string metadataName)
+    {
+        foreach (var reference in compilation.References)
+        {
+            if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol { Identity.Name: AuthoringAssemblyName } authoring)
+            { return authoring.GetTypeByMetadataName(metadataName); }
+        }
+
+        return null;
     }
 
     private static void AddEndpointName(ISet<string> names, INamedTypeSymbol type, string name)
