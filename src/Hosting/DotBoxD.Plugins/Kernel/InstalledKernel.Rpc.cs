@@ -117,7 +117,7 @@ public sealed partial class InstalledKernel
 
         cancellationToken.ThrowIfCancellationRequested();
         AuthorizeServerExtensionCaller(caller);
-        var rpcArguments = DecodeRpcArguments(arguments);
+        var rpcArguments = DecodeRpcArguments(arguments, _plan.Budget);
         var callerCount = _rpcCallerArgumentCount;
         if (callerCount < 0)
         {
@@ -227,11 +227,11 @@ public sealed partial class InstalledKernel
         return null;
     }
 
-    private static KernelRpcValue[] DecodeRpcArguments(byte[] arguments)
+    private static KernelRpcValue[] DecodeRpcArguments(byte[] arguments, ResourceLimits limits)
     {
         try
         {
-            return KernelRpcBinaryCodec.DecodeArguments(arguments);
+            return KernelRpcBinaryCodec.DecodeArguments(arguments, limits);
         }
         catch (FormatException ex)
         {

@@ -36,6 +36,47 @@ public sealed class MessagePackObjectPayloadRegressionTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Inbound_object_declared_containers_are_rejected_before_they_are_materialized(bool map)
+    {
+        // A remote peer controls this payload. Rejecting from the header means a large container is
+        // never decoded into boxed elements just to be refused by the scalar type check afterwards.
+        const int Elements = 20_000;
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        var writer = new MessagePackWriter(buffer);
+        if (map)
+        {
+            writer.WriteMapHeader(Elements);
+        }
+        else
+        {
+            writer.WriteArrayHeader(Elements);
+        }
+
+        for (var i = 0; i < Elements; i++)
+        {
+            writer.Write(i);
+            if (map)
+            {
+                writer.Write(i);
+            }
+        }
+
+        writer.Flush();
+        var serializer = new MessagePackRpcSerializer();
+        var bytes = buffer.WrittenMemory;
+        _ = Assert.Throws<MessagePackSerializationException>(() => serializer.Deserialize<object?>(bytes));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var error = Assert.Throws<MessagePackSerializationException>(() => serializer.Deserialize<object?>(bytes));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Contains("primitive scalar", error.ToString(), StringComparison.Ordinal);
+        Assert.True(allocated < 64 * 1024, $"Rejecting the container allocated {allocated} bytes.");
+    }
+
     public static TheoryData<object> PrimitiveObjectPayloads()
         => new()
         {

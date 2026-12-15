@@ -4,6 +4,10 @@ namespace DotBoxD.UI.Runtime;
 
 internal sealed class UiBindings(UiPackage package, UiPolicy policy, UiKernelRunner kernels)
 {
+    // Last input/result per pure binding kernel. Every commit re-evaluates all bindings, so without this
+    // each state write re-ran every bound kernel (each with a full run budget) even when its input slot
+    // did not change. Kernels that call non-pure host bindings are never memoized.
+    private readonly Dictionary<int, (UiValue? Input, UiValue Output)> _memo = [];
     private ImmutableArray<UiNode> _nodes = package.Nodes;
     private ImmutableArray<UiPropertyValue> _current = [];
     public ImmutableArray<UiPropertyValue> Current => _current;
@@ -29,7 +33,7 @@ internal sealed class UiBindings(UiPackage package, UiPolicy policy, UiKernelRun
                 }
                 else if (!derived.TryGetValue(property.BindingKernelId, out value!))
                 {
-                    value = await kernels.ExecuteAsync(property.BindingKernelId, state, cancellationToken).ConfigureAwait(false);
+                    value = await ExecuteAsync(property.BindingKernelId, state, cancellationToken).ConfigureAwait(false);
                     derived.Add(property.BindingKernelId, value);
                 }
 
@@ -64,5 +68,27 @@ internal sealed class UiBindings(UiPackage package, UiPolicy policy, UiKernelRun
     {
         _nodes = [];
         _current = [];
+        _memo.Clear();
+    }
+
+    private async ValueTask<UiValue> ExecuteAsync(
+        int kernelId,
+        IReadOnlyDictionary<int, UiValue> state,
+        CancellationToken cancellationToken)
+    {
+        if (!kernels.TryGetPureInputSlot(kernelId, out var inputSlotId))
+        {
+            return await kernels.ExecuteAsync(kernelId, state, cancellationToken).ConfigureAwait(false);
+        }
+
+        var input = inputSlotId == 0 ? null : state[inputSlotId];
+        if (_memo.TryGetValue(kernelId, out var cached) && Equals(cached.Input, input))
+        {
+            return cached.Output;
+        }
+
+        var output = await kernels.ExecuteAsync(kernelId, state, cancellationToken).ConfigureAwait(false);
+        _memo[kernelId] = (input, output);
+        return output;
     }
 }

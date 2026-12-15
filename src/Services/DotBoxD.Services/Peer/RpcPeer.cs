@@ -51,6 +51,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
         _sessionRevocation = options.InboundCapabilitySession?.RevocationToken ?? default;
         _policyRevocation = options.InboundCapabilityPolicy?.RevocationToken ?? default;
         _channel = channel;
+        var protocolErrors = new Inbound.RpcPeerProtocolViolationGate(options.MaxProtocolErrorsPerSecond, RaiseProtocolError);
         _sender = new RpcPeerSender(channel, () => Volatile.Read(ref _closed) != 0);
         var validatedFrameSender = _sender.ValidatedFrameSender;
         _streams = validatedFrameSender is null
@@ -72,7 +73,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
             _streams,
             _sender.SendAsync,
             _sender.SendFrameValueAsync,
-            RaiseProtocolError,
+            protocolErrors.Report,
             RaiseDispatchError);
         _outbound = new RpcPeerOutboundInvoker(
             serializer,
@@ -81,7 +82,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
             _sender.SendAsync,
             _sender.SendFrameValueAsync,
             _streams);
-        var frameProcessor = new RpcPeerFrameProcessor(_inbound, _outbound, _streams, RaiseProtocolError);
+        var frameProcessor = new RpcPeerFrameProcessor(_inbound, _outbound, _streams, protocolErrors);
         _readLoopRunner = new RpcPeerReadLoop(
             channel,
             _inbound,

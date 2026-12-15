@@ -54,6 +54,11 @@ internal static class PluginPackageValidationPhases
             return;
         }
 
+        if (!PluginPackageValidator.ValidateLiveSettingCount(liveSettings, diagnostics))
+        {
+            return;
+        }
+
         ValidateDuplicateLiveSettings(liveSettings, diagnostics);
         foreach (var setting in liveSettings)
         {

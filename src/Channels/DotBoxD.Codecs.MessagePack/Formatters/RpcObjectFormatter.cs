@@ -46,6 +46,15 @@ internal sealed class RpcObjectFormatter : IMessagePackFormatter<object?>
 
     public object? Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
     {
+        // Reject containers, binary, and extensions from the header alone: the primitive formatter would
+        // otherwise materialize a whole (possibly deeply nested) array or map before the type check runs.
+        if (reader.NextMessagePackType is not
+            (MessagePackType.Nil or MessagePackType.Boolean or MessagePackType.Integer or
+             MessagePackType.Float or MessagePackType.String))
+        {
+            throw Unsupported();
+        }
+
         var value = PrimitiveFormatter.Deserialize(ref reader, options);
         if (value is null)
         {
@@ -63,10 +72,13 @@ internal sealed class RpcObjectFormatter : IMessagePackFormatter<object?>
             return;
         }
 
-        throw new MessagePackSerializationException(
+        throw Unsupported();
+    }
+
+    private static MessagePackSerializationException Unsupported()
+        => new(
             "Object-declared MessagePack RPC payloads only support null and primitive scalar values. " +
             "Declare enum, collection, tuple, and aggregate payloads with their concrete type.");
-    }
 
     private static bool IsSupportedScalar(Type type) => SupportedScalarTypes.Contains(type);
 }

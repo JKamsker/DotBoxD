@@ -159,6 +159,38 @@ Services, Kernels, and Pushdown.
 - **`PluginSession` ownership checks do not wait for installs:** `Owns` and `TryGetOwned` read a published
   snapshot instead of taking the install lock, so calls that check ownership no longer block thread-pool threads
   while another install validates and prepares a package.
+- **Installed kernels own their compiled code:** the host's compiled-code caches are shared LRUs of 64 entries,
+  so with more hot entrypoints across all plugins every run of a binding-calling kernel recompiled, outside its
+  wall-time budget and charged to whichever kernel missed. An installed kernel now pins its compiled executables
+  for its lifetime (released on uninstall/revocation), Compiled- and Auto-mode installs compile every runnable
+  entrypoint during install instead of on the first event, and a compile or verification failure is remembered
+  per pinned entrypoint instead of retried every run. The host's `ExecutionMode` always applies; the manifest's
+  `mode` is informational.
+- **Server-extension arguments are decoded under the kernel's limits:** `InstalledKernel.InvokeServerExtensionRpcAsync`
+  decodes through the new `KernelRpcBinaryCodec.DecodeArguments(payload, ResourceLimits)`, which rejects a payload
+  larger than the kernel's limits could encode and enforces string length, total string bytes, list length, map
+  entries, collection depth, and total elements before allocating each value.
+- **Object-declared MessagePack payloads are rejected from the header:** `object`-typed RPC payloads that are
+  arrays, maps, binary, or extensions fail before they are decoded instead of after materializing the container.
+- **Bounded decoded size per request:** `RpcPeerOptions.MaxInboundDecodedElements` rejects a request whose arguments
+  declare more collection elements than allowed before any argument is decoded (serializers opt in through the new
+  `IPayloadElementBudget`, implemented by `MessagePackRpcSerializer`). One-byte elements previously let an 8 MB
+  frame decode into millions of host objects. The `PluginConnectionHost` profile uses 64K elements.
+- **Protocol-violation floods disconnect:** `RpcPeerOptions.MaxProtocolErrorsPerSecond` counts malformed or rejected
+  frames, cancels for unknown requests, unsolicited responses, and frames for unknown streams; past the limit the
+  read loop fails and the peer disconnects (raising `Disconnected`). Off by default; 256/s in the plugin profile.
+- **Bounded drain on disconnect:** `RpcPeerOptions.InboundDrainTimeout` bounds how long teardown waits for inbound
+  handlers that ignore cancellation before raising `Disconnected` and abandoning them. It stays infinite by default
+  for compatibility; the `PluginConnectionHost` profile uses 5 s, so a stuck host handler no longer keeps a gone
+  plugin's session and kernels alive or hangs host shutdown.
+- **Per-frame read deadline:** besides the idle timeout, each frame read phase (length prefix, body) must finish
+  within four idle timeouts, so a peer that trickles one byte per idle period can no longer hold a frame buffer of
+  up to 16 MiB forever. The idle policy between frames is unchanged.
+- **Live-setting limits:** string live settings longer than the kernel policy's `MaxStringLength` are rejected at
+  install and update time (`DBXK023`), and a manifest may declare at most 64 live settings (new `DBXK025`). Failed
+  fire-and-forget live updates are no longer retained until the next flush.
+- **Cheaper UI commits and instance release:** a UI binding kernel that calls only pure bindings re-runs only when
+  its input slot changes, and releasing a sub-service instance no longer copies every registered instance.
 - **Documentation & repo polish:** new top-level README, `docs/` information architecture
   (getting-started, concepts, security, reference, contributing), `SECURITY.md`, `CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, and GitHub repo metadata files.

@@ -3,6 +3,7 @@ using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer.Inbound;
 using DotBoxD.Services.Protocol;
+using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Streaming.Core;
 using DotBoxD.Services.Transport;
 
@@ -104,6 +105,15 @@ internal sealed partial class RpcPeerInboundDispatcher
             out protocolError,
             out protocolException))
         {
+            return false;
+        }
+
+        // Bound decoded size before any argument (or capability check that needs them) is materialized.
+        if (_maxInboundDecodedElements is { } maxElements &&
+            _serializer is IPayloadElementBudget budget &&
+            !budget.IsWithinElementBudget(payload, maxElements))
+        {
+            protocolError = "Request arguments exceed the inbound decoded element budget.";
             return false;
         }
 

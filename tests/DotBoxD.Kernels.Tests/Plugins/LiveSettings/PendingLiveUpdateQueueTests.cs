@@ -127,16 +127,60 @@ public sealed class PendingLiveUpdateQueueTests
         Assert.IsAssignableFrom<OperationCanceledException>(queue.LastError);
     }
 
+    [Fact]
+    public async Task Failed_updates_are_not_retained_until_a_flush()
+    {
+        var queue = new PendingLiveUpdateQueue();
+        var failures = new Task[64];
+        for (var i = 0; i < failures.Length; i++)
+        {
+            failures[i] = Enqueue(queue, () => throw new InvalidOperationException("update failed"));
+        }
+
+        foreach (var failure in failures)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => failure.WaitAsync(Timeout));
+        }
+
+        Assert.Equal(0, queue.PendingCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => queue.FlushAsync().AsTask().WaitAsync(Timeout));
+        await queue.FlushAsync().AsTask().WaitAsync(Timeout);
+        Assert.Null(queue.LastError);
+    }
+
     private static Task Enqueue(PendingLiveUpdateQueue queue, Action update)
     {
-        // Observe the actual fire-and-forget task so the race does not depend on timing delays.
+        // Observe the actual fire-and-forget task so the race does not depend on timing delays. The queue's
+        // task never faults (it records failures instead), so surface the update's own outcome after it.
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var gate = typeof(PendingLiveUpdateQueue).GetField("_gate", flags)!.GetValue(queue)!;
-        var pending = (List<Task>)typeof(PendingLiveUpdateQueue).GetField("_pending", flags)!.GetValue(queue)!;
+        var pending = (Dictionary<long, Task>)typeof(PendingLiveUpdateQueue).GetField("_pending", flags)!.GetValue(queue)!;
+        var outcome = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task queued;
         lock (gate)
         {
-            queue.Enqueue(update);
-            return pending[^1];
+            queue.Enqueue(() =>
+            {
+                try
+                {
+                    update();
+                    outcome.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    outcome.TrySetException(ex);
+                    throw;
+                }
+            });
+            queued = pending[pending.Keys.Max()];
         }
+
+        return ObserveAsync(queued, outcome.Task);
+    }
+
+    private static async Task ObserveAsync(Task queued, Task outcome)
+    {
+        await queued.ConfigureAwait(false);
+        await outcome.ConfigureAwait(false);
     }
 }

@@ -25,6 +25,15 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     // Concurrent inbound handlers the default plugin-boundary profile admits per connection.
     private const int DefaultMaxConcurrentInboundDispatch = 64;
 
+    // How long a disconnect waits for handlers that ignore cancellation before the session is disposed anyway.
+    private static readonly TimeSpan DefaultInboundDrainTimeout = TimeSpan.FromSeconds(5);
+
+    // Decoded-size budget per plugin request: wire bytes alone let one-byte elements expand into millions of objects.
+    private const long DefaultMaxInboundDecodedElements = 64 * 1024;
+
+    // A well-behaved plugin produces (almost) no protocol errors; a flood of them disconnects it.
+    private const int DefaultMaxProtocolErrorsPerSecond = 256;
+
     // Default for the untrusted plugin boundary. It keeps the low-allocation server profile's infinite
     // request timeout, but NOT its disabled handler cancellation or its unbounded inbound queue: an unbounded queue
     // dispatches every request immediately with no cap on concurrent work or buffered bytes, which a
@@ -41,7 +50,10 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
         DisableInboundRequestCancellation = false,
         InboundQueueCapacity = RpcPeerOptions.DefaultInboundQueueCapacity,
         MaxInboundBytes = RpcPeerOptions.DefaultMaxInboundBytes,
-        MaxConcurrentInboundDispatch = DefaultMaxConcurrentInboundDispatch
+        MaxConcurrentInboundDispatch = DefaultMaxConcurrentInboundDispatch,
+        InboundDrainTimeout = DefaultInboundDrainTimeout,
+        MaxInboundDecodedElements = DefaultMaxInboundDecodedElements,
+        MaxProtocolErrorsPerSecond = DefaultMaxProtocolErrorsPerSecond
     };
 
     private readonly TaskCompletionSource<TConnection> _connected =

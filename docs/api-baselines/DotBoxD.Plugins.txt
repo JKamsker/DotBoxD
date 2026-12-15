@@ -585,6 +585,7 @@ public static KernelRpcValue Map(KernelRpcValue[] entries)
 public static KernelRpcValue Record(KernelRpcValue[] fields)
 public static KernelRpcValue String(string value)
 public static KernelRpcValue Unit()
+public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload, ResourceLimits limits)
 public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload)
 public static object? FromSandboxValue(SandboxValue value, Type type)
 public static partial class KernelRpcBinaryCodec

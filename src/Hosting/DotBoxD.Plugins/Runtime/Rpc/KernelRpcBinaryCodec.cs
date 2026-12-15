@@ -3,6 +3,7 @@ namespace DotBoxD.Plugins;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
+using DotBoxD.Kernels.Model;
 using DotBoxD.Plugins.Runtime.Rpc;
 
 /// <summary>
@@ -45,7 +46,31 @@ public static partial class KernelRpcBinaryCodec
 
     public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload)
     {
-        var reader = new Reader(payload.Span);
+        var reader = new Reader(payload.Span, budget: null);
+        return DecodeArguments(ref reader);
+    }
+
+    /// <summary>
+    /// Decodes untrusted server extension arguments under a kernel's <paramref name="limits"/>: a payload
+    /// larger than those limits could encode is rejected before decoding, and string length, total string
+    /// bytes, list length, map entries, collection depth and total elements are enforced while decoding,
+    /// before each string or collection is allocated. Violations throw <see cref="FormatException"/>.
+    /// </summary>
+    public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload, ResourceLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        var budget = new DecodeBudget(limits);
+        if (payload.Length > budget.MaxPayloadBytes(MaxDecodeItems))
+        {
+            throw new FormatException("Server extension payload is larger than the kernel's resource limits allow.");
+        }
+
+        var reader = new Reader(payload.Span, budget);
+        return DecodeArguments(ref reader);
+    }
+
+    private static KernelRpcValue[] DecodeArguments(ref Reader reader)
+    {
         var count = reader.ReadLength();
         reader.ReserveItems(count);
         var values = count == 0 ? Array.Empty<KernelRpcValue>() : new KernelRpcValue[count];
@@ -75,7 +100,7 @@ public static partial class KernelRpcBinaryCodec
 
     public static KernelRpcValue DecodeValue(ReadOnlyMemory<byte> payload)
     {
-        var reader = new Reader(payload.Span);
+        var reader = new Reader(payload.Span, budget: null);
         var value = ReadValue(ref reader, 0);
         reader.EnsureConsumed();
         return value;
@@ -151,12 +176,14 @@ public static partial class KernelRpcBinaryCodec
     private ref struct Reader
     {
         private ReadOnlySpan<byte> _remaining;
+        private readonly DecodeBudget? _budget;
         private int _items;
 
-        public Reader(ReadOnlySpan<byte> payload)
+        public Reader(ReadOnlySpan<byte> payload, DecodeBudget? budget)
         {
             _remaining = payload;
             _items = 0;
+            _budget = budget;
         }
 
         public byte ReadByte()
@@ -214,7 +241,9 @@ public static partial class KernelRpcBinaryCodec
             var length = ReadLength();
             try
             {
-                return StrictUtf8.GetString(Read(length));
+                var bytes = Read(length);
+                _budget?.ChargeString(bytes);
+                return StrictUtf8.GetString(bytes);
             }
             catch (DecoderFallbackException ex)
             {
@@ -231,6 +260,9 @@ public static partial class KernelRpcBinaryCodec
 
             _items += count;
         }
+
+        public readonly void ChargeCollection(KernelRpcValueKind kind, int count, int depth)
+            => _budget?.ChargeCollection(kind, count, depth);
 
         public void EnsureConsumed()
         {

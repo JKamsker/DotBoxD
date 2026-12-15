@@ -139,10 +139,12 @@ public int StreamId { get; set; }
 public int WrittenCount { get; }
 public int? InboundQueueCapacity { get; init; }
 public int? MaxAcceptedPeers { get; init; }
+public int? MaxProtocolErrorsPerSecond { get; init; }
 public interface IAuthenticatedRpcChannel : IRpcChannel
 public interface ICapabilityMetadataDispatcher
 public interface IInstanceRegistry
 public interface INonStreamingServiceDispatcher
+public interface IPayloadElementBudget
 public interface IRpcChannel : IAsyncDisposable
 public interface IRpcFrameChannel : IRpcValueTaskChannel
 public interface IRpcGeneratedServiceRegistrationSink
@@ -160,6 +162,7 @@ public IReadOnlyList<RpcContractService> Services { get; init; }
 public IRpcChannel? Connection => Volatile.Read(ref _disposed) == 0 ? _connection : null
 public IServiceProvider? ServiceProvider { get; init; }
 public long? MaxInboundBytes { get; init; }
+public long? MaxInboundDecodedElements { get; init; }
 public Memory<byte> GetMemory(int sizeHint = 0)
 public Memory<byte> Memory =>
 public MessageType MessageType { get; }
@@ -211,7 +214,6 @@ public sealed class RpcDisconnectedEventArgs : EventArgs
 public sealed class RpcDispatchErrorEventArgs : EventArgs
 public sealed class RpcHostErrorEventArgs : EventArgs
 public sealed class RpcPeerEventArgs : EventArgs
-public sealed class RpcPeerOptions
 public sealed class RpcPeerSession : IAsyncDisposable
 public sealed class RpcProtocolErrorEventArgs : EventArgs
 public sealed class RpcReadErrorEventArgs : EventArgs
@@ -223,6 +225,7 @@ public sealed partial class RpcHost
 public sealed partial class RpcHost : IAsyncDisposable
 public sealed partial class RpcPeer
 public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
+public sealed partial class RpcPeerOptions
 public sealed record RpcContractChange( RpcContractChangeKind Kind, string Contract, string? PreviousSignature, string? CurrentSignature)
 public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Services)
 public sealed record RpcContractMethod(string WireName, string Signature)
@@ -369,6 +372,7 @@ public Task<TResponse> InvokeOnInstanceAsync<TRequest, TResponse>( string servic
 public Task<TResponse> InvokeOnInstanceAsync<TRequest, TResponse>(string service, string instanceId, string method, TRequest request, CancellationToken ct = default) =>
 public Task<TResponse> InvokeOnInstanceAsync<TRequest, TResponse>(string service, string instanceId, string method, TRequest request, RpcStreamAttachment[] streams, CancellationToken ct = default) =>
 public Task<TResponse> InvokeOnInstanceAsync<TResponse>(string service, string instanceId, string method, CancellationToken ct = default) =>
+public TimeSpan InboundDrainTimeout { get; init; }
 public TimeSpan RequestTimeout { get; init; }
 public TService Get<TService>() where TService : class
 public ValueTask DisposeAsync()

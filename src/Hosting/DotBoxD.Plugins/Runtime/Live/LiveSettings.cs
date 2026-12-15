@@ -8,6 +8,7 @@ public sealed class LiveSettingStore
     private readonly object _gate = new();
     private readonly Dictionary<string, ILiveSetting> _settings;
     private readonly LiveSettingRollbackGuard _rollback = new();
+    private readonly int _maxStringLength = int.MaxValue;
     private LiveSettingUpdateTransaction? _activeUpdate;
 
     public LiveSettingStore(IEnumerable<ILiveSetting> settings)
@@ -26,8 +27,8 @@ public sealed class LiveSettingStore
         }
     }
 
-    private LiveSettingStore(Dictionary<string, ILiveSetting> settings)
-        => _settings = settings;
+    private LiveSettingStore(Dictionary<string, ILiveSetting> settings, int maxStringLength)
+        => (_settings, _maxStringLength) = (settings, maxStringLength);
 
     public IReadOnlyList<LiveSettingDefinition> Definitions
     {
@@ -201,11 +202,12 @@ public sealed class LiveSettingStore
                 definitions[i] = setting with { DefaultValue = _settings[setting.Name].CurrentValue };
             }
 
-            return FromDefinitions(definitions);
+            return FromDefinitions(definitions, _maxStringLength);
         }
     }
 
-    internal static LiveSettingStore FromDefinitions(IEnumerable<LiveSettingDefinition> definitions)
+    internal static LiveSettingStore FromDefinitions(
+        IEnumerable<LiveSettingDefinition> definitions, int maxStringLength = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(definitions);
         var settings = new Dictionary<string, ILiveSetting>(StringComparer.Ordinal);
@@ -220,11 +222,11 @@ public sealed class LiveSettingStore
                 PluginManifestNames.LiveSettingTypes.String => LiveSettingTypeConverter.CoerceClr(typeof(string), definition.DefaultValue),
                 _ => throw LiveSettingTypeConverter.Diagnostic($"Live setting type '{definition.Type}' is not supported.")
             };
-            LiveSettingTypeConverter.ValidateRangeValue(definition, value);
-            settings.Add(definition.Name, new LiveSettingSlot(definition, value));
+            LiveSettingTypeConverter.ValidateValue(definition, value, maxStringLength);
+            settings.Add(definition.Name, new LiveSettingSlot(definition, value, maxStringLength));
         }
 
-        return new LiveSettingStore(settings);
+        return new LiveSettingStore(settings, maxStringLength);
     }
 
     private ILiveSetting Resolve(string name)
@@ -235,7 +237,8 @@ public sealed class LiveSettingStore
             : throw new KeyNotFoundException($"Live setting '{name}' is not registered.");
     }
 
-    private sealed class LiveSettingSlot(LiveSettingDefinition definition, object? value) : ICoercibleLiveSetting
+    private sealed class LiveSettingSlot(LiveSettingDefinition definition, object? value, int maxStringLength)
+        : ICoercibleLiveSetting
     {
         private readonly object _gate = new();
         private object? _value = value;
@@ -277,7 +280,7 @@ public sealed class LiveSettingStore
                 PluginManifestNames.LiveSettingTypes.String => LiveSettingTypeConverter.CoerceClr(typeof(string), value),
                 _ => throw LiveSettingTypeConverter.Diagnostic($"Live setting type '{definition.Type}' is not supported.")
             };
-            LiveSettingTypeConverter.ValidateRangeValue(definition, coerced);
+            LiveSettingTypeConverter.ValidateValue(definition, coerced, maxStringLength);
             return coerced;
         }
 

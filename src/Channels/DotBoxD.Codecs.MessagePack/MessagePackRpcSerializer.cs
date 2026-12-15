@@ -9,7 +9,7 @@ namespace DotBoxD.Codecs.MessagePack;
 /// <summary>
 /// MessagePack-based serializer implementation.
 /// </summary>
-public sealed class MessagePackRpcSerializer : ISerializer
+public sealed class MessagePackRpcSerializer : ISerializer, IPayloadElementBudget
 {
     private readonly MessagePackSerializerOptions _options;
 
@@ -111,6 +111,10 @@ public sealed class MessagePackRpcSerializer : ISerializer
                 effectiveResolvers))
             .WithSecurity(MessagePackSecurity.UntrustedData);
     }
+
+    /// <inheritdoc />
+    public bool IsWithinElementBudget(ReadOnlyMemory<byte> payload, long maxElements)
+        => MessagePackElementBudget.IsWithin(payload, maxElements);
 
     private static MessagePackSerializerOptions CreateDefaultOptions()
     {
