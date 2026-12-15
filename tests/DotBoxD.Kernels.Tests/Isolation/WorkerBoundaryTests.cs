@@ -7,6 +7,58 @@ namespace DotBoxD.Kernels.Tests.Isolation;
 public sealed class WorkerBoundaryTests
 {
     [Fact]
+    public async Task LinuxWorkersCanReadOnlyTheirOwnPrivateMount()
+    {
+        var backend = new LinuxBubblewrapBackend();
+        if (!backend.IsSupported(Profile(TimeSpan.FromSeconds(10))))
+            return;
+
+        var root = Directory.CreateTempSubdirectory("dotboxd-workers-");
+        try
+        {
+            var first = root.CreateSubdirectory("first worker");
+            var second = root.CreateSubdirectory("second worker");
+            await File.WriteAllTextAsync(Path.Combine(first.FullName, "data"), "alpha\n");
+            await File.WriteAllTextAsync(Path.Combine(second.FullName, "data"), "beta\n");
+            await using var a = await LaunchReaderAsync(backend, first, second);
+            await using var b = await LaunchReaderAsync(backend, second, first);
+            using var outputA = new StreamReader(a.StandardOutput);
+            using var outputB = new StreamReader(b.StandardOutput);
+            Assert.Equal("alpha", await outputA.ReadLineAsync());
+            Assert.Equal("beta", await outputB.ReadLineAsync());
+
+            // Both workers have proved they can read their own files. Release both to check the sibling.
+            await a.StandardInput.WriteAsync("\n"u8.ToArray());
+            await b.StandardInput.WriteAsync("\n"u8.ToArray());
+            Assert.Equal(0, await a.WaitForExitAsync());
+            Assert.Equal(0, await b.WaitForExitAsync());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static ValueTask<WorkerProcess> LaunchReaderAsync(
+        LinuxBubblewrapBackend backend, DirectoryInfo own, DirectoryInfo other)
+    {
+        const string script = """
+            read -r value < "$1/data" || exit 1
+            echo "$value"
+            read -r signal || exit 2
+            test ! -e "$2/data" || exit 3
+            if read -r value < "$2/data"; then exit 4; fi
+            exit 0
+            """;
+        var profile = new IsolationProfile("private-reader", AllowedReadPaths: ["/bin", own.FullName],
+            MaxProcesses: 256, MaxLifetime: TimeSpan.FromSeconds(10))
+        { RequireAuthenticatedIpc = false };
+        var request = new WorkerLaunchRequest(new PluginIdentity(own.Name, "1"), "/bin/sh",
+            ["-c", script, "reader", own.FullName, other.FullName]);
+        return backend.LaunchAsync(request, profile);
+    }
+
+    [Fact]
     public async Task UsageIncludesTheIsolatedPayloadAndEndsOnStop()
     {
         var backend = new LinuxBubblewrapBackend();

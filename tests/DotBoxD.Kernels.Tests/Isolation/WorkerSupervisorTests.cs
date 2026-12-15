@@ -1,5 +1,6 @@
 using DotBoxD.Capabilities;
 using DotBoxD.Isolation;
+using System.Runtime.Versioning;
 
 namespace DotBoxD.Kernels.Tests.Isolation;
 
@@ -38,10 +39,86 @@ public sealed class WorkerSupervisorTests
         {
             Assert.IsType<LinuxBubblewrapBackend>(backend);
         }
+        else if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299))
+        {
+            Assert.IsType<WindowsAppContainerBackend>(backend);
+        }
         else
         {
             Assert.False(backend.IsSupported(profile));
         }
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows10.0.16299")]
+    public async Task WindowsBackendRejectsProtectedSystemPathsBeforeLaunch()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299))
+        {
+            return;
+        }
+
+        var backend = new WindowsAppContainerBackend();
+        var systemExecutable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var profile = new IsolationProfile("protected", AllowedReadPaths: [Environment.SystemDirectory])
+        {
+            RequireAuthenticatedIpc = false
+        };
+
+        await Assert.ThrowsAsync<WorkerLaunchException>(() => backend.LaunchAsync(
+            new WorkerLaunchRequest(new PluginIdentity("protected", "1"), systemExecutable),
+            profile).AsTask());
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows10.0.16299")]
+    public async Task WindowsBackendLaunchesAWorkerWithBrokerPipesAndResourceLimits()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299))
+        {
+            return;
+        }
+
+        var systemExecutable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        if (!File.Exists(systemExecutable))
+        {
+            return;
+        }
+
+        var profile = new IsolationProfile(
+            "windows-integration",
+            AllowedReadPaths: [systemExecutable],
+            MaxMemoryBytes: 512L * 1024 * 1024,
+            MaxProcesses: 2,
+            MaxLifetime: TimeSpan.FromSeconds(10))
+        {
+            RequireAuthenticatedIpc = false
+        };
+        var backend = new WindowsAppContainerBackend();
+        if (!backend.IsSupported(profile))
+        {
+            return;
+        }
+
+        await using var worker = await backend.LaunchAsync(
+            new WorkerLaunchRequest(
+                new PluginIdentity("windows.integration", "1"),
+                systemExecutable,
+                ["/c", "set"],
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["DOTBOXD_TEST"] = "environment-ok"
+                }),
+            profile);
+        using var output = new StreamReader(worker.StandardOutput);
+        using var error = new StreamReader(worker.StandardError);
+        var outputTask = output.ReadToEndAsync();
+        var errorTask = error.ReadToEndAsync();
+        var exitCode = await worker.WaitForExitAsync();
+        var standardOutput = await outputTask;
+        var standardError = await errorTask;
+        Assert.True(exitCode == 0, $"Worker exited with {exitCode}: {standardError}");
+        Assert.Contains("DOTBOXD_TEST=environment-ok", standardOutput, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

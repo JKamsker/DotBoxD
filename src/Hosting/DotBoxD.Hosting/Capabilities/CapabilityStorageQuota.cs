@@ -8,14 +8,15 @@ internal static class CapabilityStorageQuota
         CapabilityBrokerContext context,
         string path,
         int incomingBytes,
-        string scope)
+        string scope,
+        CancellationToken cancellationToken)
     {
         if (context.Limits.MaxStoredBytes < 0 || context.Limits.MaxStoredFiles < 1)
         {
             throw new CapabilityStorageException("Storage quota configuration is invalid.");
         }
 
-        var stored = EnumerateStored(context, scope);
+        var stored = EnumerateStored(context, scope, cancellationToken);
 
         var exists = File.Exists(path);
         var existingBytes = exists ? new FileInfo(path).Length : 0;
@@ -37,20 +38,24 @@ internal static class CapabilityStorageQuota
     {
         var normalizedPath = NormalizePath(path);
         var scope = Path.GetDirectoryName(path)!;
-        var selectedLength = 0;
+        // A narrower grant must not create another quota or writer lock inside a granted root.
+        var selectedLength = int.MaxValue;
         foreach (var grant in context.Policy.Grants)
         {
+            var resource = NormalizePath(grant.Resource);
             if (!string.Equals(grant.Id, "file.write", StringComparison.Ordinal) ||
-                !grant.Resource.EndsWith("/*", StringComparison.Ordinal))
+                !resource.EndsWith("/*", StringComparison.Ordinal) ||
+                !grant.IsActive(DateTimeOffset.UtcNow) ||
+                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")))
             {
                 continue;
             }
 
-            var normalizedRoot = NormalizePath(grant.Resource[..^1]);
+            var normalizedRoot = resource[..^1];
             if (normalizedPath.StartsWith(normalizedRoot, PathComparison) &&
-                normalizedRoot.Length > selectedLength)
+                normalizedRoot.Length < selectedLength)
             {
-                scope = grant.Resource[..^2];
+                scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(grant.Resource[..^1]));
                 selectedLength = normalizedRoot.Length;
             }
         }
@@ -58,11 +63,12 @@ internal static class CapabilityStorageQuota
         return scope;
     }
 
-    private static (long Bytes, int Files) EnumerateStored(CapabilityBrokerContext context, string scope)
+    private static (long Bytes, int Files) EnumerateStored(
+        CapabilityBrokerContext context, string scope, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(scope))
         {
-            return (0, 0);
+            throw new CapabilityStorageException("Storage quota scope is unavailable.");
         }
 
         long bytes = 0;
@@ -71,8 +77,10 @@ internal static class CapabilityStorageQuota
         pending.Push(scope);
         while (pending.TryPop(out var directory))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                 {

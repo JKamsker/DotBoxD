@@ -10,10 +10,21 @@ public sealed partial class InstalledKernel
 {
     private CompiledNoAuditRunState? _preparedValueState;
 
-    private void RequireActivePermissions()
+    // The sandbox execution scope ends before a projected payload is handed to the transport.
+    internal PluginExecutionCancellation BeginCallback(string eventName, CancellationToken caller)
+    {
+        if (_plan.Policy.CapabilityPolicy is null)
+            return PluginExecutionCancellation.Create(caller, default);
+
+        PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
+        RequireActivePermissions(eventName);
+        return PluginExecutionCancellation.Create(caller, RevocationToken);
+    }
+
+    private void RequireActivePermissions(string? callbackEvent = null)
     {
         if (_plan.Policy.CapabilityPolicy is { } policy &&
-            !InstalledKernelPermissions.CanExecute(policy, _executionOptions.CapabilitySession!, Manifest))
+            !InstalledKernelPermissions.CanExecute(policy, _executionOptions.CapabilitySession!, Manifest, callbackEvent))
         {
             Revoke();
             PluginKernelRevocation.ThrowIfRevoked(true);

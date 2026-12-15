@@ -13,6 +13,30 @@ namespace DotBoxD.Services.Tests.Server;
 public sealed class RpcCapabilityPolicyTests
 {
     [Fact]
+    public async Task CallbackGrantPermitsOnlyTheApprovedServiceAndMethodForTheCurrentLease()
+    {
+        using var store = new CapabilityPolicyStore();
+        var identity = new PluginIdentity("callback", "1");
+        var policy = store.Publish(identity, [new("rpc.callback")], [new("rpc.callback", "Events", ["Notify"])]);
+        using var lease = store.OpenSession(identity);
+        var (left, right) = InMemoryPipe.CreateConnectionPair();
+        await using var server = RpcPeer.Over(left, new MessagePackRpcSerializer(),
+            new RpcPeerOptions { InboundCapabilityPolicy = policy, InboundCapabilitySession = lease.Session }).Start();
+        var events = new CountingDispatcher("Events");
+        var other = new CountingDispatcher("Other");
+        await using var client = RpcPeer.Over(right, new MessagePackRpcSerializer())
+            .Provide(events).Provide(other).Start();
+
+        await server.InvokeAsync("Events", "Notify");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => server.InvokeAsync("Events", "Other"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => server.InvokeAsync("Other", "Notify"));
+        store.Publish(identity, [], []);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => server.InvokeAsync("Events", "Notify"));
+        Assert.Equal(1, events.Calls);
+        Assert.Equal(0, other.Calls);
+    }
+
+    [Fact]
     public async Task RevokeDisconnectsPeerAndInvalidatesItsRemoteHandles()
     {
         var store = new CapabilityPolicyStore();

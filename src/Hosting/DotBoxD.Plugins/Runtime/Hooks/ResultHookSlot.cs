@@ -64,7 +64,14 @@ internal sealed class ResultHookSlot<TEvent, TContext>
         => Add(priority, filterKernel, remote: false, async (e, _, context, ct) =>
         {
             var projection = await filterKernel.InvokeProjectingAsync(_adapter, e, ct).ConfigureAwait(false);
-            return projection.Matched ? await handler(e, context, ct).ConfigureAwait(false) : null;
+            if (!projection.Matched)
+                return null;
+
+            using var callback = filterKernel.BeginCallback(_adapter.EventName, ct);
+            callback.Token.ThrowIfCancellationRequested();
+            var result = await handler(e, context, callback.Token).ConfigureAwait(false);
+            callback.Token.ThrowIfCancellationRequested();
+            return result;
         });
 
     public void AddRemote(
@@ -75,7 +82,14 @@ internal sealed class ResultHookSlot<TEvent, TContext>
             priority,
             filterKernel,
             remote: true,
-            async (e, rawContext, context, ct) => await handler(e, rawContext, context, ct).ConfigureAwait(false),
+            async (e, rawContext, context, ct) =>
+            {
+                using var callback = filterKernel.BeginCallback(_adapter.EventName, ct);
+                callback.Token.ThrowIfCancellationRequested();
+                var result = await handler(e, rawContext, context, callback.Token).ConfigureAwait(false);
+                callback.Token.ThrowIfCancellationRequested();
+                return result;
+            },
             async (e, _, _, ct) => await filterKernel.ShouldHandleAsync(_adapter, e, ct).ConfigureAwait(false));
 
     /// <summary>Installs a handler from a raw invoke delegate. Used by tests to exercise dispatch semantics
