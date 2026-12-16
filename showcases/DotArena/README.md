@@ -273,10 +273,10 @@ server hold:
 
 Known remaining limits:
 
-- DotBoxD shares one 64-entry compiled-code cache per sandbox host. The per-session kernel cap keeps DotArena
-  under it; a host with many plugins needs the framework to keep each installed kernel's compiled code itself.
-- RPC arguments are decoded before the host's own checks run, so a large request costs a decode up to the 8 MB
-  inbound limit before it is rejected.
+- RPC arguments are still decoded before the host's capability checks run. DotBoxD's element budget (64K per
+  request on plugin connections) and the host's read pacing bound what that decode can cost.
+- Stream items, and a plugin's answers to calls the host makes into it, are decoded without the element budget.
+  DotArena opens no streams and only calls into plugins for event pushes and panel input.
 
 ## DotBoxD issues found and fixed
 
@@ -298,6 +298,21 @@ plain framework API:
   `Reactions` projects to a `WeakenedSighting` host-side.
 - **Subscription delivery was unbounded**, and the host had no per-kernel cost figure. Both are fixed; see the
   previous section.
+- **A deep call chain crashed validation.** A module whose functions call each other 20 000 deep overflowed the
+  validator's stack and killed the host. Modules with a static call chain longer than 256 are now rejected
+  (`E-CALL-DEPTH`).
+- **One plugin's hooks could answer for another's perk.** `ResultHookDispatchOptions.KernelFilter` limits a
+  dispatch to chosen kernels; perk hooks run only kernels owned by the perk's plugin.
+- **A slow local push stalled delivery.** `WireOptions.LocalPushTimeout` bounds the host's push callback.
+- **Plugins could not use a host-provided channel.** Generated plugin-server builders gain `FromTransport`, which
+  the workers use for their authenticated standard streams.
+- **Untrusted peers could cost unbounded work.** DotBoxD now has a decoded-element budget per request, disconnects
+  peers that keep sending invalid messages, requires each frame to arrive within a deadline, and stops a
+  disconnect from waiting forever on stuck handlers. Plugin connections turn all of these on.
+- **Many kernels evicted each other's compiled code.** Installed kernels compile at install and keep their
+  compiled code outside the shared cache; the host's execution mode always wins over the package's.
+- **Live settings could hold arbitrary data.** String values are capped by the policy's `MaxStringLength`, and a
+  package declares at most 64 live settings.
 
 Not included: a recorded GIF or video, and a Linux CI run of the end-to-end smoke (unit tests run on both
 OSes).

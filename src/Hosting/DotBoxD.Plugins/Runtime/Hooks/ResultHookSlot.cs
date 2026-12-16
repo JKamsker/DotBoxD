@@ -144,7 +144,7 @@ internal sealed class ResultHookSlot<TEvent, TContext>
         where TResult : struct, IHookResult
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (options.KernelFilter is { } admit && entry.Kernel is { } kernel && !admit(kernel))
+        if (!Admits(entry, options))
         {
             return null;
         }
@@ -194,6 +194,10 @@ internal sealed class ResultHookSlot<TEvent, TContext>
             $"but '{typeof(TResult).FullName}' was requested."));
         return null;
     }
+
+    private static bool Admits<TResult>(Entry entry, ResultHookDispatchOptions<TResult> options)
+        where TResult : struct, IHookResult
+        => options.KernelFilter is not { } admit || entry.Kernel is not { } kernel || admit(kernel);
 
     private static async ValueTask<bool> PassesFilterAsync(
         Entry entry,
