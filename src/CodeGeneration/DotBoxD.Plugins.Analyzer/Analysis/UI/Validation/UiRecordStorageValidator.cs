@@ -24,7 +24,7 @@ internal static class UiRecordStorageValidator
     {
         var structLayoutAttribute = compilation.GetTypeByMetadataName(
             "System.Runtime.InteropServices.StructLayoutAttribute");
-        return structLayoutAttribute is not null && type.GetAttributes().Any(attribute =>
+        return type.GetAttributes().Any(attribute =>
             SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, structLayoutAttribute) &&
             attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is 2);
     }
