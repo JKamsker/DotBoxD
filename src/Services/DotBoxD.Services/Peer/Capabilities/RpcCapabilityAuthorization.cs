@@ -101,10 +101,34 @@ internal sealed class RpcCapabilityAuthorization
         var allowed = decision is { Allowed: true } &&
             Equals(decision.Identity, session.Identity) &&
             decision.PolicyVersion == session.PolicyVersion;
-        _audit?.Record(new CapabilityAuditEvent(started, Guid.NewGuid(), session.Identity, session.PolicyVersion,
-            "rpc.dispatch", dispatcher.ServiceName, allowed, allowed ? "granted" : "denied",
+        RecordAuditSafely(new CapabilityAuditEvent(
+            started,
+            Guid.NewGuid(),
+            session.Identity,
+            session.PolicyVersion,
+            "rpc.dispatch",
+            dispatcher.ServiceName,
+            allowed,
+            allowed ? "granted" : "denied",
             Duration: DateTimeOffset.UtcNow - started));
         return allowed ? decision : null;
+    }
+
+    private void RecordAuditSafely(CapabilityAuditEvent auditEvent)
+    {
+        if (_audit is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _audit.Record(auditEvent);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An audit sink failure must not change the authorization or dispatch result.
+        }
     }
 
     private CapabilityDecision? TryAuthorize(
