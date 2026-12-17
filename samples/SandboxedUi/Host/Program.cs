@@ -6,6 +6,7 @@ using DotBoxD.Transports.NamedPipes;
 using DotBoxD.UI;
 using Examples.SandboxedUi.Contracts;
 using Examples.SandboxedUi.Host;
+using Examples.SandboxedUi.Shared;
 
 if (args.Length != 1) { throw new ArgumentException("Pass the path to Examples.SandboxedUi.Plugin.dll."); }
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -19,10 +20,10 @@ for (var attempt = 0; attempt < 2; attempt++)
     start.ArgumentList.Add(Path.GetFullPath(args[0]));
     start.ArgumentList.Add(pipe);
     using var worker = Process.Start(start) ?? throw new InvalidOperationException("Worker did not start.");
-    var errors = worker.StandardError.ReadToEndAsync(token);
+    var errors = WorkerOutput.TailAsync(worker.StandardError, token);
     try
     {
-        if (await worker.StandardOutput.ReadLineAsync(token) != "ready")
+        if (await WorkerOutput.ReadReadyLineAsync(worker.StandardOutput, token) != "ready")
         { throw new InvalidOperationException("Plugin failed to start: " + await errors); }
         await using var connection = await RpcMessagePackIpc.ConnectAsync(new NamedPipeClientTransport(pipe, maxMessageSize: 512 * 1024),
             new RpcPeerOptions { RejectInboundCalls = true, MaxInboundBytes = 512 * 1024, RequestTimeout = TimeSpan.FromSeconds(5) }, token);

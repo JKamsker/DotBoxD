@@ -37,8 +37,8 @@ internal sealed class ViewerSession : IAsyncDisposable
         var owner = new ViewerSession(Process.Start(start) ?? throw new InvalidOperationException("Worker did not start."));
         try
         {
-            owner._errors = owner._worker.StandardError.ReadToEndAsync(CancellationToken.None);
-            if (await owner._worker.StandardOutput.ReadLineAsync(timeout.Token) != "ready")
+            owner._errors = WorkerOutput.TailAsync(owner._worker.StandardError, CancellationToken.None);
+            if (await WorkerOutput.ReadReadyLineAsync(owner._worker.StandardOutput, timeout.Token) != "ready")
             { throw new InvalidOperationException("Plugin worker did not become ready."); }
             owner._connection = await RpcMessagePackIpc.ConnectAsync(new NamedPipeClientTransport(pipe, maxMessageSize: 512 * 1024),
                 new RpcPeerOptions { RejectInboundCalls = true, MaxInboundBytes = 512 * 1024, RequestTimeout = TimeSpan.FromSeconds(5) }, timeout.Token);

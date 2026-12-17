@@ -7,6 +7,7 @@
     <ProjectReference Include="../Contracts/Examples.SandboxedUi.Contracts.csproj" />
     <ProjectReference Include="../Plugin/Examples.SandboxedUi.Plugin.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../Shared/SampleScoreBinding.cs" Link="SampleScoreBinding.cs" />
+    <Compile Include="../Shared/WorkerOutput.cs" Link="Shared/WorkerOutput.cs" />
     <Compile Include="../Host/SearchTransport.cs" Link="SearchTransport.cs" />
     <Compile Include="../Host/UiSessionConnection.cs" Link="UiSessionConnection.cs" />
   </ItemGroup>
