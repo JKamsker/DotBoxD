@@ -148,26 +148,12 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
         _stopped = SuperviseAsync(_connection, _worker);
     }
 
-    // Starts the worker in the OS sandbox when the host has one. In Auto mode a sandbox launch that fails (for
-    // example a cold antivirus scan of the copied runtime outlasting the startup handshake) falls back to a plain
-    // process, and the operator sees why; in Required mode the start fails instead. Either way the worker is reached
-    // only through its own authenticated standard streams.
-    private async Task<(PluginWorker Worker, IRpcChannel Channel)> LaunchAsync(string dll)
-    {
-        if (host.Isolation.Supervisor is { } sandbox)
-        {
-            try
-            {
-                return await PluginWorker.LaunchIsolatedAsync(sandbox, Name, dll, host.Limits, OnOutput).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (host.Isolation.Mode == WorkerIsolationMode.Auto)
-            {
-                host.Metrics.Fault(Name, "OS sandbox launch failed; starting a plain worker: " + ex.Message);
-            }
-        }
-
-        return await PluginWorker.LaunchPlainAsync(Name, dll, host.Limits, OnOutput).ConfigureAwait(false);
-    }
+    // The isolation mode was settled when the host started. With a sandbox, a failed launch fails the start: falling
+    // back to a plain process here would let a plugin escape the sandbox by failing its first startup on purpose.
+    private Task<(PluginWorker Worker, IRpcChannel Channel)> LaunchAsync(string dll)
+        => host.Isolation.Supervisor is { } sandbox
+            ? PluginWorker.LaunchIsolatedAsync(sandbox, Name, dll, host.Limits, OnOutput)
+            : PluginWorker.LaunchPlainAsync(Name, dll, host.Limits, OnOutput);
 
     private async Task SuperviseAsync(PluginConnectionHost<ArenaControlService> connection, PluginWorker worker)
     {
@@ -186,6 +172,12 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
         worker.Kill();
         await CleanupAsync(connection).ConfigureAwait(false);
         var quarantine = _quarantine;
+        if (quarantine is null && worker.QuarantineReason is { } flood)
+        {
+            quarantine = flood;
+            host.Metrics.Fault(Name, "quarantined: " + flood);
+        }
+
         State = quarantine is not null ? PluginState.Quarantined : graceful ? PluginState.Stopped : PluginState.Crashed;
         var outcome = quarantine is not null ? "quarantined (" + quarantine + ")" : graceful ? "stopped" : "disconnected/crashed";
         host.Metrics.Lifecycle.Add($"{Name}: {outcome}; session disposed, kernels unloaded, owned perks/bots/panels withdrawn");

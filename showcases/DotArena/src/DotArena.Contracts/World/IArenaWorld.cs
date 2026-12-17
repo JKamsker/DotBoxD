@@ -19,7 +19,12 @@ namespace DotArena.Contracts;
 [RpcService]
 public interface IArenaWorld
 {
-    /// <summary>Reads over every dot in the arena (players, drifters and plugin bots alike).</summary>
+    /// <summary>
+    /// Reads over every dot in the arena (players, drifters and plugin bots alike). These reads are deliberately
+    /// arena-wide, like a spectator's view: any id may be the observer or the target, so a plugin granted the
+    /// nearby and public-read capabilities can map every dot's position and public combat cues, beyond what one
+    /// player's own view radius shows. The capability grant is the privacy boundary; hidden power never leaves.
+    /// </summary>
     IDotControl Dots { get; }
 
     /// <summary>Operations on the bots the calling plugin session controls.</summary>

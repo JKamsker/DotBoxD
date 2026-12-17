@@ -33,8 +33,12 @@ public sealed class DotArenaOptions
 
     public int MaxConnectionsPerAddress { get; set; } = 16;
 
-    /// <summary>How plugin workers are sandboxed by the OS: Auto (default), Required or Off.</summary>
-    public global::DotArena.Server.Plugins.Lifecycle.WorkerIsolationMode WorkerIsolation { get; set; }
+    /// <summary>
+    /// How plugin workers are sandboxed by the OS: Required (default: a worker that cannot be sandboxed is not
+    /// started), Auto (decided once at startup) or Off (plain processes, for trusted plugins only).
+    /// </summary>
+    public global::DotArena.Server.Plugins.Lifecycle.WorkerIsolationMode WorkerIsolation { get; set; } =
+        global::DotArena.Server.Plugins.Lifecycle.WorkerIsolationMode.Required;
 
     public List<PluginOptions> Plugins { get; set; } = [];
 

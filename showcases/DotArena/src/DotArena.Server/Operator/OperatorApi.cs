@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using DotArena.Server.Game;
@@ -14,7 +15,9 @@ public static class OperatorApi
     {
         var state = new OperatorState(runtime);
         var api = app.MapGroup("/api/operator").AddEndpointFilter(async (ctx, next) =>
-            Authorized(ctx.HttpContext, adminToken) ? await next(ctx) : Results.Unauthorized());
+            !Confidential(ctx.HttpContext) ? Results.Problem(InsecureTransport, statusCode: StatusCodes.Status403Forbidden)
+            : Authorized(ctx.HttpContext, adminToken) ? await next(ctx)
+            : Results.Unauthorized());
 
         api.MapGet("/state", () => Results.Json(state.Build()));
 
@@ -87,6 +90,16 @@ public static class OperatorApi
             return Results.Ok();
         });
     }
+
+    private const string InsecureTransport =
+        "The operator API needs HTTPS when it is not called from this machine: the admin token would otherwise cross " +
+        "the network in clear text.";
+
+    // The token is a bearer secret in a header. Over plain HTTP it is only safe on the loopback interface (which also
+    // covers a TLS-terminating reverse proxy on the same machine).
+    internal static bool Confidential(HttpContext context)
+        => context.Request.IsHttps || context.Connection.RemoteIpAddress is { } address &&
+           IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
 
     private static bool Authorized(HttpContext context, string adminToken)
     {

@@ -37,8 +37,10 @@ internal static class PluginLauncher
     }
 
     // Reads with a fixed buffer instead of ReadLine: a worker that writes endlessly without a newline would
-    // otherwise grow one line in host memory forever. Lines are cut at MaxLineLength; the rest is discarded.
-    internal static async Task PumpAsync(StreamReader reader, Action<string> output)
+    // otherwise grow one line in host memory forever. Lines are cut at MaxLineLength; the rest is discarded. The
+    // pacer bounds how many characters the host parses per second; on a sustained flood the pump stops reading and
+    // reports it, so the caller can stop the worker.
+    internal static async Task PumpAsync(StreamReader reader, Action<string> output, OutputPacer pacer, Action flooded)
     {
         const int MaxLineLength = 1024;
         var buffer = new char[4096];
@@ -59,6 +61,12 @@ internal static class PluginLauncher
                     {
                         line.Append(c);
                     }
+                }
+
+                if (!await pacer.TakeAsync(read).ConfigureAwait(false))
+                {
+                    flooded();
+                    return;
                 }
             }
 

@@ -16,6 +16,11 @@ The server prints two URLs:
 [dotarena] operator: http://localhost:5180/operator.html#token=<random admin token>
 ```
 
+Plugin workers run only inside the OS sandbox by default (see [Architecture](#architecture)). Windows 10 1709 or
+later has it out of the box; Linux needs bubblewrap and a delegated cgroup v2 parent. On a Linux development
+machine without that setup, the server refuses to start until you opt out for the trusted sample plugins with
+`--DotArena:WorkerIsolation=Off`.
+
 Open the play URL in a few browser tabs to get several players. Open the operator URL to start, stop, crash or
 restart plugins, approve perks, change bot counts, switch the bots' sensing mode, and run the execution-mode
 comparison.
@@ -89,10 +94,19 @@ Each worker runs in DotBoxD.Isolation's OS sandbox: a Less Privileged AppContain
 Windows, bubblewrap inside a cgroup on Linux. It has no network, sees only the .NET runtime and its own
 directory, cannot start child processes, and the OS caps its memory. The channel is the worker's standard
 input and output, authenticated by a per-launch secret before any RPC is accepted. `DotArena:WorkerIsolation`
-selects `Auto` (the default: sandbox when the machine has one, else a plain process, still reached only through its
-authenticated standard streams, with a warning on the operator page), `Required` (never start an unsandboxed worker) or `Off`. Linux needs bubblewrap
-and a delegated cgroup v2 parent in `DOTBOXD_WORKER_CGROUP_PARENT`; see
-[`samples/CapabilityBroker`](../../samples/CapabilityBroker/README.md) for a setup.
+selects:
+
+- `Required` (the default): every worker runs in the sandbox. If the machine fails the sandbox preflight the server
+  does not start, and a worker whose sandboxed launch fails is not started.
+- `Auto`: the host decides once, at startup. If the preflight passes it behaves exactly like `Required`; if not,
+  every worker runs as a plain process and the operator page says so. A failed sandboxed launch is never retried as
+  a plain process, so a plugin cannot escape the sandbox by failing its own startup.
+- `Off`: plain child processes, for debugging trusted plugins only. A plain worker runs as the server's account
+  with its environment, files and network.
+
+Linux needs bubblewrap, seccomp, an unprivileged host account and a delegated cgroup v2 parent in
+`DOTBOXD_WORKER_CGROUP_PARENT`; see [`samples/CapabilityBroker`](../../samples/CapabilityBroker/README.md) for a
+setup.
 
 ### Where each piece of code runs
 
@@ -131,6 +145,12 @@ and a delegated cgroup v2 parent in `DOTBOXD_WORKER_CGROUP_PARENT`; see
 | `arena.scan.reveal` | ✓ | | publish a strength band, only for a Scanner holder and only for a perk the plugin owns |
 | `arena.bot.read.self` / `.sense` / `arena.bot.write.intent` | | ✓ | own bots only |
 | `arena.admin.read.power` | ✗ | ✗ | exact power; never granted. The perks plugin tries it on purpose, and both the sandboxed and the RPC attempt show up as denials in the operator panel |
+
+The dot reads are arena-wide on purpose, like a spectator's view rather than one player's: any dot id can be the
+observer of `NearbyAsync` or the target of `GetPublicAsync`. A plugin granted `arena.dot.read.nearby` and
+`arena.dot.read.public` can therefore map every dot's position and public combat cues, including dots outside any
+one player's view radius. That is what the Scanner kernel needs (it scans around every Scanner holder) and what the
+bots need to hunt. Treat those two grants as "sees the whole public board"; hidden power never leaves the host.
 
 ## Execution-mode comparison
 
@@ -247,10 +267,10 @@ can only degrade its own features, and one that keeps overusing the host is stop
 | Deep or huge IR | DotBoxD rejects call chains deeper than 256 functions before any recursive analysis (`E-CALL-DEPTH`), so a crafted package cannot overflow the host's stack while it is validated. |
 | Flooding intents, sensing calls or registrations | Intents are coalesced to the latest per bot and applied once per tick. Sensing ignores repeated ids and takes at most 256 per call. A plugin registers at most 16 bot behaviors, 32 perks, one panel per perk, and only the three known sensing modes are recorded. Offers (perks, panels, bot behaviors) are limited to 2 per second and world scans to 10 per second per plugin, and only a plugin granted bot intent can own bot behaviors. |
 | Making the host resend data to every player | Re-offering unchanged perks does not bump the catalog version, and the catalog is serialized once per version for all players. Re-offering an identical UI panel keeps its generation, so viewers do not reinstall it; a panel that fails to install for a viewer is not retried until the plugin offers a new one, and each panel refresh runs with 16 host calls and 25 ms. |
-| Flooding the log or stdout | Every operator log line is cut to 300 characters. Each source (a plugin, or a host prefix) keeps its own newest lines and may add 10 per second, so one plugin cannot push other plugins' or the host's lines out; perk faults are attributed to the perk's owner. Stdout is read with a fixed buffer and cut at 1 KB per line (a newline-free stream cannot grow host memory), and 20 lines per second are kept. Plugin-supplied ids are trimmed before they are logged and never echoed back. |
+| Flooding the log or stderr | Every operator log line is cut to 300 characters. Each source (a plugin, or a host prefix) keeps its own newest lines and may add 10 per second, so one plugin cannot push other plugins' or the host's lines out; perk faults are attributed to the perk's owner. A worker's stderr (its stdout is the RPC channel) is read with a fixed buffer and cut at 1 KB per line (a newline-free stream cannot grow host memory), and 20 lines per second are kept. The host parses at most 32 K characters of stderr per second (`Plugins/Lifecycle/OutputPacer.cs`); past that it stops reading for the rest of the second, so the worker blocks on its own pipe, and a worker over that rate for 5 seconds in a row is quarantined. Plugin-supplied ids are trimmed before they are logged and never echoed back. |
 | Holding RPC handles | `IDot` handles are disposable and released on dispose. Each connection holds at most 1 024, and all are dropped on disconnect. A handle needs the dot-handle capability and an id of at most 64 characters, so 1 024 handles stay small. |
 | Un-pausing the world | Only the plugin that drives bots can finish a comparison, only once, and only a comparison pause; an operator pause is never lifted by a plugin. The pause also ends by itself after 30 s. |
-| The worker process itself (memory, files, network, child processes, CPU) | Runs in the OS sandbox (see [Architecture](#architecture)): memory capped at 1 GB by the OS, no network, no files outside the runtime and its own directory, no child processes, below-normal priority so it cannot take CPU from the game loop. A plain worker (no sandbox available) has its memory sampled each second and is quarantined over the cap. |
+| The worker process itself (memory, files, network, child processes, CPU) | Runs in the OS sandbox (see [Architecture](#architecture)): memory capped at 1 GB by the OS, no network, no files outside the runtime and its own directory, no child processes, below-normal priority so it cannot take CPU from the game loop. By default a worker that cannot be sandboxed is not started, and a failed sandboxed launch is never retried as a plain process. A plain worker (only with `Off`, or `Auto` on a machine without a sandbox) is not contained: only its main process's memory is sampled each second, and it is quarantined over the cap. |
 | Connecting in another plugin's place | There is no named pipe to find: every worker, sandboxed or not, is reached only through its own standard streams after it proves a secret generated for that launch. |
 | Finishing comparisons, or flooding them | `CompleteComparisonAsync` needs the bot-intent capability and is rate-limited; only the pending comparison can be finished, once. |
 | Flooding the connection itself (cheap calls, junk frames, huge payloads) | The host reads at most 4 000 frames and 1 MB per second from a worker (4 MB burst; live play uses under 50 frames and 10 KB); past that it waits before reading on, so the worker is slowed down and the host's decode and dispatch cost stays bounded. The operator page shows how long each plugin was slowed. Frames over 1 MB, stream frames and more than 20 000 frames per second drop the connection. |
@@ -270,6 +290,11 @@ server hold:
 | Never reading frames | The 4-frame queue drops the oldest frame; a player whose queue stays full for 30 frames (3 s) is disconnected. |
 | Opening the plugin panel many times from one page | One live panel (and its sandbox) per player; other circuits for the same token show "open in another tab". |
 | Bad messages, floods, script in names | Messages over 1 KB close the socket, inputs are limited to 60 per second, names are cut to 16 letters and digits, and every client renders text with `textContent` or canvas `fillText`, never as HTML. |
+
+The operator API is guarded by the admin token in the `X-Admin-Token` header. The default URL is plain HTTP on
+`localhost`, so the token never leaves the machine. The API answers 403 to any request that is neither HTTPS nor
+from a loopback address, so a server exposed over plain HTTP cannot leak the token. To operate it remotely, give
+Kestrel a certificate (`--urls https://…`) or put it behind a TLS-terminating reverse proxy on the same machine.
 
 Known remaining limits:
 

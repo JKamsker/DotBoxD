@@ -24,6 +24,7 @@ internal sealed class PluginWorker : IAsyncDisposable
 
     private readonly WorkerProcess _process;
     private readonly CancellationTokenSource _revocation;
+    private volatile string? _quarantineReason;
 
     private PluginWorker(WorkerProcess process, CancellationTokenSource revocation, bool isolated)
     {
@@ -120,7 +121,16 @@ internal sealed class PluginWorker : IAsyncDisposable
         }
     }
 
+    /// <summary>Why the worker stopped itself from being served (for example an output flood), or <see langword="null"/>.</summary>
+    public string? QuarantineReason => _quarantineReason;
+
     public void Kill() => _process.KillTree();
+
+    private void Quarantine(string reason)
+    {
+        _quarantineReason = reason;
+        Kill();
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -134,9 +144,11 @@ internal sealed class PluginWorker : IAsyncDisposable
         WorkerProcess process, CapabilitySession session, CancellationTokenSource revocation, bool isolated, Action<string> output)
     {
         var channel = process.OpenRpcChannel(session, PluginWorkerConnection.MaxFrameBytes, PluginWorkerConnection.MaxFramesPerSecond);
-        _ = PluginLauncher.PumpAsync(new StreamReader(process.StandardError), output);
+        var worker = new PluginWorker(process, revocation, isolated);
+        var pacer = OutputPacer.ForWorker();
+        _ = PluginLauncher.PumpAsync(new StreamReader(process.StandardError), output, pacer, () => worker.Quarantine(pacer.Describe()));
         TryLowerPriority(process.ProcessId);
-        return (new PluginWorker(process, revocation, isolated), channel);
+        return (worker, channel);
     }
 
     private static (CapabilitySession Session, CancellationTokenSource Revocation) Session(string name)

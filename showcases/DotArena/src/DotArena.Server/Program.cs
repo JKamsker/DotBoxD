@@ -20,12 +20,24 @@ if (mode == LaunchMode.Headless)
     return await HeadlessRunner.RunAsync(config, builder.Configuration);
 }
 
-if (mode == LaunchMode.Smoke)
+ArenaRuntime created;
+try
 {
-    return await SmokeRunner.RunAsync(config, options);
+    if (mode == LaunchMode.Smoke)
+    {
+        return await SmokeRunner.RunAsync(config, options);
+    }
+
+    created = new ArenaRuntime(config, options);
+}
+catch (DotBoxD.Isolation.WorkerIsolationUnavailableException ex)
+{
+    // Fail closed: without the OS sandbox the default (Required) starts no plugin worker at all.
+    Console.Error.WriteLine("[dotarena] " + ex.Message);
+    return 1;
 }
 
-await using var runtime = new ArenaRuntime(config, options);
+await using var runtime = created;
 var adminToken = string.IsNullOrWhiteSpace(options.AdminToken)
     ? Convert.ToHexString(RandomNumberGenerator.GetBytes(12))
     : options.AdminToken;
