@@ -192,6 +192,16 @@ Services, Kernels, and Pushdown.
   `InboundCapabilitySession` now say so explicitly.
 - **Worker capability brokers bound their peer:** `WorkerCapabilities.CreatePeerOptions` adds a decoded-element
   budget, a protocol-error disconnect and a bounded drain wait to its existing byte, queue and concurrency limits.
+- **Per-session install limits:** `PluginSessionOptions` caps how many kernels one `PluginSession` owns at once
+  (`MaxOwnedKernels`, refused with `DBXK068`) and how many installs it may attempt over its lifetime
+  (`MaxInstallAttempts`, refused with `DBXK069`; failed, cancelled and replacement installs count). A refused install
+  is rejected before the package is validated or compiled. Replacing an id the session already owns does not take a
+  new slot, and uninstalling (or the host removing a kernel) frees one. Set the limits per session with
+  `PluginServer.CreateSession(PluginSessionOptions)`, or for every session created without options (including the
+  ones `PluginConnectionHost` mints per connection) with the new `sessionOptions` argument of `PluginServer.Create`.
+  Both limits are off by default. Before, a host that exposed install over RPC let a plugin install kernels under
+  as many ids as it liked. The session's bookkeeping after each install also no longer copies the whole server
+  registry; it checks only that session's own install ids.
 - **Remote error text is bounded:** the message and type of an error a remote peer reports (a failed call, a failed
   stream) are cut to 256 characters before they become a `RemoteServiceException`, the same cut this peer applies
   to the errors it sends. A peer can no longer push megabytes of text into the host's exceptions, logs and traces.

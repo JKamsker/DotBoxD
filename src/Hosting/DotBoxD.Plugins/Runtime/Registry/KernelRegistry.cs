@@ -68,6 +68,23 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
+    internal bool TryGetCurrent(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
+    {
+        lock (_gate)
+        {
+            return _currentByPluginId.TryGetValue(pluginId, out kernel);
+        }
+    }
+
+    // Drops ids that are no longer registered, costing one pass over the caller's (exclusively owned) set.
+    internal int RemoveUnregistered(HashSet<string> installIds)
+    {
+        lock (_gate)
+        {
+            return installIds.RemoveWhere(installId => !_kernelsByInstallId.ContainsKey(installId));
+        }
+    }
+
     internal InstalledKernel GetByKernelType<TKernel>() where TKernel : class
     {
         var pluginId = KernelTypeMetadata.PluginId(typeof(TKernel), KernelPackageRegistry.Resolve);
@@ -173,11 +190,6 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
             }
 
             RemoveCore(kernel);
-        }
-
-        if (kernel is null)
-        {
-            return null;
         }
 
         kernel.Revoke();

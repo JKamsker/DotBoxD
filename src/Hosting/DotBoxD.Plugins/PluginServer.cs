@@ -13,6 +13,7 @@ public sealed partial class PluginServer : IDisposable
     private readonly Hosting.Execution.SandboxHost _host;
     private readonly SandboxPolicy _defaultPolicy;
     private readonly ExecutionMode _executionMode;
+    private readonly PluginSessionOptions? _defaultSessionOptions;
     private readonly object _poolGate = new();
     private readonly List<InstalledKernelPool> _kernelPools = [];
     private int _disposed;
@@ -23,11 +24,13 @@ public sealed partial class PluginServer : IDisposable
         IPluginMessageSink messages,
         ExecutionMode executionMode,
         Action<SubscriptionDeliveryFault>? onSubscriptionFault,
-        Action<ResultHookFault>? onResultHookFault)
+        Action<ResultHookFault>? onResultHookFault,
+        PluginSessionOptions? defaultSessionOptions)
     {
         _host = host;
         _defaultPolicy = defaultPolicy;
         _executionMode = executionMode;
+        _defaultSessionOptions = defaultSessionOptions;
         Events = new PluginEventAdapterRegistry();
         Kernels = new KernelRegistry();
         Hooks = new HookRegistry(messages, Events, Kernels, InstallChainPackage, onResultHookFault, ThrowIfDisposed);
@@ -64,12 +67,28 @@ public sealed partial class PluginServer : IDisposable
         => Create(messages, configureHost, defaultPolicy, executionMode, onSubscriptionFault, onResultHookFault: null);
 
     public static PluginServer Create(
+        IPluginMessageSink? messages,
+        Action<SandboxHostBuilder>? configureHost,
+        SandboxPolicy? defaultPolicy,
+        ExecutionMode executionMode,
+        Action<SubscriptionDeliveryFault>? onSubscriptionFault,
+        Action<ResultHookFault>? onResultHookFault)
+        => Create(messages, configureHost, defaultPolicy, executionMode, onSubscriptionFault, onResultHookFault, sessionOptions: null);
+
+    /// <summary>
+    /// Creates a plugin server. <c>sessionOptions</c> sets the install limits of every session this server creates
+    /// without explicit options (<see cref="CreateSession()"/> / <see cref="CreateSession(DotBoxD.Capabilities.CapabilitySession)"/>,
+    /// including sessions that helpers such as <c>PluginConnectionHost</c> mint per connection); <see langword="null"/>
+    /// leaves those sessions unlimited.
+    /// </summary>
+    public static PluginServer Create(
         IPluginMessageSink? messages = null,
         Action<SandboxHostBuilder>? configureHost = null,
         SandboxPolicy? defaultPolicy = null,
         ExecutionMode executionMode = ExecutionMode.Auto,
         Action<SubscriptionDeliveryFault>? onSubscriptionFault = null,
-        Action<ResultHookFault>? onResultHookFault = null)
+        Action<ResultHookFault>? onResultHookFault = null,
+        PluginSessionOptions? sessionOptions = null)
     {
         if (!Enum.IsDefined(executionMode))
         {
@@ -91,7 +110,14 @@ public sealed partial class PluginServer : IDisposable
             .WithFuel(100_000)
             .WithMaxHostCalls(1_000)
             .Build();
-        return new PluginServer(host, defaultPolicy, messages, executionMode, onSubscriptionFault, onResultHookFault);
+        return new PluginServer(
+            host,
+            defaultPolicy,
+            messages,
+            executionMode,
+            onSubscriptionFault,
+            onResultHookFault,
+            sessionOptions);
     }
 
     public LiveValue<T> BindValue<T>(string name, T initialValue)
@@ -134,31 +160,6 @@ public sealed partial class PluginServer : IDisposable
         SandboxPolicy? policy = null,
         CancellationToken cancellationToken = default)
         => InstallServerExtensionCoreAsync(package, policy, owner: null, cancellationToken);
-
-    /// <summary>
-    /// Creates a new ownership session. Every kernel installed through the session is tagged with it
-    /// as the owner, so no other session can replace or mutate it; disposing the session revokes and
-    /// unregisters the kernels it owns. Use one session per untrusted connection.
-    /// </summary>
-    public PluginSession CreateSession()
-    {
-        ThrowIfDisposed();
-        return new PluginSession(this);
-    }
-
-    /// <summary>
-    /// Creates an ownership session bound to a host-owned <paramref name="capabilitySession"/>, typically
-    /// the session of the authenticated connection or worker. Installs through it are rejected unless the
-    /// manifest plugin id equals the bound identity, and a shared capability policy must belong to the same
-    /// identity and policy snapshot. Installed kernels authorize with this session, so revoking it stops them.
-    /// Installs with a shared capability policy are accepted only through a bound session.
-    /// </summary>
-    public PluginSession CreateSession(DotBoxD.Capabilities.CapabilitySession capabilitySession)
-    {
-        ArgumentNullException.ThrowIfNull(capabilitySession);
-        ThrowIfDisposed();
-        return new PluginSession(this, capabilitySession);
-    }
 
     public bool Uninstall(string pluginId)
     {

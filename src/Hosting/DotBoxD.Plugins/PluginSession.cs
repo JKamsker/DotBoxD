@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Plugins.Kernel;
+using DotBoxD.Plugins.Runtime;
 
 namespace DotBoxD.Plugins;
 
@@ -19,12 +20,17 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
     // Copy of _ownedInstallIds published after every change, so ownership checks never wait behind an install that
     // holds _gate while it validates and prepares a package.
     private HashSet<string> _ownedSnapshot = new(StringComparer.Ordinal);
+    private readonly PluginSessionInstallLimiter? _limiter;
     private int _disposed;
 
-    internal PluginSession(PluginServer server, DotBoxD.Capabilities.CapabilitySession? capabilitySession = null)
+    internal PluginSession(
+        PluginServer server,
+        DotBoxD.Capabilities.CapabilitySession? capabilitySession,
+        PluginSessionOptions? options)
     {
         _server = server;
         CapabilitySession = capabilitySession;
+        _limiter = options is { HasLimits: true } ? new PluginSessionInstallLimiter(options) : null;
     }
 
     /// <summary>
@@ -163,22 +169,51 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
         }
     }
 
+    // Refuses an install past this session's PluginSessionOptions limits before anything is validated or compiled.
+    // Callers hold _gate.
+    private void AdmitInstall(PluginPackage package, bool staged)
+    {
+        if (_limiter is null)
+        {
+            return;
+        }
+
+        // Prune first so kernels the host removed, or that were revoked, no longer hold a slot.
+        PruneUnregisteredInstallIds();
+        _limiter.Admit(_ownedInstallIds.Count, () => ReplacesOwnedKernel(package), staged);
+    }
+
+    // Whether installing the package retires a kernel this session owns: a non-local-terminal package whose plugin id
+    // is currently held by this session. A malformed package is never a replacement; validation rejects it later.
+    private bool ReplacesOwnedKernel(PluginPackage package)
+    {
+        var manifest = package.Manifest;
+        return manifest?.PluginId is { } pluginId &&
+               manifest.Subscriptions is { } subscriptions &&
+               !subscriptions.Any(static subscription => subscription is null) &&
+               !LocalTerminalIdentity.IsLocalTerminal(manifest) &&
+               _server.Kernels.TryGetCurrent(pluginId, out var current) &&
+               ReferenceEquals(current.OwnerId, this) &&
+               _ownedInstallIds.Contains(current.InstallId);
+    }
+
     // Callers hold _gate.
     private void TrackOwnedInstall(InstalledKernel kernel)
     {
         _ownedInstallIds.Add(kernel.InstallId);
-        PruneUnregisteredInstallIds();
+        _server.Kernels.RemoveUnregistered(_ownedInstallIds);
+        PublishOwned();
     }
 
     // Drops ids whose kernels are no longer registered (displaced by a same-id reinstall or promotion, or removed by
-    // the host) so the owned set does not grow with every hot-replace. Callers hold _gate.
+    // the host) so the owned set does not grow with every hot-replace. Costs one pass over this session's own ids,
+    // not a copy of the server registry. Callers hold _gate.
     private void PruneUnregisteredInstallIds()
     {
-        var registered = _server.Kernels.Snapshot()
-            .Select(static kernel => kernel.InstallId)
-            .ToHashSet(StringComparer.Ordinal);
-        _ownedInstallIds.RemoveWhere(installId => !registered.Contains(installId));
-        PublishOwned();
+        if (_server.Kernels.RemoveUnregistered(_ownedInstallIds) > 0)
+        {
+            PublishOwned();
+        }
     }
 
     // Callers hold _gate.

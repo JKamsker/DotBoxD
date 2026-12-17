@@ -174,6 +174,8 @@ public int ReadInt32()
 public int ReadListHeader()
 public int ReadMapHeader()
 public int ReadRecordHeader()
+public int? MaxInstallAttempts { get; init; }
+public int? MaxOwnedKernels { get; init; }
 public interface IErasedPluginEventAdapter
 public interface ILiveSetting
 public interface IServerExtensionClientRegistry :
@@ -230,8 +232,10 @@ public PluginExecutionObservation? LastExecution => _executionObserver.Last
 public PluginManifest Manifest { get; }
 public PluginPackage Package { get; }
 public PluginServer RegisterEventAdapter<TEvent>(IPluginEventAdapter<TEvent> adapter)
+public PluginSession CreateSession( DotBoxD.Capabilities.CapabilitySession capabilitySession, PluginSessionOptions options)
 public PluginSession CreateSession()
 public PluginSession CreateSession(DotBoxD.Capabilities.CapabilitySession capabilitySession)
+public PluginSession CreateSession(PluginSessionOptions options)
 public readonly record struct EventIndexStats(long Considered, long Prefiltered, long Dispatched)
 public readonly record struct KernelExecutionUsage(long Executions, long Failures, TimeSpan ExecutionTime)
 public readonly record struct KernelWireTerminal( KernelWireKind Kind, string? CallbackSubscriptionId, Type? ResultType, int Priority)
@@ -516,6 +520,7 @@ public sealed class LiveContext<T> where T : class
 public sealed class LiveSettingStore
 public sealed class LiveValue<T> : ICoercibleLiveSetting
 public sealed class PluginEventAdapterRegistry
+public sealed class PluginSessionOptions
 public sealed class RemoteHookRegistry
 public sealed class RemoteLocalHandlerRegistry
 public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
@@ -594,7 +599,8 @@ public static PluginPackage Create( PluginManifest manifest, SandboxModule modul
 public static PluginPackage Import(string json)
 public static PluginPackage Resolve(Type kernelType)
 public static PluginPackage Resolve<TKernel>() where TKernel : class => Resolve(typeof(TKernel))
-public static PluginServer Create( IPluginMessageSink? messages = null, Action<SandboxHostBuilder>? configureHost = null, SandboxPolicy? defaultPolicy = null, ExecutionMode executionMode = ExecutionMode.Auto, Action<SubscriptionDeliveryFault>? onSubscriptionFault = null, Action<ResultHookFault>? onResultHookFault = null)
+public static PluginServer Create( IPluginMessageSink? messages = null, Action<SandboxHostBuilder>? configureHost = null, SandboxPolicy? defaultPolicy = null, ExecutionMode executionMode = ExecutionMode.Auto, Action<SubscriptionDeliveryFault>? onSubscriptionFault = null, Action<ResultHookFault>? onResultHookFault = null, PluginSessionOptions? sessionOptions = null)
+public static PluginServer Create( IPluginMessageSink? messages, Action<SandboxHostBuilder>? configureHost, SandboxPolicy? defaultPolicy, ExecutionMode executionMode, Action<SubscriptionDeliveryFault>? onSubscriptionFault, Action<ResultHookFault>? onResultHookFault)
 public static PluginServer Create( IPluginMessageSink? messages, Action<SandboxHostBuilder>? configureHost, SandboxPolicy? defaultPolicy, ExecutionMode executionMode, Action<SubscriptionDeliveryFault>? onSubscriptionFault)
 public static ResultHookDispatchOptions<TResult> Default { get; } = new()
 public static ResultHookDispatchOptions<TResult> FailClosedAfter(TimeSpan timeout, TResult result)

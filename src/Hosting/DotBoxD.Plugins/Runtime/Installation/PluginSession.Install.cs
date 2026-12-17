@@ -22,6 +22,7 @@ public sealed partial class PluginSession
         try
         {
             ThrowIfDisposed();
+            AdmitInstall(package, staged: false);
             var kernel = await _server.InstallOwnedAsync(this, package, policy, cancellationToken).ConfigureAwait(false);
             TrackOwnedInstall(kernel);
             return kernel;
@@ -48,6 +49,7 @@ public sealed partial class PluginSession
         try
         {
             ThrowIfDisposed();
+            AdmitInstall(package, staged: false);
             var kernel = await _server.InstallOwnedServerExtensionAsync(this, package, policy, cancellationToken).ConfigureAwait(false);
             TrackOwnedInstall(kernel);
             return kernel;
@@ -149,6 +151,7 @@ public sealed partial class PluginSession
             // same gate, so it cannot interleave between the install and the wire to revoke the kernel out from
             // under us (it tears the kernel down only after we release), and the incumbent is displaced only once
             // wiring has succeeded.
+            AdmitInstall(package, staged: true);
             staged = await _server.InstallOwnedStagedAsync(this, package, installPolicy, cancellationToken)
                 .ConfigureAwait(false);
             TrackOwnedInstall(staged);
@@ -252,6 +255,7 @@ public sealed partial class PluginSession
         try
         {
             ThrowIfDisposed();
+            AdmitInstall(package, staged: true);
             var kernel = await _server.InstallOwnedStagedAsync(this, package, policy, cancellationToken).ConfigureAwait(false);
             TrackOwnedInstall(kernel);
             return kernel;
