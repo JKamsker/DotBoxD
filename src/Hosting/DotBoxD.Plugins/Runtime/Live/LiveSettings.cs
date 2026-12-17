@@ -234,7 +234,7 @@ public sealed class LiveSettingStore
         ArgumentNullException.ThrowIfNull(name);
         return _settings.TryGetValue(name, out var setting)
             ? setting
-            : throw new KeyNotFoundException($"Live setting '{name}' is not registered.");
+            : throw new KeyNotFoundException($"Live setting '{(name.Length <= 64 ? name : name[..64] + "...")}' is not registered.");
     }
 
     private sealed class LiveSettingSlot(LiveSettingDefinition definition, object? value, int maxStringLength)

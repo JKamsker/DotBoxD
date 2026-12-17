@@ -95,6 +95,10 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     /// and returns the per-connection object surfaced by <see cref="Connected"/>. The session is disposed
     /// automatically when the peer disconnects or the host is stopped/disposed. A <see langword="null"/>
     /// <paramref name="options"/> uses a bounded inbound profile suited to an untrusted plugin peer.
+    /// Non-null <paramref name="options"/> replace that profile entirely; nothing is merged. Set
+    /// <see cref="RpcPeerOptions.MaxInboundDecodedElements"/>, <see cref="RpcPeerOptions.MaxProtocolErrorsPerSecond"/>,
+    /// <see cref="RpcPeerOptions.InboundDrainTimeout"/> and the inbound queue limits yourself, or an untrusted plugin
+    /// runs without them.
     /// </summary>
     public static Task<PluginConnectionHost<TConnection>> StartAsync(
         PluginServer server,
@@ -115,6 +119,10 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     /// form, so a host is not locked to named pipes. Same per-connection lifecycle as the pipe overload;
     /// <see cref="PipeName"/> is empty. A <see langword="null"/> <paramref name="options"/> uses the same bounded
     /// inbound profile as the pipe overload.
+    /// Non-null <paramref name="options"/> replace that profile entirely; nothing is merged. Set
+    /// <see cref="RpcPeerOptions.MaxInboundDecodedElements"/>, <see cref="RpcPeerOptions.MaxProtocolErrorsPerSecond"/>,
+    /// <see cref="RpcPeerOptions.InboundDrainTimeout"/> and the inbound queue limits yourself, or an untrusted plugin
+    /// runs without them.
     /// </summary>
     public static Task<PluginConnectionHost<TConnection>> StartAsync(
         PluginServer server,

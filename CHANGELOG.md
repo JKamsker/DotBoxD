@@ -181,6 +181,13 @@ Services, Kernels, and Pushdown.
   `MaxProtocolErrorsPerSecond`), and an over-budget `IAsyncEnumerable` item faults its stream, asks the sender to
   stop, and is reported as a protocol error, in both cases before anything is decoded. A plugin can no longer bypass
   the budget by expanding a reply to a call the host makes into it, or a stream item, instead of a request.
+- **A decoded-element budget can no longer be silently unenforced:** `RpcPeer.Over` throws `ArgumentException` when
+  `MaxInboundDecodedElements` is set but the serializer does not implement `IPayloadElementBudget`. Before, the
+  limit was skipped without notice. `PluginConnectionHost` now documents that non-null options replace its plugin
+  profile rather than adding to it, so a host passing its own options must restate the untrusted-peer limits.
+- **Remote error text is bounded:** the message and type of an error a remote peer reports (a failed call, a failed
+  stream) are cut to 256 characters before they become a `RemoteServiceException`, the same cut this peer applies
+  to the errors it sends. A peer can no longer push megabytes of text into the host's exceptions, logs and traces.
 - **Protocol-violation floods disconnect:** `RpcPeerOptions.MaxProtocolErrorsPerSecond` counts malformed or rejected
   frames, cancels for unknown requests, unsolicited responses, and frames for unknown streams; past the limit the
   read loop fails and the peer disconnects (raising `Disconnected`). Off by default; 256/s in the plugin profile.

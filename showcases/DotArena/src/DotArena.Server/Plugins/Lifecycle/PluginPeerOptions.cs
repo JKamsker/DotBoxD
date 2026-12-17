@@ -12,6 +12,9 @@ namespace DotArena.Server.Plugins.Lifecycle;
 /// </summary>
 internal static class PluginPeerOptions
 {
+    /// <summary>Collection elements one plugin request, response or stream item may declare.</summary>
+    public const long MaxDecodedElements = 64 * 1024;
+
     public static RpcPeerOptions Create(string plugin, ArenaMetrics metrics) => new()
     {
         RequestTimeout = Timeout.InfiniteTimeSpan,
@@ -25,6 +28,12 @@ internal static class PluginPeerOptions
         MaxConcurrentInboundDispatch = 8,
         // One worker process per supervisor: a second connection on the pipe is refused.
         MaxAcceptedPeers = 1,
+        // Passing options replaces DotBoxD's plugin profile rather than adding to it, so its untrusted-peer limits are
+        // restated here: a decoded-size budget per request, response and stream item; a disconnect after a flood of
+        // protocol errors; and a bounded wait for handlers that ignore cancellation when the plugin goes away.
+        MaxInboundDecodedElements = MaxDecodedElements,
+        MaxProtocolErrorsPerSecond = 256,
+        InboundDrainTimeout = TimeSpan.FromSeconds(5),
         ExceptionTransformer = ex =>
         {
             metrics.Fault(plugin + " rpc", ex.GetType().Name + ": " + ex.Message);

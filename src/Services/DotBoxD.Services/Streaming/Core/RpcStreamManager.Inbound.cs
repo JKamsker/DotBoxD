@@ -213,9 +213,7 @@ internal sealed partial class RpcStreamManager
 
         return TryCompleteInbound(
             streamId,
-            new RemoteServiceException(
-                response.ErrorMessage ?? "Remote stream failed.",
-                response.ErrorType ?? "Unknown"));
+            RpcErrors.FromRemote(response.ErrorMessage, response.ErrorType, "Remote stream failed."));
     }
 
     public void RemoveInbound(int streamId) => AbortInbound(streamId);

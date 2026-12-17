@@ -1,3 +1,4 @@
+using DotBoxD.Services.Diagnostics;
 using System.Threading.Tasks.Sources;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Protocol;
@@ -89,9 +90,7 @@ internal sealed class PendingValueTaskUnaryResponse<TResponse> :
             {
                 if (!response.IsSuccess)
                 {
-                    throw new RemoteServiceException(
-                        response.ErrorMessage ?? "Unknown error",
-                        response.ErrorType ?? "Unknown");
+                    throw RpcErrors.FromRemote(response.ErrorMessage, response.ErrorType, "Unknown error");
                 }
 
                 if (response.Stream is not null)

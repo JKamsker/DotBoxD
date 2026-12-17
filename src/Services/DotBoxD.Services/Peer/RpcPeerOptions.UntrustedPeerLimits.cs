@@ -35,7 +35,8 @@ public sealed partial class RpcPeerOptions
     /// <see cref="Exceptions.ServiceProtocolException"/>, and an over-budget stream item faults its stream; each
     /// counts toward <see cref="MaxProtocolErrorsPerSecond"/>. Wire-byte limits alone do not bound decoded size:
     /// one-byte elements let a frame expand into millions of objects. <see langword="null"/> (the default)
-    /// disables the check; serializers without the capability are never checked.
+    /// disables the check. Creating a peer with a limit set and a serializer that does not implement the
+    /// capability throws, so the limit is never silently unenforced.
     /// </summary>
     public long? MaxInboundDecodedElements
     {

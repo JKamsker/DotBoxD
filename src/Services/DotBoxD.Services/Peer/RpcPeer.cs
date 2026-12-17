@@ -105,6 +105,14 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
                 nameof(options));
         }
 
+        // A budget the serializer cannot measure would silently not be enforced; refuse instead of running unbounded.
+        if (options.MaxInboundDecodedElements is not null && serializer is not IPayloadElementBudget)
+        {
+            throw new ArgumentException(
+                "MaxInboundDecodedElements is set, but the serializer does not implement IPayloadElementBudget.",
+                nameof(options));
+        }
+
         return new RpcPeer(channel, serializer, options);
     }
 

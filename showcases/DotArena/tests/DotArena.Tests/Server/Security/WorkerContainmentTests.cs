@@ -1,3 +1,6 @@
+using DotArena.Server.Operator;
+using DotArena.Server.Plugins.Lifecycle;
+
 namespace DotArena.Tests.Server.Security;
 
 // Cheap direct world calls and the worker process itself are bounded too: their host time feeds the cost guard,
@@ -28,5 +31,17 @@ public sealed class WorkerContainmentTests
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => world.Dots.NearbyAsync("a", 500).AsTask());
         Assert.Equal(0, fixture.Metrics.For("perks").HostCallTicks);
+    }
+
+    [Fact]
+    public void Plugin_connections_keep_dotboxds_untrusted_peer_limits()
+    {
+        // Passing options replaces DotBoxD's plugin profile, so the host must restate these itself.
+        var options = PluginPeerOptions.Create("perks", new ArenaMetrics());
+
+        Assert.Equal(PluginPeerOptions.MaxDecodedElements, options.MaxInboundDecodedElements);
+        Assert.NotNull(options.MaxProtocolErrorsPerSecond);
+        Assert.NotEqual(Timeout.InfiniteTimeSpan, options.InboundDrainTimeout);
+        Assert.False(options.DisableInboundRequestCancellation);
     }
 }
