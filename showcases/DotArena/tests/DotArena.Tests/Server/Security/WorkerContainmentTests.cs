@@ -36,12 +36,16 @@ public sealed class WorkerContainmentTests
     [Fact]
     public void Plugin_connections_keep_dotboxds_untrusted_peer_limits()
     {
-        // Passing options replaces DotBoxD's plugin profile, so the host must restate these itself.
+        // Passing options replaces DotBoxD's plugin profile, so the host derives its options from that profile.
         var options = PluginPeerOptions.Create("perks", new ArenaMetrics());
+        var profile = DotBoxD.Pushdown.Services.PluginPeerOptions.CreateDefault();
 
-        Assert.Equal(PluginPeerOptions.MaxDecodedElements, options.MaxInboundDecodedElements);
-        Assert.NotNull(options.MaxProtocolErrorsPerSecond);
-        Assert.NotEqual(Timeout.InfiniteTimeSpan, options.InboundDrainTimeout);
+        Assert.Equal(profile.MaxInboundDecodedElements, options.MaxInboundDecodedElements);
+        Assert.Equal(profile.MaxProtocolErrorsPerSecond, options.MaxProtocolErrorsPerSecond);
+        Assert.Equal(profile.InboundDrainTimeout, options.InboundDrainTimeout);
+        Assert.Equal(profile.MaxInboundStreamBufferedBytes, options.MaxInboundStreamBufferedBytes);
+        Assert.Equal(profile.MaxInboundStreamsPerPeer, options.MaxInboundStreamsPerPeer);
         Assert.False(options.DisableInboundRequestCancellation);
+        Assert.Equal(1, options.MaxAcceptedPeers);
     }
 }

@@ -44,7 +44,13 @@ public sealed class ArenaRuntime : IAsyncDisposable
             defaultPolicy: SandboxPolicyBuilder.Create().WithFuel(100_000).WithMaxHostCalls(100).Build(),
             executionMode: ExecutionMode.Compiled,
             onSubscriptionFault: f => Metrics.Fault("subscription " + f.EventType.Name, f.Exception.Message),
-            onResultHookFault: f => Metrics.Fault("result hook " + f.EventType.Name, f.Exception.Message));
+            onResultHookFault: f => Metrics.Fault("result hook " + f.EventType.Name, f.Exception.Message),
+            // ArenaControlService enforces these first with its own messages; the framework limits are the backstop.
+            sessionOptions: new PluginSessionOptions
+            {
+                MaxOwnedKernels = Limits.MaxKernelsPerSession,
+                MaxInstallAttempts = Limits.MaxInstallAttemptsPerSession
+            });
         KernelWiring.RegisterEvents(Server);
         perkRules.Attach(Server, Owners);
 

@@ -338,6 +338,14 @@ plain framework API:
 - **Untrusted peers could cost unbounded work.** DotBoxD now has a decoded-element budget per request, disconnects
   peers that keep sending invalid messages, requires each frame to arrive within a deadline, and stops a
   disconnect from waiting forever on stuck handlers. Plugin connections turn all of these on.
+- **A host passing its own peer options lost the plugin profile.** Options replace `PluginConnectionHost`'s
+  untrusted-peer limits rather than adding to them, and DotArena's own options had dropped the decoded-element
+  budget, the protocol-error disconnect and the bounded drain. The profile is now public
+  (`PluginPeerOptions.CreateDefault()`) and DotArena derives its options from it.
+- **Streams could pin host memory.** A plugin could declare streams on any request and fill their credit windows
+  (up to 64 GiB). Stream declarations must now match the called method, and buffered stream bytes are bounded per
+  connection. A plugin session can also be capped in kernels and install attempts (`PluginSessionOptions`); DotArena
+  sets both as a backstop to its own limits.
 - **Many kernels evicted each other's compiled code.** Installed kernels compile at install and keep their
   compiled code outside the shared cache; the host's execution mode always wins over the package's.
 - **Live settings could hold arbitrary data.** String values are capped by the policy's `MaxStringLength`, and a
