@@ -63,6 +63,32 @@ public sealed class UiRecordStorageAttributeIdentitySurpriseTests
         Assert.Empty(result.Result.GeneratedTrees);
     }
 
+    [Fact]
+    public void Framework_sequential_layout_attribute_allows_local_dto()
+    {
+        var result = Generate(
+            """
+            using DotBoxD.UI.Authoring;
+            using System.Runtime.InteropServices;
+
+            [StructLayout(LayoutKind.Sequential)]
+            public struct Box
+            {
+                public int Value;
+                public Box(int value) => Value = value;
+            }
+
+            public static partial class Counter
+            {
+                [UiLocalHandler] public static int Make(int value) => new Box(value).Value;
+            }
+            """);
+
+        Assert.Empty(result.Compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Id == "DBXU001");
+        Assert.Contains(result.Result.GeneratedTrees, tree => tree.ToString().Contains("MakeUiKernel", StringComparison.Ordinal));
+    }
+
     private static MetadataReference ForeignStructLayoutReference()
     {
         var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
