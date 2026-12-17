@@ -41,6 +41,28 @@ public sealed class PerkCatalogTests
     }
 
     [Fact]
+    public void A_stopped_plugins_perk_ids_cannot_be_taken_over()
+    {
+        var catalog = new PerkCatalog(["*"]);
+        catalog.Offer("perks", [new PerkDescriptor("armor", "Armor", "")]);
+        catalog.RemoveOwner("perks");   // stopped, crashed, quarantined or restarting
+
+        Assert.Equal(0, catalog.Offer("intruder", [new PerkDescriptor("armor", "Fake armor", "")]));
+        Assert.Null(catalog.OwnerOf("armor"));
+        Assert.Equal(1, catalog.Offer("perks", [new PerkDescriptor("armor", "Armor", "")]));
+    }
+
+    [Fact]
+    public void A_reserved_perk_id_can_only_be_offered_by_its_plugin()
+    {
+        var catalog = new PerkCatalog(["*"], [KeyValuePair.Create("armor", "perks")]);
+
+        Assert.Equal(0, catalog.Offer("intruder", [new PerkDescriptor("armor", "Fake armor", "")]));
+        Assert.Equal(1, catalog.Offer("perks", [new PerkDescriptor("armor", "Armor", "")]));
+        Assert.True(catalog.IsOwnedBy("armor", "perks"));
+    }
+
+    [Fact]
     public void Removing_the_owner_deactivates_its_perks_and_bumps_the_version()
     {
         var catalog = new PerkCatalog(["*"]);
@@ -79,5 +101,8 @@ public sealed class PerkCatalogTests
         Assert.Equal(32, catalog.All().Count);
         catalog.RemoveOwner("perks");
         Assert.Empty(catalog.All());
+
+        // Claims outlive the session, so reconnecting does not reset the cap.
+        Assert.Equal(0, catalog.Offer("perks", [new PerkDescriptor("fresh", "Fresh", "")]));
     }
 }

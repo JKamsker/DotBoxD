@@ -14,12 +14,17 @@ public sealed partial class PerkCatalog
     private readonly Dictionary<string, (string Owner, PerkDescriptor Perk)> _offered = new(StringComparer.Ordinal);
     private readonly HashSet<string> _approved;
     private readonly bool _approveAll;
+    private readonly NameClaims _claims;
     private int _version;
 
-    public PerkCatalog(IEnumerable<string> approvedPerks)
+    /// <summary>Creates the catalog. A perk id belongs to one plugin for the host's lifetime.</summary>
+    /// <param name="approvedPerks">Perk ids the operator pre-approves; <c>*</c> approves every offered perk.</param>
+    /// <param name="reserved">Perk ids that only the named plugin may offer (perk id to plugin name).</param>
+    public PerkCatalog(IEnumerable<string> approvedPerks, IEnumerable<KeyValuePair<string, string>>? reserved = null)
     {
         _approved = new HashSet<string>(approvedPerks, StringComparer.Ordinal);
         _approveAll = _approved.Remove("*");
+        _claims = new NameClaims(reserved, MaxPerksPerOwner);
     }
 
     /// <summary>Changes whenever the active perk list changes (clients resend the catalog).</summary>
@@ -31,23 +36,15 @@ public sealed partial class PerkCatalog
         var changed = false;
         lock (_gate)
         {
-            // A plugin owns at most MaxPerksPerOwner perks in total, however many times it offers new ones.
-            var owned = _offered.Count(p => p.Value.Owner == owner);
+            // A perk id belongs to one plugin for the host's lifetime, and a plugin claims at most MaxPerksPerOwner ids.
             foreach (var perk in perks.Take(MaxPerksPerOwner))
             {
-                if (!IsValid(perk) ||
-                    (_offered.TryGetValue(perk.Id, out var existing) && existing.Owner != owner))
+                if (!IsValid(perk) || !_claims.TryClaim(perk.Id, owner))
                 {
                     continue;
                 }
 
-                var isNew = existing.Owner is null;
-                if (isNew && owned >= MaxPerksPerOwner)
-                {
-                    continue;
-                }
-
-                owned += isNew ? 1 : 0;
+                var isNew = !_offered.TryGetValue(perk.Id, out var existing);
                 changed |= isNew || existing.Perk != perk;
                 _offered[perk.Id] = (owner, perk);
                 if (_approveAll)

@@ -13,10 +13,14 @@ namespace DotArena.Server.Plugins.State;
 /// human's attack.
 /// Intents are coalesced to the latest one per bot and handed to the world once per tick, so the host's work per
 /// tick is bounded by the number of bots, however often a plugin calls.
+/// A behavior name belongs to one plugin for the host's lifetime; <c>reserved</c> (behavior to plugin name) binds
+/// names before any plugin connects.
 /// </summary>
-public sealed partial class BotDirector(ArenaWorld world, SimulationGate gate, ArenaMetrics metrics)
+public sealed partial class BotDirector(
+    ArenaWorld world, SimulationGate gate, ArenaMetrics metrics, IEnumerable<KeyValuePair<string, string>>? reserved = null)
 {
     private readonly object _gate = new();
+    private readonly NameClaims _claims = new(reserved, MaxBehaviorsPerOwner);
     private readonly Dictionary<string, int> _desired = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _behaviorOwners = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Behavior, string Owner)> _bots = new(StringComparer.Ordinal);
@@ -59,23 +63,17 @@ public sealed partial class BotDirector(ArenaWorld world, SimulationGate gate, A
         {
             var accepted = 0;
             var changed = false;
-            var owned = _behaviorOwners.Count(b => b.Value == owner);
+            // A behavior belongs to one plugin for the host's lifetime, and a plugin claims at most MaxBehaviorsPerOwner.
             foreach (var behavior in behaviors.Take(MaxBehaviorsPerOwner))
             {
-                if (behavior is null || !BehaviorName().IsMatch(behavior))
+                if (behavior is null || !BehaviorName().IsMatch(behavior) || !_claims.TryClaim(behavior, owner))
                 {
                     continue;
                 }
 
-                var isNew = !_behaviorOwners.TryGetValue(behavior, out var current);
-                if ((isNew && owned < MaxBehaviorsPerOwner) || current == owner)
-                {
-                    owned += isNew ? 1 : 0;
-                    changed |= isNew;
-                    _behaviorOwners[behavior] = owner;
-                    _desired.TryAdd(behavior, 0);
-                    accepted++;
-                }
+                changed |= _behaviorOwners.TryAdd(behavior, owner);
+                _desired.TryAdd(behavior, 0);
+                accepted++;
             }
 
             // Re-offering the same behaviors is free: reconciling walks every bot under the lock the tick also takes.

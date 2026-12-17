@@ -109,6 +109,20 @@ public sealed class PluginAbuseTests
     }
 
     [Fact]
+    public async Task A_stopped_plugins_bot_behaviors_cannot_be_taken_over()
+    {
+        var fixture = await ServerFixture.CreateAsync(("a", 100, 100, 100));
+        fixture.Bots.SetDesired("hunter", 1);
+        Assert.Equal(1, fixture.Bots.RegisterBehaviors("bots", ["hunter"]));
+        fixture.Bots.RemoveOwner("bots");   // stopped, crashed, quarantined or restarting
+
+        Assert.Equal(0, fixture.Bots.RegisterBehaviors("intruder", ["hunter"]));
+        await fixture.Harness.StepAsync();
+        Assert.Empty(fixture.Bots.Assignments("intruder"));
+        Assert.Equal(1, fixture.Bots.RegisterBehaviors("bots", ["hunter"]));
+    }
+
+    [Fact]
     public async Task Registry_keeps_only_known_sensing_modes_and_rate_limits_log_lines()
     {
         var fixture = await ServerFixture.CreateAsync(("a", 100, 100, 100));

@@ -57,13 +57,20 @@ public sealed class PluginOptions
 
     public List<string> Grants { get; set; } = [];
 
+    /// <summary>Perk ids reserved for this plugin: no other plugin may offer them, even while this one is stopped.</summary>
+    public List<string> Perks { get; set; } = [];
+
+    /// <summary>Bot behaviors reserved for this plugin: no other plugin may register them, even while this one is stopped.</summary>
+    public List<string> Behaviors { get; set; } = [];
+
     public static IReadOnlyList<PluginOptions> Defaults { get; } =
     [
         new()
         {
             Name = "perks",
             Project = "DotArena.Plugins.Perks",
-            Grants = [ArenaCapabilities.DotHandle, ArenaCapabilities.DotNearby, ArenaCapabilities.DotPublic, ArenaCapabilities.ScanReveal]
+            Grants = [ArenaCapabilities.DotHandle, ArenaCapabilities.DotNearby, ArenaCapabilities.DotPublic, ArenaCapabilities.ScanReveal],
+            Perks = ["armor", "speedster", "rapid-strike", "piercing", "adrenaline", "scanner"]
         },
         new()
         {
@@ -73,7 +80,8 @@ public sealed class PluginOptions
             [
                 ArenaCapabilities.DotHandle, ArenaCapabilities.DotNearby, ArenaCapabilities.DotPublic,
                 ArenaCapabilities.BotSelf, ArenaCapabilities.BotSense, ArenaCapabilities.BotIntent
-            ]
+            ],
+            Behaviors = ["hunter", "coward", "opportunist"]
         }
     ];
 }
