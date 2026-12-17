@@ -23,7 +23,9 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
         var components = context.SyntaxProvider.ForAttributeWithMetadataName(
             "DotBoxD.UI.Authoring.UiRazorComponentAttribute",
             static (node, _) => node is TypeDeclarationSyntax,
-            static (ctx, _) => Describe(ctx))
+            static (ctx, _) => HasCanonicalComponentAttribute(ctx) ? Describe(ctx) : null)
+            .Where(static component => component is not null)
+            .Select(static (component, _) => component!)
             .WithTrackingName("UiRazorComponentModels");
         // Component models hold only equatable data; the Razor body binds against the current
         // compilation in this step instead of a symbol/compilation captured in the cached model.
@@ -44,11 +46,22 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
         });
     }
 
+    private static bool HasCanonicalComponentAttribute(GeneratorAttributeSyntaxContext context)
+        => GetCanonicalComponentAttribute(context) is not null;
+
+    private static AttributeData? GetCanonicalComponentAttribute(GeneratorAttributeSyntaxContext context)
+    {
+        var canonical = context.SemanticModel.Compilation.GetTypeByMetadataName(
+            "DotBoxD.UI.Authoring.UiRazorComponentAttribute");
+        return canonical is null ? null : context.Attributes.FirstOrDefault(attribute =>
+            SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, canonical));
+    }
+
     private static Component Describe(GeneratorAttributeSyntaxContext context)
     {
         var type = (INamedTypeSymbol)context.TargetSymbol;
         var syntax = (TypeDeclarationSyntax)context.TargetNode;
-        var attribute = context.Attributes[0];
+        var attribute = GetCanonicalComponentAttribute(context)!;
         var path = attribute.ConstructorArguments[0].Value as string ?? "";
         var render = GetRenderKind(type, context.SemanticModel.Compilation);
         var generationDisabled = attribute.NamedArguments.Any(a => a.Key == "GenerateRender" && a.Value.Value is false);
@@ -119,8 +132,12 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
     internal static bool GeneratesComponentImplementation(INamedTypeSymbol type, Compilation compilation)
         => IsSupportedContainer(type) && !HasRenderNameCollision(type, compilation) && GetRenderKind(type, compilation) == RenderKind.None &&
             type.GetAttributes().Any(attribute =>
-                attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiRazorComponentAttribute" &&
+                IsCanonicalComponentAttribute(attribute, compilation) &&
                 !attribute.NamedArguments.Any(argument => argument.Key == "GenerateRender" && argument.Value.Value is false));
+
+    private static bool IsCanonicalComponentAttribute(AttributeData attribute, Compilation compilation)
+        => compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiRazorComponentAttribute") is { } canonical &&
+            SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, canonical);
 
     private static bool IsSupportedContainer(INamedTypeSymbol type)
         => type.TypeKind == TypeKind.Class && !type.IsFileLocal && !type.IsStatic && !type.IsGenericType && type.ContainingType is null &&
