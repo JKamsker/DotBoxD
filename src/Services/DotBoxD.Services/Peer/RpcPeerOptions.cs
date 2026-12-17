@@ -49,8 +49,19 @@ public sealed partial class RpcPeerOptions
     public IServiceProvider? ServiceProvider { get; init; }
 
     public ICapabilityAuditSink? CapabilityAudit { get; init; }
-    /// <summary>Authenticated session used by inbound capability authorization.</summary>
-    public CapabilitySession? InboundCapabilitySession { get; init; }
+    /// <summary>
+    /// Authenticated session used by inbound capability authorization. Over an
+    /// <see cref="Transport.IAuthenticatedRpcChannel"/>, leaving it unset while configuring a policy, resolver or
+    /// authorizer uses the session the channel was authenticated for. With none of those configured, inbound calls
+    /// are not capability-checked: every service provided on the peer is callable by the remote side.
+    /// </summary>
+    public CapabilitySession? InboundCapabilitySession
+    {
+        get => _inboundCapabilitySession;
+        init => _inboundCapabilitySession = value;
+    }
+
+    private CapabilitySession? _inboundCapabilitySession;
     /// <summary>Host-owned policy for inbound calls and outbound rpc.callback grants.</summary>
     public CapabilityPolicy? InboundCapabilityPolicy { get; init; }
     /// <summary>Maps inbound service metadata to a capability id, or null to deny.</summary>

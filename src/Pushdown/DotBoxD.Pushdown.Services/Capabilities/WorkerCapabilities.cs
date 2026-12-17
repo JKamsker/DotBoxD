@@ -35,6 +35,12 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
         _broker = broker;
     }
 
+    /// <summary>
+    /// Peer options for serving this broker to its untrusted worker: capability-checked against the session, with
+    /// bounded inbound bytes, queue, concurrency and decoded size, a disconnect after a flood of protocol errors,
+    /// and a bounded wait for handlers when the worker goes away. Requires a serializer that implements
+    /// <see cref="DotBoxD.Services.Serialization.IPayloadElementBudget"/>, such as the MessagePack serializer.
+    /// </summary>
     public RpcPeerOptions CreatePeerOptions() => new()
     {
         InboundCapabilitySession = _context.Session,
@@ -43,6 +49,10 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
         MaxInboundBytes = 4_194_304,
         InboundQueueCapacity = 16,
         MaxConcurrentInboundDispatch = Math.Min(8, _context.Limits.MaxConcurrentOperations),
+        // Every operation takes strings or byte arrays, so a request declares only a handful of elements.
+        MaxInboundDecodedElements = 1024,
+        MaxProtocolErrorsPerSecond = 64,
+        InboundDrainTimeout = TimeSpan.FromSeconds(5),
         ExceptionTransformer = static _ => new RpcErrorInfo("Worker operation failed.", "WorkerOperationFailed")
     };
 

@@ -1,3 +1,6 @@
+using DotBoxD.Services.Serialization;
+using DotBoxD.Services.Transport;
+
 namespace DotBoxD.Services.Peer;
 
 // Limits that only matter when the remote peer is untrusted (for example a plugin process). Each defaults to
@@ -60,5 +63,41 @@ public sealed partial class RpcPeerOptions
             value,
             nameof(MaxProtocolErrorsPerSecond),
             "Maximum protocol errors per second must be greater than zero.");
+    }
+
+    // Checks these options against the channel and serializer a peer is created with, returning the options to use.
+    internal RpcPeerOptions ValidateFor(IRpcChannel channel, ISerializer serializer)
+    {
+        // A budget the serializer cannot measure would silently not be enforced; refuse instead of running unbounded.
+        if (_maxInboundDecodedElements is not null && serializer is not IPayloadElementBudget)
+        {
+            throw new ArgumentException(
+                "MaxInboundDecodedElements is set, but the serializer does not implement IPayloadElementBudget.",
+                "options");
+        }
+
+        if (channel is not IAuthenticatedRpcChannel { AuthenticatedSession: { } authenticated })
+        {
+            return this;
+        }
+
+        if (InboundCapabilitySession is { } session && !Equals(authenticated, session))
+        {
+            throw new ArgumentException(
+                "The peer options capability session differs from the session the channel was authenticated for.",
+                "options");
+        }
+
+        // Authorization configured without a session would deny every call; use the session the channel proved.
+        var authorizes = InboundCapabilityPolicy is not null || InboundCapabilityResolver is not null ||
+            InboundCapabilityAuthorizer is not null;
+        if (InboundCapabilitySession is not null || !authorizes)
+        {
+            return this;
+        }
+
+        var copy = (RpcPeerOptions)MemberwiseClone();
+        copy._inboundCapabilitySession = authenticated;
+        return copy;
     }
 }

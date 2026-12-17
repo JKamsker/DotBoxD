@@ -185,6 +185,13 @@ Services, Kernels, and Pushdown.
   `MaxInboundDecodedElements` is set but the serializer does not implement `IPayloadElementBudget`. Before, the
   limit was skipped without notice. `PluginConnectionHost` now documents that non-null options replace its plugin
   profile rather than adding to it, so a host passing its own options must restate the untrusted-peer limits.
+- **An authenticated worker channel lends its session to authorization:** over an `IAuthenticatedRpcChannel`, peer
+  options that configure a capability policy, resolver or authorizer without `InboundCapabilitySession` now
+  authorize against the session the channel was authenticated for, instead of denying every call. With no
+  authorization configured, every provided service stays callable; `IAuthenticatedRpcChannel` and
+  `InboundCapabilitySession` now say so explicitly.
+- **Worker capability brokers bound their peer:** `WorkerCapabilities.CreatePeerOptions` adds a decoded-element
+  budget, a protocol-error disconnect and a bounded drain wait to its existing byte, queue and concurrency limits.
 - **Remote error text is bounded:** the message and type of an error a remote peer reports (a failed call, a failed
   stream) are cut to 256 characters before they become a `RemoteServiceException`, the same cut this peer applies
   to the errors it sends. A peer can no longer push megabytes of text into the host's exceptions, logs and traces.
