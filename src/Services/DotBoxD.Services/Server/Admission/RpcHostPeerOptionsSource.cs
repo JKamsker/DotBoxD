@@ -45,7 +45,9 @@ internal sealed class RpcHostPeerOptionsSource
         }
 
         ct.ThrowIfCancellationRequested();
-        return await _factory(connection, ct).ConfigureAwait(false) ??
+        var options = await _factory(connection, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return options ??
             throw new InvalidOperationException("The per-connection peer options factory returned null.");
     }
 
