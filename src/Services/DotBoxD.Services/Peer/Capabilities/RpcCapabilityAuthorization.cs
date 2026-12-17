@@ -98,7 +98,8 @@ internal sealed class RpcCapabilityAuthorization
 
         var started = DateTimeOffset.UtcNow;
         var decision = TryAuthorize(request, dispatcher, session, resource);
-        var allowed = decision is { Allowed: true } &&
+        var allowed = !session.RevocationToken.IsCancellationRequested &&
+            decision is { Allowed: true } &&
             Equals(decision.Identity, session.Identity) &&
             decision.PolicyVersion == session.PolicyVersion;
         _audit?.Record(new CapabilityAuditEvent(started, Guid.NewGuid(), session.Identity, session.PolicyVersion,
