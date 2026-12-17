@@ -97,7 +97,8 @@ input and output, authenticated by a per-launch secret before any RPC is accepte
 selects:
 
 - `Required` (the default): every worker runs in the sandbox. If the machine fails the sandbox preflight the server
-  does not start, and a worker whose sandboxed launch fails is not started.
+  does not start. A failed sandboxed launch is retried once, still in the sandbox, and then the worker is not
+  started.
 - `Auto`: the host decides once, at startup. If the preflight passes it behaves exactly like `Required`; if not,
   every worker runs as a plain process and the operator page says so. A failed sandboxed launch is never retried as
   a plain process, so a plugin cannot escape the sandbox by failing its own startup.

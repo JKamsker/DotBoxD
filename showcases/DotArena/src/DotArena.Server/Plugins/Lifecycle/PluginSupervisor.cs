@@ -148,12 +148,28 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
         _stopped = SuperviseAsync(_connection, _worker);
     }
 
-    // The isolation mode was settled when the host started. With a sandbox, a failed launch fails the start: falling
-    // back to a plain process here would let a plugin escape the sandbox by failing its first startup on purpose.
-    private Task<(PluginWorker Worker, IRpcChannel Channel)> LaunchAsync(string dll)
-        => host.Isolation.Supervisor is { } sandbox
-            ? PluginWorker.LaunchIsolatedAsync(sandbox, Name, dll, host.Limits, OnOutput)
-            : PluginWorker.LaunchPlainAsync(Name, dll, host.Limits, OnOutput);
+    // The isolation mode was settled when the host started. With a sandbox, a failed launch never falls back to a
+    // plain process: that would let a plugin escape the sandbox by failing its first startup on purpose. A failed
+    // sandboxed launch is retried once, still sandboxed (a cold antivirus scan of the copied runtime can outlast the
+    // startup handshake), and then the start fails.
+    private async Task<(PluginWorker Worker, IRpcChannel Channel)> LaunchAsync(string dll)
+    {
+        if (host.Isolation.Supervisor is not { } sandbox)
+        {
+            return await PluginWorker.LaunchPlainAsync(Name, dll, host.Limits, OnOutput).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await PluginWorker.LaunchIsolatedAsync(sandbox, Name, dll, host.Limits, OnOutput).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not DotBoxD.Isolation.WorkerIsolationUnavailableException)
+        {
+            host.Metrics.Fault(Name, "sandboxed launch failed; retrying once in the sandbox: " + ex.Message);
+        }
+
+        return await PluginWorker.LaunchIsolatedAsync(sandbox, Name, dll, host.Limits, OnOutput).ConfigureAwait(false);
+    }
 
     private async Task SuperviseAsync(PluginConnectionHost<ArenaControlService> connection, PluginWorker worker)
     {

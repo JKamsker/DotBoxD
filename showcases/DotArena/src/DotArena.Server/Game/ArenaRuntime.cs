@@ -21,6 +21,8 @@ public sealed class ArenaRuntime : IAsyncDisposable
     public ArenaRuntime(ArenaConfig config, DotArenaOptions options)
     {
         Options = options;
+        // First, before anything that needs disposing: a machine without the required sandbox fails here.
+        Isolation = WorkerIsolation.Create(options.WorkerIsolation);
         Metrics = new ArenaMetrics();
         Gate = new SimulationGate();
         Hints = new ScanHints();
@@ -54,7 +56,6 @@ public sealed class ArenaRuntime : IAsyncDisposable
         KernelWiring.RegisterEvents(Server);
         perkRules.Attach(Server, Owners);
 
-        Isolation = WorkerIsolation.Create(options.WorkerIsolation);
         var context = new PluginHostContext(Server, Index, Services, Panels, Limits, Metrics, Gate, Isolation, Owners);
         Plugins = [.. options.EffectivePlugins().Select(p => new PluginSupervisor(
             context,

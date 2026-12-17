@@ -36,6 +36,12 @@ catch (DotBoxD.Isolation.WorkerIsolationUnavailableException ex)
     Console.Error.WriteLine("[dotarena] " + ex.Message);
     return 1;
 }
+catch (ArgumentException ex)
+{
+    // Invalid configuration, such as one perk id reserved for two plugins.
+    Console.Error.WriteLine("[dotarena] configuration error: " + ex.Message);
+    return 1;
+}
 
 await using var runtime = created;
 var adminToken = string.IsNullOrWhiteSpace(options.AdminToken)

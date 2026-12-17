@@ -79,7 +79,8 @@ public sealed class WorkerIsolationModeTests
 
         await Assert.ThrowsAsync<WorkerLaunchException>(plugin.StartAsync);
 
-        Assert.Equal(1, backend.Launches);
+        // One retry, and both attempts went to the sandbox backend: no plain process was started.
+        Assert.Equal(2, backend.Launches);
         Assert.NotEqual(PluginState.Running, plugin.State);
         Assert.NotEqual(PluginState.Starting, plugin.State);
         Assert.Null(plugin.ProcessId);
