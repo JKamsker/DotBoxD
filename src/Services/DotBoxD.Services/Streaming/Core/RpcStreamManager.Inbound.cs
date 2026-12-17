@@ -9,6 +9,7 @@ namespace DotBoxD.Services.Streaming.Core;
 internal sealed partial class RpcStreamManager
 {
     internal const string StreamItemOverBudgetMessage = "Stream item exceeds the inbound decoded element budget.";
+    internal const string StreamCreditExceededMessage = "Stream data arrived without granted credit.";
 
     public RpcStreamReceiver GetRegisteredInbound(RpcStreamHandle handle)
     {
@@ -30,7 +31,7 @@ internal sealed partial class RpcStreamManager
     }
 
     public RpcStreamReceiver RegisterInboundResponse(RpcStreamHandle handle, CancellationToken ct) =>
-        RegisterInbound(handle, ct);
+        RegisterInbound(handle, ct, claimed: true);
 
     public void RegisterInbound(RpcStreamHandle[]? handles, CancellationToken ct)
     {
@@ -41,7 +42,7 @@ internal sealed partial class RpcStreamManager
 
         if (handles.Length == 1)
         {
-            RegisterInbound(handles[0], ct);
+            RegisterInbound(handles[0], ct, claimed: false);
             return;
         }
 
@@ -56,7 +57,7 @@ internal sealed partial class RpcStreamManager
         {
             foreach (var handle in handles)
             {
-                RegisterInbound(handle, ct);
+                RegisterInbound(handle, ct, claimed: false);
                 registered.Add(handle.StreamId);
             }
         }
@@ -86,12 +87,12 @@ internal sealed partial class RpcStreamManager
             }
 
             receiver.Abort(new ServiceProtocolException("Inbound stream registration failed."));
-            // The sender already holds initial credit; ask it for the terminal frame that clears the tombstone.
+            // The sender may already hold initial credit; ask it for the terminal frame that clears the tombstone.
             SendCancelInBackground(streamId);
         }
     }
 
-    private RpcStreamReceiver RegisterInbound(RpcStreamHandle handle, CancellationToken ct)
+    private RpcStreamReceiver RegisterInbound(RpcStreamHandle handle, CancellationToken ct, bool claimed)
     {
         RpcStreamValidation.ValidateStreamId(handle.StreamId);
         RpcStreamValidation.ValidateKind(handle.Kind);
@@ -106,7 +107,7 @@ internal sealed partial class RpcStreamManager
                     $"Inbound stream id '{handle.StreamId}' is awaiting a terminal frame after local cancellation.");
             }
 
-            receiver = new RpcStreamReceiver(this, handle);
+            receiver = new RpcStreamReceiver(this, handle, _budget);
             if (!_receivers.TryAdd(handle.StreamId, receiver) &&
                 (!_receivers.TryGetValue(handle.StreamId, out var existing) ||
                  !existing.IsCompleted ||
@@ -118,7 +119,17 @@ internal sealed partial class RpcStreamManager
             Interlocked.Increment(ref _activeInboundCount);
         }
 
-        receiver.SendCreditBestEffort(WindowSize, ct);
+        // With an inbound stream byte bound, a request stream gets credit only when its handler claims it
+        // (RpcStreamingContext), so data for queued requests or never-read streams cannot pin memory.
+        if (_budget is null)
+        {
+            receiver.SendCreditBestEffort(WindowSize, ct);
+        }
+        else if (claimed)
+        {
+            receiver.ActivateCredit();
+        }
+
         return receiver;
     }
 
@@ -147,13 +158,15 @@ internal sealed partial class RpcStreamManager
     public bool TryAcceptItem(int streamId, Payload frame) => TryAcceptBudgetedItem(streamId, frame, out _);
 
     /// <summary>
-    /// Accepts an inbound stream item frame. <paramref name="overBudget"/> reports an item-stream frame that
-    /// declared more elements than the peer's decoded element budget: it is consumed without decoding and the
-    /// stream is faulted (and the sender asked to stop), so the caller only has to report the violation.
+    /// Accepts an inbound stream item frame. <paramref name="violation"/> reports a frame the remote peer was not
+    /// allowed to send: an item-stream frame that declared more elements than the peer's decoded element budget
+    /// (consumed without decoding; the stream is faulted and the sender asked to stop), or, under an inbound stream
+    /// byte bound, a chunk sent without granted credit (dropped; the stream is aborted). The caller only has to
+    /// report it.
     /// </summary>
-    public bool TryAcceptBudgetedItem(int streamId, Payload frame, out bool overBudget)
+    public bool TryAcceptBudgetedItem(int streamId, Payload frame, out string? violation)
     {
-        overBudget = false;
+        violation = null;
         if (!_receivers.TryGetValue(streamId, out var receiver))
         {
             return _canceledInbound.TryConsumeItem(streamId, frame);
@@ -164,13 +177,19 @@ internal sealed partial class RpcStreamManager
             receiver.Handle.Kind == RpcStreamKind.Items &&
             !budget.IsWithinElementBudget(frame.Memory.Slice(MessageFramer.HeaderSize), _maxItemElements))
         {
-            overBudget = true;
+            violation = StreamItemOverBudgetMessage;
             frame.Dispose();
             receiver.Fault(new ServiceProtocolException(StreamItemOverBudgetMessage));
             return true;
         }
 
         var result = receiver.TryAccept(frame);
+        if (result == RpcStreamAcceptResult.CreditExceeded)
+        {
+            violation = StreamCreditExceededMessage;
+            return true;
+        }
+
         return result is RpcStreamAcceptResult.Accepted or RpcStreamAcceptResult.Consumed or RpcStreamAcceptResult.Rejected ||
             _canceledInbound.TryConsumeItem(streamId, frame);
     }

@@ -142,6 +142,7 @@ public int? MaxAcceptedPeers { get; init; }
 public int? MaxProtocolErrorsPerSecond { get; init; }
 public interface IAuthenticatedRpcChannel : IRpcChannel
 public interface ICapabilityMetadataDispatcher
+public interface IInboundStreamMetadataDispatcher
 public interface IInstanceRegistry
 public interface INonStreamingServiceDispatcher
 public interface IPayloadElementBudget
@@ -163,6 +164,7 @@ public IRpcChannel? Connection => Volatile.Read(ref _disposed) == 0 ? _connectio
 public IServiceProvider? ServiceProvider { get; init; }
 public long? MaxInboundBytes { get; init; }
 public long? MaxInboundDecodedElements { get; init; }
+public long? MaxInboundStreamBufferedBytes { get; init; }
 public Memory<byte> GetMemory(int sizeHint = 0)
 public Memory<byte> Memory =>
 public MessageType MessageType { get; }
@@ -195,6 +197,8 @@ public RpcPeer Provide<TService>() where TService : class
 public RpcPeer Provide<TService>(TService implementation) where TService : class
 public RpcPeer Start()
 public RpcPeerEventArgs(RpcPeer peer)
+public RpcPeerOptions()
+public RpcPeerOptions(RpcPeerOptions source)
 public RpcProtocolErrorEventArgs( string remoteEndpoint, int messageId, MessageType messageType, string message, Exception? error)
 public RpcProtocolErrorEventArgs( string remoteEndpoint, int messageId, MessageType messageType, string message)
 public RpcReadErrorEventArgs(string remoteEndpoint, Exception error)

@@ -104,6 +104,8 @@ public sealed class ServicesGeneratorTypeNameContractTests
                 GlobalTypeName(typeof(ICapabilityMetadataDispatcher)),
             [nameof(ServicesGeneratorTypeNames.GlobalNonStreamingServiceDispatcher)] =
                 GlobalTypeName(typeof(INonStreamingServiceDispatcher)),
+            [nameof(ServicesGeneratorTypeNames.GlobalInboundStreamMetadataDispatcher)] =
+                GlobalTypeName(typeof(IInboundStreamMetadataDispatcher)),
             [nameof(ServicesGeneratorTypeNames.GlobalSerializer)] = GlobalTypeName(typeof(ISerializer)),
             [nameof(ServicesGeneratorTypeNames.GlobalRpcStreamAttachment)] = GlobalTypeName(typeof(RpcStreamAttachment)),
             [nameof(ServicesGeneratorTypeNames.GlobalRpcStreamingContext)] = GlobalTypeName(typeof(RpcStreamingContext)),

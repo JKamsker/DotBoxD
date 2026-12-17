@@ -11,6 +11,15 @@ public sealed partial class RpcPeerOptions
     private TimeSpan _inboundDrainTimeout = Timeout.InfiniteTimeSpan;
     private long? _maxInboundDecodedElements;
     private int? _maxProtocolErrorsPerSecond;
+    private long? _maxInboundStreamBufferedBytes;
+
+    private void CopyUntrustedPeerLimits(RpcPeerOptions source)
+    {
+        _inboundDrainTimeout = source._inboundDrainTimeout;
+        _maxInboundDecodedElements = source._maxInboundDecodedElements;
+        _maxProtocolErrorsPerSecond = source._maxProtocolErrorsPerSecond;
+        _maxInboundStreamBufferedBytes = source._maxInboundStreamBufferedBytes;
+    }
 
     /// <summary>
     /// How long peer teardown (remote close, <see cref="RpcPeer.DisposeAsync"/>) waits for in-flight inbound
@@ -48,6 +57,32 @@ public sealed partial class RpcPeerOptions
             value,
             nameof(MaxInboundDecodedElements),
             "Maximum inbound decoded elements must be greater than zero.");
+    }
+
+    /// <summary>
+    /// Bound on inbound stream data (request stream arguments and response streams of outbound calls) this peer
+    /// holds for the remote side: chunks buffered but not yet consumed, plus credit granted for chunks still to
+    /// arrive. Stream credit counts chunks, not bytes, so each granted credit reserves one maximum-size frame
+    /// (<see cref="Protocol.MessageFramer.MaxMessageSize"/>) until its chunk arrives; the chunk's actual frame size
+    /// then stays reserved until it is consumed. At the bound, credit is withheld — backpressure, never dropped
+    /// data. Read-ahead credit is granted only while it fits; a reader waiting on an empty stream may take one more
+    /// frame while the reservation is at or under the bound, so a handler reading its streams one after another
+    /// cannot deadlock and the total never exceeds this bound plus one maximum-size frame. With a bound set, a
+    /// request's streams also get no credit until its handler claims them, so requests waiting in the inbound queue
+    /// cannot pin stream memory, and data sent without credit is dropped (aborting the stream) and counts toward
+    /// <see cref="MaxProtocolErrorsPerSecond"/>. Streams holding credit idle or holding unread data slow other
+    /// streams to one chunk at a time, so leave room for the read-ahead you want (each credit reserves a maximum-size
+    /// frame). <see langword="null"/> (the default) disables the bound: every stream gets its full credit window at
+    /// registration, as earlier releases did, which lets a remote peer pin up to
+    /// <see cref="MaxInboundStreamsPerPeer"/> × 4 maximum-size frames.
+    /// </summary>
+    public long? MaxInboundStreamBufferedBytes
+    {
+        get => _maxInboundStreamBufferedBytes;
+        init => _maxInboundStreamBufferedBytes = RpcPeerOptionGuards.RequirePositiveOrNull(
+            value,
+            nameof(MaxInboundStreamBufferedBytes),
+            "Maximum inbound stream buffered bytes must be greater than zero.");
     }
 
     /// <summary>

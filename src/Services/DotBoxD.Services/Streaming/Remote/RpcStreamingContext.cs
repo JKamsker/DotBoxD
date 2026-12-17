@@ -212,13 +212,22 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
         RpcStreamValidation.ValidateHandleArgument(handle, nameof(handle));
         EnsureKind(handle, expected);
 
+        RpcStreamReceiver receiver;
+        ISerializer serializer;
+        CancellationToken ct;
         lock (_gate)
         {
             EnsureDispatchActive();
             _ct.ThrowIfCancellationRequested();
             ClaimDeclaredInbound(handle);
-            return (_streams!.GetRegisteredInbound(handle), _serializer!, _ct);
+            receiver = _streams!.GetRegisteredInbound(handle);
+            serializer = _serializer!;
+            ct = _ct;
         }
+
+        // Credit (when a byte bound defers it until the claim) is sent outside the context lock.
+        receiver.ActivateCredit();
+        return (receiver, serializer, ct);
     }
 
     private void ClaimDeclaredInbound(RpcStreamHandle handle)

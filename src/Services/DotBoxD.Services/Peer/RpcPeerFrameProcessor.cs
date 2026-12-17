@@ -135,11 +135,11 @@ internal sealed class RpcPeerFrameProcessor
         }
 
         var itemFrame = frame.DetachPayload();
-        if (_streams.TryAcceptBudgetedItem(messageId, itemFrame, out var overBudget))
+        if (_streams.TryAcceptBudgetedItem(messageId, itemFrame, out var violation))
         {
-            if (overBudget)
+            if (violation is not null)
             {
-                _violations.Report(messageId, messageType, RpcStreamManager.StreamItemOverBudgetMessage, null);
+                _violations.Report(messageId, messageType, violation, null);
             }
 
             return new ValueTask<bool>(false);

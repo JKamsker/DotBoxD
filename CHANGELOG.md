@@ -184,7 +184,8 @@ Services, Kernels, and Pushdown.
 - **A decoded-element budget can no longer be silently unenforced:** `RpcPeer.Over` throws `ArgumentException` when
   `MaxInboundDecodedElements` is set but the serializer does not implement `IPayloadElementBudget`. Before, the
   limit was skipped without notice. `PluginConnectionHost` now documents that non-null options replace its plugin
-  profile rather than adding to it, so a host passing its own options must restate the untrusted-peer limits.
+  profile rather than adding to it, so a host passing its own options should derive them from
+  `PluginPeerOptions.CreateDefault()` to keep the untrusted-peer limits.
 - **An authenticated worker channel lends its session to authorization:** over an `IAuthenticatedRpcChannel`, peer
   options that configure a capability policy, resolver or authorizer without `InboundCapabilitySession` now
   authorize against the session the channel was authenticated for, instead of denying every call. With no
@@ -218,6 +219,26 @@ Services, Kernels, and Pushdown.
   handlers that ignore cancellation before raising `Disconnected` and abandoning them. It stays infinite by default
   for compatibility; the `PluginConnectionHost` profile uses 5 s, so a stuck host handler no longer keeps a gone
   plugin's session and kernels alive or hangs host shutdown.
+- **Inbound stream declarations must match the method:** a request that declares stream handles its target method
+  does not take - any streams for an unknown or unavailable service, a non-streaming service, an unknown method, or
+  the wrong number or kind of streams - is now answered with a protocol error (counted toward
+  `MaxProtocolErrorsPerSecond`) before any stream receiver is registered or credit granted. Before, every declared
+  stream was registered and credited at accept time, so a plugin could park streams on any call. Generated
+  dispatchers for streaming services implement the new `IInboundStreamMetadataDispatcher`; a hand-written
+  dispatcher can implement it for the same check (without it, streams are still checked when claimed). Requests with
+  streams for a non-streaming service now fail before the handler runs instead of after it.
+- **Bounded inbound stream memory:** new `RpcPeerOptions.MaxInboundStreamBufferedBytes` bounds the stream data a
+  peer buffers or has granted credit for. Each credit reserves a maximum-size frame until its chunk arrives; at the
+  bound credit is withheld (backpressure, no dropped data), and a reader waiting on an empty stream may overdraw by
+  one frame so sequential readers cannot deadlock (hard ceiling: bound + 16 MiB). With a bound set, a request's
+  streams get no credit until its handler claims them, and data sent without credit aborts the stream and counts
+  as a protocol error. `null` (the default) keeps the earlier per-stream window, which let a plugin pin up to
+  1024 streams × 4 × 16 MiB ≈ 64 GiB of host memory behind slow or queued calls.
+- **Public plugin peer profile:** `PluginPeerOptions.CreateDefault()` returns the bounded profile
+  `PluginConnectionHost` uses, now with at most 4 inbound streams per request, 16 per connection and 64 MiB of
+  inbound stream memory. The new copy constructor `new RpcPeerOptions(source) { … }` lets a host change one limit
+  without restating the rest, and `RpcMessagePackIpc.Listen(…, PluginPeerOptions.CreateDefault())` is the
+  hand-written equivalent of the host's listener (`Listen`'s own default profile is for trusted clients).
 - **Per-frame read deadline:** besides the idle timeout, each frame read phase (length prefix, body) must finish
   within four idle timeouts, so a peer that trickles one byte per idle period can no longer hold a frame buffer of
   up to 16 MiB forever. The idle policy between frames is unchanged.

@@ -116,14 +116,18 @@ public sealed class StreamingInboundStreamLimitTests
         MessagePackRpcSerializer serializer,
         RpcStreamManager streams,
         RpcPeerOptions options,
-        List<string> errors) =>
-        new(
+        List<string> errors)
+    {
+        var inbound = new RpcPeerInboundDispatcher(
             serializer,
             options,
             streams,
             SendNoopAsync,
             (id, type, message, _) => errors.Add($"{id}:{type}:{message}"),
             dispatchError: static (_, _) => { });
+        inbound.AddDispatcher(new StreamingSvcDispatcher());
+        return inbound;
+    }
 
     private static DotBoxD.Services.Buffers.Payload CreateRequestFrame(
         MessagePackRpcSerializer serializer,

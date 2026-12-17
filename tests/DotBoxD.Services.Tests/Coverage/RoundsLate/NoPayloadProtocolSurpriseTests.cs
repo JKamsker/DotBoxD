@@ -45,7 +45,7 @@ public sealed class NoPayloadProtocolSurpriseTests
     }
 
     [Fact]
-    public async Task Generated_no_request_dispatch_rejects_unclaimed_declared_streams()
+    public async Task Generated_dispatch_rejects_streams_the_method_does_not_take_before_dispatch()
     {
         var serializer = new MessagePackRpcSerializer();
         var (clientConnection, serverConnection) = InMemoryPipe.CreateConnectionPair();
@@ -71,8 +71,8 @@ public sealed class NoPayloadProtocolSurpriseTests
         Assert.Equal(MessageType.Error, messageType);
         Assert.False(response.IsSuccess);
         Assert.Equal(RpcErrorTypes.ProtocolError, response.ErrorType);
-        Assert.Contains("stream id '90001'", response.ErrorMessage);
-        Assert.Contains("not claimed", response.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        // Rejected at accept time from the dispatcher's stream metadata, before any receiver is registered.
+        Assert.Contains("inbound streams", response.ErrorMessage, StringComparison.Ordinal);
     }
 
     [Fact]

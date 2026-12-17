@@ -32,6 +32,45 @@ public sealed partial class RpcPeerOptions
     private QueueFullMode _queueFullMode = QueueFullMode.Wait;
     private TimeSpan _requestTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>Creates options with the library defaults.</summary>
+    public RpcPeerOptions()
+    {
+    }
+
+    /// <summary>
+    /// Copies every option of <paramref name="source"/> (reference-typed ones are shared, not cloned), so a profile
+    /// can be reused with single options changed: <c>new RpcPeerOptions(profile) { RequestTimeout = ... }</c>.
+    /// </summary>
+    public RpcPeerOptions(RpcPeerOptions source)
+    {
+        if (source is null)
+        {
+            throw new ArgumentNullException(nameof(source));
+        }
+
+        _inboundQueueCapacity = source._inboundQueueCapacity;
+        _maxPendingRequests = source._maxPendingRequests;
+        _maxConcurrentInboundDispatch = source._maxConcurrentInboundDispatch;
+        _maxInboundStreamsPerRequest = source._maxInboundStreamsPerRequest;
+        _maxInboundStreamsPerPeer = source._maxInboundStreamsPerPeer;
+        _maxResponseStreamsPerPeer = source._maxResponseStreamsPerPeer;
+        _maxAcceptedPeers = source._maxAcceptedPeers;
+        _maxInboundBytes = source._maxInboundBytes;
+        _queueFullMode = source._queueFullMode;
+        _requestTimeout = source._requestTimeout;
+        ServiceProvider = source.ServiceProvider;
+        CapabilityAudit = source.CapabilityAudit;
+        InboundCapabilitySession = source.InboundCapabilitySession;
+        InboundCapabilityPolicy = source.InboundCapabilityPolicy;
+        InboundCapabilityResolver = source.InboundCapabilityResolver;
+        InboundCapabilityAuthorizer = source.InboundCapabilityAuthorizer;
+        ExceptionTransformer = source.ExceptionTransformer;
+        RejectInboundCalls = source.RejectInboundCalls;
+        DisableInboundRequestCancellation = source.DisableInboundRequestCancellation;
+        EnableLowAllocationValueTaskInvocations = source.EnableLowAllocationValueTaskInvocations;
+        CopyUntrustedPeerLimits(source);
+    }
+
     /// <summary>
     /// Default per-call timeout for proxies created by this peer. Must be a positive
     /// <see cref="TimeSpan"/> (at most <see cref="int.MaxValue"/> milliseconds) or

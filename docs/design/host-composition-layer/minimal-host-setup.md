@@ -24,7 +24,7 @@ Per [`rules/design-guidelines.md`](../../../rules/design-guidelines.md), every h
 | `PluginServer.WireHook` / `WireSubscription` | `WireOptions.ClassifyOverride`; resolve via `PluginEventAdapterRegistry.TryResolveErased` and wire your own way | `server.Hooks.On<TEvent>().Use/UseProjecting/…(kernel)` + your own event-name → type dispatch |
 | `PluginSession.InstallAndWireAsync` | pass any `wire` action / `policy` / `validate` | `session.InstallAsync` + wire + `session.Uninstall` on failure |
 | `InstalledKernel.InvokeServerExtensionRpcAsync` | - | `kernel.InvokeServerExtensionAsync` + `KernelRpcBinaryCodec` / `KernelRpcValueConverter` |
-| `PluginConnectionHost<T>` | `StartAsync(server, IServerTransport, …)` for any transport; `RpcPeerOptions` | `RpcMessagePackIpc.Listen` + `server.CreateSession` + `peer.Provide*` + `peer.Disconnected` |
+| `PluginConnectionHost<T>` | `StartAsync(server, IServerTransport, …)` for any transport; `RpcPeerOptions` (start from `new RpcPeerOptions(PluginPeerOptions.CreateDefault()) { … }` to keep the plugin limits) | `RpcMessagePackIpc.Listen(transport, configurePeer, PluginPeerOptions.CreateDefault())` + `server.CreateSession` + `peer.Provide*` + `peer.Disconnected` (`Listen`'s own default profile is for trusted clients) |
 
 No helper is all-or-nothing, none gates access to a lower layer, and a future `[GeneratePluginServerHost]` generator must follow the same rule (granular per-facet opt-out; a generate-vs-hand-write parity test).
 

@@ -67,6 +67,8 @@ internal static class ServicesGeneratorTypeNames
         GlobalPrefix + "DotBoxD.Services.Server.ICapabilityMetadataDispatcher";
     public const string GlobalNonStreamingServiceDispatcher =
         GlobalPrefix + "DotBoxD.Services.Server.INonStreamingServiceDispatcher";
+    public const string GlobalInboundStreamMetadataDispatcher =
+        GlobalPrefix + "DotBoxD.Services.Server.IInboundStreamMetadataDispatcher";
     public const string GlobalSerializer = GlobalPrefix + "DotBoxD.Services.Serialization.ISerializer";
     public const string GlobalRpcStreamAttachment =
         GlobalPrefix + "DotBoxD.Services.Streaming.Frames.RpcStreamAttachment";

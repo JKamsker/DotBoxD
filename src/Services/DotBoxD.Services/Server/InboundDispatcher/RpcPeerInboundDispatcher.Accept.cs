@@ -108,19 +108,7 @@ internal sealed partial class RpcPeerInboundDispatcher
             return false;
         }
 
-        // Bound decoded size before any argument (or capability check that needs them) is materialized.
-        if (_maxInboundDecodedElements is { } maxElements &&
-            _serializer is IPayloadElementBudget budget &&
-            !budget.IsWithinElementBudget(payload, maxElements))
-        {
-            protocolError = "Request arguments exceed the inbound decoded element budget.";
-            return false;
-        }
-
-        if (!RpcStreamValidation.TryValidateInboundHandles(
-            request.Streams,
-            _maxInboundStreamsPerRequest,
-            out protocolError))
+        if (!TryValidateRequestLimits(request, payload, out protocolError))
         {
             return false;
         }
@@ -132,6 +120,11 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
 
         var dispatcher = _responseBuilder.ResolveDispatcher(request, out var requiresStreamingContext);
+        if (!RpcInboundStreamShape.TryValidate(dispatcher, request.MethodName, request.Streams, out protocolError))
+        {
+            return false;
+        }
+
         var requestCts = CreateRequestCancellationSource(request, requiresStreamingContext);
         if (!TryTrackInboundRequest(messageId, requestCts, out protocolError))
         {
@@ -167,6 +160,23 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
 
         return true;
+    }
+
+    private bool TryValidateRequestLimits(RpcRequest request, ReadOnlyMemory<byte> payload, out string? protocolError)
+    {
+        // Bound decoded size before any argument (or capability check that needs them) is materialized.
+        if (_maxInboundDecodedElements is { } maxElements &&
+            _serializer is IPayloadElementBudget budget &&
+            !budget.IsWithinElementBudget(payload, maxElements))
+        {
+            protocolError = "Request arguments exceed the inbound decoded element budget.";
+            return false;
+        }
+
+        return RpcStreamValidation.TryValidateInboundHandles(
+            request.Streams,
+            _maxInboundStreamsPerRequest,
+            out protocolError);
     }
 
     private CancellationTokenSource? CreateRequestCancellationSource(
