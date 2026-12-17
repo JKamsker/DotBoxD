@@ -8,6 +8,8 @@ namespace DotBoxD.Services.Streaming.Core;
 
 internal sealed partial class RpcStreamManager
 {
+    internal const string StreamItemOverBudgetMessage = "Stream item exceeds the inbound decoded element budget.";
+
     public RpcStreamReceiver GetRegisteredInbound(RpcStreamHandle handle)
     {
         RpcStreamValidation.ValidateStreamId(handle.StreamId);
@@ -142,14 +144,32 @@ internal sealed partial class RpcStreamManager
             $"Inbound stream capacity exceeded: {count} requested, {Math.Max(available, 0)} available, maximum active inbound streams per peer is {_maxInboundStreamsPerPeer}.");
     }
 
-    public bool TryAcceptItem(int streamId, Payload frame)
+    public bool TryAcceptItem(int streamId, Payload frame) => TryAcceptBudgetedItem(streamId, frame, out _);
+
+    /// <summary>
+    /// Accepts an inbound stream item frame. <paramref name="overBudget"/> reports an item-stream frame that
+    /// declared more elements than the peer's decoded element budget: it is consumed without decoding and the
+    /// stream is faulted (and the sender asked to stop), so the caller only has to report the violation.
+    /// </summary>
+    public bool TryAcceptBudgetedItem(int streamId, Payload frame, out bool overBudget)
     {
+        overBudget = false;
         if (!_receivers.TryGetValue(streamId, out var receiver))
         {
             return _canceledInbound.TryConsumeItem(streamId, frame);
         }
 
         AfterInboundReceiverObservedForTest?.Invoke(streamId, receiver);
+        if (_itemElementBudget is { } budget &&
+            receiver.Handle.Kind == RpcStreamKind.Items &&
+            !budget.IsWithinElementBudget(frame.Memory.Slice(MessageFramer.HeaderSize), _maxItemElements))
+        {
+            overBudget = true;
+            frame.Dispose();
+            receiver.Fault(new ServiceProtocolException(StreamItemOverBudgetMessage));
+            return true;
+        }
+
         var result = receiver.TryAccept(frame);
         return result is RpcStreamAcceptResult.Accepted or RpcStreamAcceptResult.Consumed or RpcStreamAcceptResult.Rejected ||
             _canceledInbound.TryConsumeItem(streamId, frame);

@@ -3,8 +3,8 @@ namespace DotBoxD.Services.Serialization;
 /// <summary>
 /// Optional <see cref="ISerializer"/> capability: bounds how much an untrusted payload would expand when
 /// decoded, without decoding it. A peer with <c>RpcPeerOptions.MaxInboundDecodedElements</c> set uses it
-/// to reject a request whose arguments declare more collection elements than allowed before any argument
-/// is materialized. Serializers that do not implement it are not element-budgeted.
+/// to reject a request, response, or stream item from the remote peer that declares more collection elements
+/// than allowed before anything is materialized. Serializers that do not implement it are not element-budgeted.
 /// </summary>
 public interface IPayloadElementBudget
 {

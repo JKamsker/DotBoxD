@@ -27,12 +27,15 @@ public sealed partial class RpcPeerOptions
     }
 
     /// <summary>
-    /// Maximum collection elements (array items plus map keys and values, over all nesting levels) one inbound
-    /// request's arguments may declare. Checked before any argument is decoded, using the serializer's
-    /// <see cref="Serialization.IPayloadElementBudget"/>; an over-budget request is answered with a protocol
-    /// error and counts toward <see cref="MaxProtocolErrorsPerSecond"/>. Wire-byte limits alone do not bound
-    /// decoded size: one-byte elements let a frame expand into millions of objects. <see langword="null"/>
-    /// (the default) disables the check; serializers without the capability are never checked.
+    /// Maximum collection elements (array items plus map keys and values, over all nesting levels) one payload
+    /// decoded from the remote peer may declare: an inbound request's arguments, a response to an outbound call,
+    /// or one item of an inbound <see cref="IAsyncEnumerable{T}"/> stream. Checked before the payload is decoded,
+    /// using the serializer's <see cref="Serialization.IPayloadElementBudget"/>. An over-budget request is
+    /// answered with a protocol error, an over-budget response fails its call with a
+    /// <see cref="Exceptions.ServiceProtocolException"/>, and an over-budget stream item faults its stream; each
+    /// counts toward <see cref="MaxProtocolErrorsPerSecond"/>. Wire-byte limits alone do not bound decoded size:
+    /// one-byte elements let a frame expand into millions of objects. <see langword="null"/> (the default)
+    /// disables the check; serializers without the capability are never checked.
     /// </summary>
     public long? MaxInboundDecodedElements
     {

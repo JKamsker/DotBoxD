@@ -24,6 +24,8 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
     private readonly RpcPeerStreamingCalls _streamingCalls;
     private readonly PendingRequests _pending = new();
     private readonly RpcPeerCancelFrameSender _cancelFrames;
+    private readonly IPayloadElementBudget? _responseElementBudget;
+    private readonly long _maxResponseElements;
     private int _messageIdCounter;
     private int _pendingCount;
 
@@ -58,6 +60,11 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
         _streams = streams;
         _streamingCalls = new RpcPeerStreamingCalls(serializer);
         _cancelFrames = new RpcPeerCancelFrameSender(sendAsync);
+        if (options.MaxInboundDecodedElements is { } maxElements && serializer is IPayloadElementBudget budget)
+        {
+            _responseElementBudget = budget;
+            _maxResponseElements = maxElements;
+        }
     }
 
     public RpcStreamHandle ReserveStream(RpcStreamKind kind)

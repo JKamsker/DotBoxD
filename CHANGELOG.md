@@ -176,6 +176,11 @@ Services, Kernels, and Pushdown.
   declare more collection elements than allowed before any argument is decoded (serializers opt in through the new
   `IPayloadElementBudget`, implemented by `MessagePackRpcSerializer`). One-byte elements previously let an 8 MB
   frame decode into millions of host objects. The `PluginConnectionHost` profile uses 64K elements.
+- **The decoded-element budget covers responses and stream items:** with `MaxInboundDecodedElements` set, a response
+  to an outbound call that declares too many elements fails that call with `ServiceProtocolException` (counted toward
+  `MaxProtocolErrorsPerSecond`), and an over-budget `IAsyncEnumerable` item faults its stream, asks the sender to
+  stop, and is reported as a protocol error, in both cases before anything is decoded. A plugin can no longer bypass
+  the budget by expanding a reply to a call the host makes into it, or a stream item, instead of a request.
 - **Protocol-violation floods disconnect:** `RpcPeerOptions.MaxProtocolErrorsPerSecond` counts malformed or rejected
   frames, cancels for unknown requests, unsolicited responses, and frames for unknown streams; past the limit the
   read loop fails and the peer disconnects (raising `Disconnected`). Off by default; 256/s in the plugin profile.

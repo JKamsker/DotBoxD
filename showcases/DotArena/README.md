@@ -300,8 +300,11 @@ Known remaining limits:
 
 - RPC arguments are still decoded before the host's capability checks run. DotBoxD's element budget (64K per
   request on plugin connections) and the host's read pacing bound what that decode can cost.
-- Stream items, and a plugin's answers to calls the host makes into it, are decoded without the element budget.
-  DotArena opens no streams and only calls into plugins for event pushes and panel input.
+- The same element budget now also covers a plugin's answers to calls the host makes into it and each item of a
+  stream it sends: an over-budget answer fails that call and an over-budget item faults its stream, before either
+  is decoded, and both count toward the protocol-error limit. Bytes nested inside an answer (such as a result
+  hook's encoded value) are not element-budgeted, but the host's decoder caps them at 10 000 items, 64 levels of
+  nesting, and the frame size.
 
 ## DotBoxD issues found and fixed
 

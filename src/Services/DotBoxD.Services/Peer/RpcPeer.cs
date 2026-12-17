@@ -53,20 +53,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
         _channel = channel;
         var protocolErrors = new Inbound.RpcPeerProtocolViolationGate(options.MaxProtocolErrorsPerSecond, RaiseProtocolError);
         _sender = new RpcPeerSender(channel, () => Volatile.Read(ref _closed) != 0);
-        var validatedFrameSender = _sender.ValidatedFrameSender;
-        _streams = validatedFrameSender is null
-            ? new RpcStreamManager(
-                serializer,
-                _sender.SendAsync,
-                options.ExceptionTransformer,
-                _sender.SendFrameValueAsync,
-                options.MaxInboundStreamsPerPeer)
-            : new RpcStreamManager(
-                serializer,
-                _sender.SendAsync,
-                options.ExceptionTransformer,
-                validatedFrameSender,
-                options.MaxInboundStreamsPerPeer);
+        _streams = RpcStreamManager.ForPeer(serializer, _sender, options);
         _inbound = new RpcPeerInboundDispatcher(
             serializer,
             options,

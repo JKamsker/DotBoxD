@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
+using DotBoxD.Services.Peer;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Transport;
 
@@ -23,6 +24,8 @@ internal sealed partial class RpcStreamManager
     private readonly ISerializer _serializer;
     private readonly Func<Exception, RpcErrorInfo?>? _exceptionTransformer;
     private readonly int _maxInboundStreamsPerPeer;
+    private readonly IPayloadElementBudget? _itemElementBudget;
+    private readonly long _maxItemElements;
     private int _outboundStreamIdCounter;
     private int _activeInboundCount;
     public RpcStreamManager(
@@ -30,12 +33,14 @@ internal sealed partial class RpcStreamManager
         Func<ReadOnlyMemory<byte>, CancellationToken, Task> sendAsync,
         Func<Exception, RpcErrorInfo?>? exceptionTransformer,
         Func<PooledBufferWriter, CancellationToken, ValueTask>? sendFrameAsync = null,
-        int maxInboundStreamsPerPeer = 1024)
+        int maxInboundStreamsPerPeer = 1024,
+        long? maxInboundItemElements = null)
         : this(
             serializer,
             new RpcStreamFrameSender(sendAsync, sendFrameAsync),
             exceptionTransformer,
-            maxInboundStreamsPerPeer)
+            maxInboundStreamsPerPeer,
+            maxInboundItemElements)
     {
     }
 
@@ -44,12 +49,14 @@ internal sealed partial class RpcStreamManager
         Func<ReadOnlyMemory<byte>, CancellationToken, Task> sendAsync,
         Func<Exception, RpcErrorInfo?>? exceptionTransformer,
         ValidatedOwnedFrameSender sendFrameSender,
-        int maxInboundStreamsPerPeer = 1024)
+        int maxInboundStreamsPerPeer = 1024,
+        long? maxInboundItemElements = null)
         : this(
             serializer,
             new RpcStreamFrameSender(sendAsync, sendFrameSender),
             exceptionTransformer,
-            maxInboundStreamsPerPeer)
+            maxInboundStreamsPerPeer,
+            maxInboundItemElements)
     {
     }
 
@@ -57,7 +64,8 @@ internal sealed partial class RpcStreamManager
         ISerializer serializer,
         RpcStreamFrameSender frameSender,
         Func<Exception, RpcErrorInfo?>? exceptionTransformer,
-        int maxInboundStreamsPerPeer)
+        int maxInboundStreamsPerPeer,
+        long? maxInboundItemElements)
     {
         if (maxInboundStreamsPerPeer <= 0)
         {
@@ -71,7 +79,30 @@ internal sealed partial class RpcStreamManager
         _frameSender = frameSender;
         _exceptionTransformer = exceptionTransformer;
         _maxInboundStreamsPerPeer = maxInboundStreamsPerPeer;
+        if (maxInboundItemElements is { } maxElements && serializer is IPayloadElementBudget budget)
+        {
+            _itemElementBudget = budget;
+            _maxItemElements = maxElements;
+        }
     }
+
+    internal static RpcStreamManager ForPeer(ISerializer serializer, RpcPeerSender sender, RpcPeerOptions options) =>
+        sender.ValidatedFrameSender is { } validatedFrameSender
+            ? new RpcStreamManager(
+                serializer,
+                sender.SendAsync,
+                options.ExceptionTransformer,
+                validatedFrameSender,
+                options.MaxInboundStreamsPerPeer,
+                options.MaxInboundDecodedElements)
+            : new RpcStreamManager(
+                serializer,
+                sender.SendAsync,
+                options.ExceptionTransformer,
+                sender.SendFrameValueAsync,
+                options.MaxInboundStreamsPerPeer,
+                options.MaxInboundDecodedElements);
+
     internal int InboundReceiverCount => Volatile.Read(ref _activeInboundCount);
     internal int OutboundSenderCount => _senders.Count;
     internal int PendingCreditCount => _pendingCredits.Count;

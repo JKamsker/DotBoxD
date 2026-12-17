@@ -128,7 +128,7 @@ internal sealed class RpcStreamReceiver
 
     public void Cancel()
     {
-        if (CancelCore())
+        if (CancelCore(error: null))
         {
             _manager.SendCancelInBackground(Handle.StreamId);
         }
@@ -140,15 +140,24 @@ internal sealed class RpcStreamReceiver
         return default;
     }
 
+    /// <summary>Like <see cref="Cancel"/>, but the local reader observes <paramref name="error"/>.</summary>
+    internal void Fault(Exception error)
+    {
+        if (CancelCore(error))
+        {
+            _manager.SendCancelInBackground(Handle.StreamId);
+        }
+    }
+
     internal void Abort(Exception? error = null)
     {
         Complete(error);
         DrainChunks();
     }
 
-    private bool CancelCore()
+    private bool CancelCore(Exception? error)
     {
-        var sendCancel = TryCompleteForCancel();
+        var sendCancel = TryCompleteForCancel(error);
         if (!sendCancel)
         {
             _manager.RemoveCompletedInbound(this);
@@ -158,7 +167,7 @@ internal sealed class RpcStreamReceiver
         return sendCancel;
     }
 
-    private bool TryCompleteForCancel()
+    private bool TryCompleteForCancel(Exception? error)
     {
         RpcOutboundStreamSet? streams;
         lock (_manager.InboundGate)
@@ -172,7 +181,7 @@ internal sealed class RpcStreamReceiver
             try
             {
                 _manager.RemoveCanceledInbound(Handle.StreamId);
-                _chunks.Writer.TryComplete(new OperationCanceledException());
+                _chunks.Writer.TryComplete(error ?? new OperationCanceledException());
             }
             catch (Exception ex)
             {
