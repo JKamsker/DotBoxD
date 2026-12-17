@@ -232,19 +232,6 @@ public sealed partial class RpcPeerOptions
     }
 
     /// <summary>
-    /// Maximum active inbound stream receivers held by this peer. This bounds per-peer receiver state
-    /// before stream registration allocates receiver objects.
-    /// </summary>
-    public int MaxInboundStreamsPerPeer
-    {
-        get => _maxInboundStreamsPerPeer;
-        init => _maxInboundStreamsPerPeer = RpcPeerOptionGuards.RequirePositive(
-            value,
-            nameof(MaxInboundStreamsPerPeer),
-            "Maximum inbound streams per peer must be greater than zero.");
-    }
-
-    /// <summary>
     /// Maximum response streams this peer pumps to the remote peer at once. A response stream outlives
     /// its dispatch, so this bounds stream state a remote caller can hold open; a call whose response
     /// stream would exceed it fails with <see cref="RpcErrorTypes.ResponseStreamLimit"/>.

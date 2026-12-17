@@ -4,6 +4,7 @@ using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Serialization;
+using DotBoxD.Services.Streaming.Budget;
 using DotBoxD.Services.Transport;
 
 namespace DotBoxD.Services.Streaming.Core;
@@ -93,7 +94,7 @@ internal sealed partial class RpcStreamManager
 
         if (maxInboundStreamBufferedBytes is { } maxBufferedBytes)
         {
-            _budget = new RpcInboundStreamBudget(maxBufferedBytes);
+            _budget = new RpcInboundStreamBudget(maxBufferedBytes, maxInboundStreamsPerPeer);
         }
     }
 

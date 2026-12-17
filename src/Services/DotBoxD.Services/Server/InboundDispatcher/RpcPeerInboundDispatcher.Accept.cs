@@ -5,6 +5,7 @@ using DotBoxD.Services.Peer.Inbound;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Streaming.Core;
+using DotBoxD.Services.Streaming.Remote;
 using DotBoxD.Services.Transport;
 
 namespace DotBoxD.Services.Server;
@@ -138,6 +139,23 @@ internal sealed partial class RpcPeerInboundDispatcher
             return false;
         }
 
+        RpcStreamReceiver[]? receivers;
+        try
+        {
+            // A request for an unknown or unavailable service is answered with the usual not-found (or
+            // inbound-rejected) error, so its declared streams are never registered or credited.
+            receivers = dispatcher is null
+                ? null
+                : _streams.RegisterInbound(request.Streams, requestCts?.Token ?? CancellationToken.None);
+        }
+        catch (ServiceProtocolException ex)
+        {
+            RemoveTrackedInboundRequest(messageId, requestCts);
+            protocolError = ex.Message;
+            protocolException = ex;
+            return false;
+        }
+
         inbound = new RpcPeerInboundRequest(
             frame,
             request,
@@ -145,20 +163,8 @@ internal sealed partial class RpcPeerInboundDispatcher
             payload,
             requestCts,
             dispatcher,
-            requiresStreamingContext);
-        try
-        {
-            _streams.RegisterInbound(request.Streams, inbound.CancellationToken);
-        }
-        catch (ServiceProtocolException ex)
-        {
-            RemoveTrackedInboundRequest(messageId, requestCts);
-            inbound = default;
-            protocolError = ex.Message;
-            protocolException = ex;
-            return false;
-        }
-
+            requiresStreamingContext,
+            receivers is null ? null : new RpcRequestInboundStreams(_streams, receivers));
         return true;
     }
 

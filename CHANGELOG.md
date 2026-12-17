@@ -182,8 +182,10 @@ Services, Kernels, and Pushdown.
   stop, and is reported as a protocol error, in both cases before anything is decoded. A plugin can no longer bypass
   the budget by expanding a reply to a call the host makes into it, or a stream item, instead of a request.
 - **A decoded-element budget can no longer be silently unenforced:** `RpcPeer.Over` throws `ArgumentException` when
-  `MaxInboundDecodedElements` is set but the serializer does not implement `IPayloadElementBudget`. Before, the
-  limit was skipped without notice. `PluginConnectionHost` now documents that non-null options replace its plugin
+  `MaxInboundDecodedElements` is set but the serializer does not implement `IPayloadElementBudget`, and so does
+  `RpcHost.Listen` for its shared options (a misconfigured host fails at startup instead of failing every accepted
+  connection; options from the per-connection factory are still checked per connection). Before, the limit was
+  skipped without notice. `PluginConnectionHost` now documents that non-null options replace its plugin
   profile rather than adding to it, so a host passing its own options should derive them from
   `PluginPeerOptions.CreateDefault()` to keep the untrusted-peer limits.
 - **An authenticated worker channel lends its session to authorization:** over an `IAuthenticatedRpcChannel`, peer
@@ -220,19 +222,24 @@ Services, Kernels, and Pushdown.
   for compatibility; the `PluginConnectionHost` profile uses 5 s, so a stuck host handler no longer keeps a gone
   plugin's session and kernels alive or hangs host shutdown.
 - **Inbound stream declarations must match the method:** a request that declares stream handles its target method
-  does not take - any streams for an unknown or unavailable service, a non-streaming service, an unknown method, or
-  the wrong number or kind of streams - is now answered with a protocol error (counted toward
-  `MaxProtocolErrorsPerSecond`) before any stream receiver is registered or credit granted. Before, every declared
-  stream was registered and credited at accept time, so a plugin could park streams on any call. Generated
+  does not take - any streams for a non-streaming service, an unknown method, or the wrong number or kind of
+  streams - is now answered with a protocol error (counted toward `MaxProtocolErrorsPerSecond`) before any stream
+  receiver is registered or credit granted. A request with streams for a service that does not resolve (unknown, or
+  inbound calls rejected) gets the usual not-found or rejection error without its streams ever being registered,
+  and is not counted as a violation. Before, every declared stream was registered and credited at accept time, so a
+  plugin could park streams on any call. Generated
   dispatchers for streaming services implement the new `IInboundStreamMetadataDispatcher`; a hand-written
   dispatcher can implement it for the same check (without it, streams are still checked when claimed). Requests with
   streams for a non-streaming service now fail before the handler runs instead of after it.
 - **Bounded inbound stream memory:** new `RpcPeerOptions.MaxInboundStreamBufferedBytes` bounds the stream data a
-  peer buffers or has granted credit for. Each credit reserves a maximum-size frame until its chunk arrives; at the
-  bound credit is withheld (backpressure, no dropped data), and a reader waiting on an empty stream may overdraw by
-  one frame so sequential readers cannot deadlock (hard ceiling: bound + 16 MiB). With a bound set, a request's
-  streams get no credit until its handler claims them, and data sent without credit aborts the stream and counts
-  as a protocol error. `null` (the default) keeps the earlier per-stream window, which let a plugin pin up to
+  peer buffers or has granted credit for. Each credit reserves a maximum-size frame until its chunk arrives; read-ahead
+  credit is granted only within the bound (backpressure, no dropped data), while a reader waiting on an empty stream
+  is still granted one frame, so streams whose sender sits on its credit, or whose data is not read yet, slow others
+  to one chunk at a time but cannot stall them. Hard ceiling: bound + `MaxInboundStreamsPerPeer` × 16 MiB (320 MiB
+  for the plugin profile). With a bound set, a request's streams get no credit until its handler claims them, data
+  sent without credit aborts the stream and counts as a protocol error, and when a request ends everything its
+  streams hold is returned to the bound, even a chunk a handler that read a `Stream` or `Pipe` argument only partly
+  (and never disposed it, as generated dispatchers do not) left behind; such pipes' pumps are woken and finish. `null` (the default) keeps the earlier per-stream window, which let a plugin pin up to
   1024 streams × 4 × 16 MiB ≈ 64 GiB of host memory behind slow or queued calls.
 - **Public plugin peer profile:** `PluginPeerOptions.CreateDefault()` returns the bounded profile
   `PluginConnectionHost` uses, now with at most 4 inbound streams per request, 16 per connection and 64 MiB of

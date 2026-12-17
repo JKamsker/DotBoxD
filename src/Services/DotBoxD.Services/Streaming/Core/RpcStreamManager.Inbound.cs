@@ -33,32 +33,33 @@ internal sealed partial class RpcStreamManager
     public RpcStreamReceiver RegisterInboundResponse(RpcStreamHandle handle, CancellationToken ct) =>
         RegisterInbound(handle, ct, claimed: true);
 
-    public void RegisterInbound(RpcStreamHandle[]? handles, CancellationToken ct)
+    /// <summary>Registers a request's declared streams, returning their receivers (null when none were declared).</summary>
+    public RpcStreamReceiver[]? RegisterInbound(RpcStreamHandle[]? handles, CancellationToken ct)
     {
         if (handles is null)
         {
-            return;
+            return null;
         }
 
         if (handles.Length == 1)
         {
-            RegisterInbound(handles[0], ct, claimed: false);
-            return;
+            return [RegisterInbound(handles[0], ct, claimed: false)];
         }
 
         EnsureCanRegisterInbound(handles.Length);
-        RegisterInboundMany(handles, ct);
+        return RegisterInboundMany(handles, ct);
     }
 
-    private void RegisterInboundMany(RpcStreamHandle[] handles, CancellationToken ct)
+    private RpcStreamReceiver[] RegisterInboundMany(RpcStreamHandle[] handles, CancellationToken ct)
     {
+        var receivers = new RpcStreamReceiver[handles.Length];
         var registered = new List<int>(handles.Length);
         try
         {
-            foreach (var handle in handles)
+            for (var i = 0; i < handles.Length; i++)
             {
-                RegisterInbound(handle, ct, claimed: false);
-                registered.Add(handle.StreamId);
+                receivers[i] = RegisterInbound(handles[i], ct, claimed: false);
+                registered.Add(handles[i].StreamId);
             }
         }
         catch
@@ -66,6 +67,8 @@ internal sealed partial class RpcStreamManager
             RollBackInboundRegistration(registered);
             throw;
         }
+
+        return receivers;
     }
 
     private void RollBackInboundRegistration(List<int> registered)
@@ -265,11 +268,24 @@ internal sealed partial class RpcStreamManager
         }
     }
 
+    /// <summary>
+    /// Ends a request's stream: unregisters it if it is still the registered receiver for its id, aborts it, and
+    /// returns everything it holds against the byte budget.
+    /// </summary>
+    internal void RetireInbound(RpcStreamReceiver receiver)
+    {
+        RemoveCompletedInbound(receiver);
+        receiver.Abort(NoLongerActive(receiver.Handle.StreamId), retire: true);
+    }
+
     private void AbortInbound(int streamId)
     {
         if (_receivers.TryRemove(streamId, out var receiver))
         {
-            receiver.Abort(new ServiceConnectionException($"Stream '{streamId}' is no longer active."));
+            receiver.Abort(NoLongerActive(streamId), retire: true);
         }
     }
+
+    private static ServiceConnectionException NoLongerActive(int streamId) =>
+        new($"Stream '{streamId}' is no longer active.");
 }

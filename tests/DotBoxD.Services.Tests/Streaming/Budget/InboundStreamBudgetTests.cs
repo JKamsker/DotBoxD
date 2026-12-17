@@ -157,7 +157,7 @@ public sealed class InboundStreamBudgetTests
     }
 
     [Fact]
-    public async Task A_waiting_reader_gets_credit_even_when_no_read_ahead_fits_the_bound()
+    public async Task Every_waiting_reader_gets_one_credit_even_when_no_read_ahead_fits_the_bound()
     {
         var streams = new CreditRecordingStreams(maxBufferedBytes: Small);
         streams.RegisterRequestStream(1);
@@ -169,14 +169,11 @@ public sealed class InboundStreamBudgetTests
         var firstRead = first.ReadChunkAsync(CancellationToken.None);
         var secondRead = second.ReadChunkAsync(CancellationToken.None);
 
-        // One frame of overdraft at a time: the second reader waits until the reservation is back under the bound.
-        Assert.Equal((1, 0), (streams.Credits(1), streams.Credits(2)));
-        Assert.Equal(MaxFrame, streams.Reserved);
+        // One frame per waiting reader, so a reader never waits on another stream's sender.
+        Assert.Equal((1, 1), (streams.Credits(1), streams.Credits(2)));
+        Assert.Equal(2 * MaxFrame, streams.Reserved);
 
         Assert.True(streams.Deliver(1, Small / 2));
-        Assert.Equal((1, 1), (streams.Credits(1), streams.Credits(2)));
-        Assert.InRange(streams.Reserved, 0, Small + MaxFrame);
-
         (await firstRead.AsTask().WaitAsync(Timeout))!.Dispose();
         Assert.Equal(MaxFrame, streams.Reserved);
         Assert.False(secondRead.IsCompleted);

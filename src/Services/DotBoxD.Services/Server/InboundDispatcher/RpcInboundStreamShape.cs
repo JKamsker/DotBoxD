@@ -4,8 +4,11 @@ namespace DotBoxD.Services.Server;
 
 /// <summary>
 /// Rejects a request whose declared inbound streams the resolved method cannot take, before any receiver is
-/// registered or credit granted: otherwise an untrusted peer could attach streams to any call (even one to an
-/// unknown service) and fill their windows while the call is queued or held.
+/// registered or credit granted: otherwise an untrusted peer could attach streams to any call and fill their windows
+/// while the call is queued or held. A request whose service does not resolve (unknown, not provided yet, or inbound
+/// calls rejected) is not a violation: it is answered with the usual not-found error and its streams are never
+/// registered, so there is nothing to protect, and counting it would disconnect a peer for version skew or a race
+/// with service registration.
 /// </summary>
 internal static class RpcInboundStreamShape
 {
@@ -16,15 +19,9 @@ internal static class RpcInboundStreamShape
         out string? protocolError)
     {
         protocolError = null;
-        if (streams is null || streams.Length == 0)
+        if (streams is null || streams.Length == 0 || dispatcher is null)
         {
             return true;
-        }
-
-        if (dispatcher is null)
-        {
-            protocolError = "Request declares inbound streams for an unknown or unavailable service.";
-            return false;
         }
 
         if (dispatcher is INonStreamingServiceDispatcher)

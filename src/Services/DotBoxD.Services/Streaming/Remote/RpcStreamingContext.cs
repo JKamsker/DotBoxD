@@ -16,6 +16,7 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
     private ISerializer? _serializer;
     private CancellationToken _ct;
     private RpcInboundStreamClaims? _inboundClaims;
+    private RpcRequestInboundStreams? _requestStreams;
     private readonly object _gate = new();
     private RpcStreamAttachment? _response;
     private bool _completed;
@@ -30,12 +31,14 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
         RpcStreamManager streams,
         ISerializer serializer,
         CancellationToken ct,
-        RpcStreamHandle[]? declaredInboundStreams = null)
+        RpcStreamHandle[]? declaredInboundStreams = null,
+        RpcRequestInboundStreams? requestStreams = null)
     {
         _streams = streams;
         _serializer = serializer;
         _ct = ct;
         _inboundClaims = RpcInboundStreamClaims.Create(declaredInboundStreams);
+        _requestStreams = requestStreams;
     }
 
     internal RpcStreamAttachment? Response
@@ -126,13 +129,18 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
 
     public Stream GetStream(RpcStreamHandle handle)
     {
-        return new RpcRemoteStream(GetInbound(handle, RpcStreamKind.Binary).Receiver);
+        var inbound = GetInbound(handle, RpcStreamKind.Binary);
+        var stream = new RpcRemoteStream(inbound.Receiver);
+        inbound.RequestStreams?.Track(stream);
+        return stream;
     }
 
     public Pipe GetPipe(RpcStreamHandle handle)
     {
         var inbound = GetInbound(handle, RpcStreamKind.Binary);
-        return RpcPipeBridge.CreateReadablePipe(inbound.Receiver, inbound.Cancellation);
+        var pipe = RpcPipeBridge.CreateReadablePipe(inbound.Receiver, inbound.Cancellation);
+        inbound.RequestStreams?.Track(pipe.Writer);
+        return pipe;
     }
 
     public IAsyncEnumerable<T> GetAsyncEnumerable<T>(RpcStreamHandle handle)
@@ -205,8 +213,8 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
         }
     }
 
-    private (RpcStreamReceiver Receiver, ISerializer Serializer, CancellationToken Cancellation) GetInbound(
-        RpcStreamHandle handle, RpcStreamKind expected)
+    private (RpcStreamReceiver Receiver, ISerializer Serializer, CancellationToken Cancellation,
+        RpcRequestInboundStreams? RequestStreams) GetInbound(RpcStreamHandle handle, RpcStreamKind expected)
     {
         EnsureEnabled();
         RpcStreamValidation.ValidateHandleArgument(handle, nameof(handle));
@@ -215,6 +223,7 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
         RpcStreamReceiver receiver;
         ISerializer serializer;
         CancellationToken ct;
+        RpcRequestInboundStreams? requestStreams;
         lock (_gate)
         {
             EnsureDispatchActive();
@@ -223,11 +232,12 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
             receiver = _streams!.GetRegisteredInbound(handle);
             serializer = _serializer!;
             ct = _ct;
+            requestStreams = _requestStreams;
         }
 
         // Credit (when a byte bound defers it until the claim) is sent outside the context lock.
         receiver.ActivateCredit();
-        return (receiver, serializer, ct);
+        return (receiver, serializer, ct, requestStreams);
     }
 
     private void ClaimDeclaredInbound(RpcStreamHandle handle)
@@ -257,6 +267,7 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
         _serializer = null;
         _ct = default;
         _inboundClaims = null;
+        _requestStreams = null;
         _response = null;
     }
 

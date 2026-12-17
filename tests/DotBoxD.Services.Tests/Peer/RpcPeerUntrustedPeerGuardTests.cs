@@ -3,6 +3,8 @@ using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Serialization;
+using DotBoxD.Services.Server;
+using DotBoxD.Services.Tests.Coverage.Core;
 using DotBoxD.Services.Tests.Support;
 using Xunit;
 
@@ -31,6 +33,35 @@ public sealed class RpcPeerUntrustedPeerGuardTests
         await using var peer = RpcPeer.Over(channel, new MessagePackRpcSerializer(), new RpcPeerOptions { MaxInboundDecodedElements = 1_000 });
 
         Assert.NotNull(peer);
+    }
+
+    [Fact]
+    public async Task A_host_whose_shared_options_the_serializer_cannot_enforce_fails_to_listen()
+    {
+        var transport = new FailingStartServerTransport(new InvalidOperationException("Listen must not start."));
+        var options = new RpcPeerOptions { MaxInboundDecodedElements = 1_000 };
+
+        var error = Assert.Throws<ArgumentException>(() => RpcHost.Listen(transport, new UnmeasuredSerializer(), options));
+
+        Assert.Equal("options", error.ParamName);
+        Assert.Contains(nameof(IPayloadElementBudget), error.Message, StringComparison.Ordinal);
+        await using var measured = RpcHost.Listen(transport, new MessagePackRpcSerializer(), options);
+        Assert.Equal(0, transport.StartCalls);
+    }
+
+    [Fact]
+    public async Task A_host_with_per_connection_options_still_checks_them_per_connection()
+    {
+        var transport = new FailingStartServerTransport(new InvalidOperationException("Listen must not start."));
+
+        // The factory's options are only known per connection, where RpcPeer.Over checks them.
+        await using var host = RpcHost.Listen(
+            transport,
+            new UnmeasuredSerializer(),
+            hostOptions: null,
+            (_, _) => new ValueTask<RpcPeerOptions>(new RpcPeerOptions { MaxInboundDecodedElements = 1_000 }));
+
+        Assert.Equal(0, transport.StartCalls);
     }
 
     [Fact]

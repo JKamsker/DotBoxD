@@ -1,4 +1,5 @@
 using DotBoxD.Services.Peer;
+using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Transport;
 
 namespace DotBoxD.Services.Server;
@@ -22,9 +23,11 @@ internal sealed class RpcHostPeerOptionsSource
 
     public RpcPeerOptions HostOptions => _shared;
 
-    public static RpcHostPeerOptionsSource Shared(RpcPeerOptions options, string paramName)
+    public static RpcHostPeerOptionsSource Shared(RpcPeerOptions options, ISerializer serializer, string paramName)
     {
         RejectCapabilityState(options, paramName);
+        // Every connection uses these options, so a serializer that cannot enforce them fails Listen, not each accept.
+        options.ValidateSerializer(serializer, paramName);
         return new RpcHostPeerOptionsSource(options, factory: null);
     }
 

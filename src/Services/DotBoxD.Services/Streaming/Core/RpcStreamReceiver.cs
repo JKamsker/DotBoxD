@@ -3,6 +3,7 @@ using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Protocol;
+using DotBoxD.Services.Streaming.Budget;
 using DotBoxD.Services.Streaming.Frames;
 
 namespace DotBoxD.Services.Streaming.Core;
@@ -11,7 +12,7 @@ internal sealed class RpcStreamReceiver
 {
     private readonly Channel<RpcStreamChunk> _chunks;
     private readonly RpcStreamManager _manager;
-    private readonly RpcInboundStreamBudget.Account? _budget;
+    private readonly RpcInboundStreamAccount? _budget;
     private readonly RpcStreamCreditFlusher _credits;
     private RpcOutboundStreamSet? _outboundStreams;
     private int _completed;
@@ -183,10 +184,15 @@ internal sealed class RpcStreamReceiver
         }
     }
 
-    internal void Abort(Exception? error = null)
+    // retire: the request ended, so return every byte held against the budget, even an abandoned reader's chunk.
+    internal void Abort(Exception? error = null, bool retire = false)
     {
         Complete(error);
         DrainChunks();
+        if (retire)
+        {
+            _budget?.Retire();
+        }
     }
 
     private bool CancelCore(Exception? error)

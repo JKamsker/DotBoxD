@@ -120,7 +120,8 @@ internal sealed partial class RpcPeerInboundDispatcher
                 _streams,
                 _serializer,
                 inbound.CancellationToken,
-                inbound.Request.Streams)
+                inbound.Request.Streams,
+                inbound.InboundStreams)
             : RpcStreamingContext.Disabled;
 
     private ValueTask SendResponseFrameAsync(
@@ -222,14 +223,9 @@ internal sealed partial class RpcPeerInboundDispatcher
 
     private void ReleaseRequest(RpcPeerInboundRequest inbound)
     {
-        if (inbound.Request.Streams is { } streams)
-        {
-            foreach (var stream in streams)
-            {
-                _streams.RemoveInbound(stream.StreamId);
-            }
-        }
-
+        // Ends the streams this request registered (by receiver, so never a later stream reusing an id) and the
+        // readers its handler abandoned, so their bytes return to the stream budget and pipe pumps finish.
+        inbound.InboundStreams?.Retire();
         _activeInbound.Remove(inbound.MessageId, inbound.RequestCts);
         inbound.RequestCts?.Dispose();
     }

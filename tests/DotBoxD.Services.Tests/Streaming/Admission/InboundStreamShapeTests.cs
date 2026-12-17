@@ -1,5 +1,6 @@
 using System.Buffers;
 using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
@@ -13,31 +14,32 @@ namespace DotBoxD.Services.Tests.Streaming.Admission;
 
 /// <summary>
 /// A request may only declare the inbound streams its target method takes. Anything else is a protocol error
-/// raised before a receiver is registered or credit granted, so streams cannot be parked on unknown services,
-/// non-streaming methods, or extra handles of a streaming method.
+/// raised before a receiver is registered or credit granted, so streams cannot be parked on non-streaming methods or
+/// extra handles of a streaming method. A request whose service does not resolve gets the usual not-found error and
+/// its streams are never registered, so it is not a protocol violation.
 /// </summary>
 public sealed class InboundStreamShapeTests
 {
     private static readonly MessagePackRpcSerializer Serializer = new();
 
     [Fact]
-    public async Task Streams_declared_for_an_unknown_service_are_rejected_without_registering()
+    public async Task Streams_declared_for_an_unknown_service_get_the_not_found_error_without_registering()
     {
-        var harness = new Harness();
+        var harness = new Harness(new RpcPeerOptions { MaxInboundStreamBufferedBytes = 64L * 1024 * 1024 });
 
         var accepted = await harness.AcceptAsync("Missing", "Upload", Binary(1), Items(2));
 
-        harness.AssertRejected(accepted, "unknown or unavailable service");
+        await harness.AssertAnsweredWithoutStreamsAsync(accepted, RpcErrorTypes.ServiceNotFound);
     }
 
     [Fact]
-    public async Task Streams_declared_while_inbound_calls_are_rejected_are_not_registered()
+    public async Task Streams_declared_while_inbound_calls_are_rejected_get_the_rejection_without_registering()
     {
         var harness = new Harness(new RpcPeerOptions { RejectInboundCalls = true }, new StreamingSvcDispatcher());
 
         var accepted = await harness.AcceptAsync("Svc", "Upload", Binary(1));
 
-        harness.AssertRejected(accepted, "unknown or unavailable service");
+        await harness.AssertAnsweredWithoutStreamsAsync(accepted, RpcErrorTypes.InboundRejected);
     }
 
     [Fact]
@@ -140,6 +142,7 @@ public sealed class InboundStreamShapeTests
     private sealed class Harness
     {
         private readonly RpcPeerInboundDispatcher _inbound;
+        private readonly TaskCompletionSource<byte[]> _error = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private MessageType? _sent;
 
         public Harness(RpcPeerOptions? options = null, IServiceDispatcher? dispatcher = null)
@@ -166,13 +169,36 @@ public sealed class InboundStreamShapeTests
 
         public async Task<bool> AcceptAsync(string service, string method, params RpcStreamHandle[] streams)
         {
-            using var frame = MessageFramer.FrameMessage(
+            var frame = MessageFramer.FrameMessage(
                 Serializer,
                 7,
                 MessageType.Request,
                 new RpcRequest { MessageId = 7, ServiceName = service, MethodName = method, Streams = streams },
                 ReadOnlySpan<byte>.Empty);
-            return await _inbound.AcceptRequestAsync(frame, 7, CancellationToken.None);
+
+            // Like the read loop, hand the frame to the dispatcher once accepted; it disposes it after dispatch.
+            var accepted = await _inbound.AcceptRequestAsync(frame, 7, CancellationToken.None);
+            if (!accepted)
+            {
+                frame.Dispose();
+            }
+
+            return accepted;
+        }
+
+        /// <summary>The request ran the normal dispatch path, answering with <paramref name="errorType"/>.</summary>
+        public async Task AssertAnsweredWithoutStreamsAsync(bool accepted, string errorType)
+        {
+            Assert.True(accepted);
+            Assert.Equal(0, Streams.InboundReceiverCount);
+            _inbound.Start(CancellationToken.None); // dispatches the queued request
+            var frame = await _error.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(MessageFramer.TryReadFrame(frame, out _, out _, out var envelope, out _));
+            Assert.Equal(errorType, Serializer.Deserialize<RpcResponse>(envelope).ErrorType);
+            await WaitUntilAsync(() => _inbound.ActiveInboundCount == 0);
+            Assert.Empty(Errors);
+            Assert.Equal(0, CreditFrames);
+            Assert.Equal(0, Streams.InboundReceiverCount);
         }
 
         public void AssertRejected(bool accepted, string expectedError)
@@ -195,9 +221,22 @@ public sealed class InboundStreamShapeTests
             else
             {
                 _sent = type;
+                if (type == MessageType.Error)
+                {
+                    _error.TrySetResult(frame.ToArray());
+                }
             }
 
             return Task.CompletedTask;
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(10, timeout.Token);
         }
     }
 

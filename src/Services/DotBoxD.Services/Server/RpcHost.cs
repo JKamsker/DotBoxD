@@ -47,12 +47,13 @@ public sealed partial class RpcHost : IAsyncDisposable
 
     /// <summary>Creates a host that turns every accepted connection into a peer.</summary>
     /// <remarks>Connections share <paramref name="options"/>, so it must not carry capability state; bind that
-    /// per connection with the peer options factory overload.</remarks>
+    /// per connection with the peer options factory overload. Options the serializer cannot enforce throw here,
+    /// not on every accepted connection.</remarks>
     public static RpcHost Listen(IServerTransport listener, ISerializer serializer, RpcPeerOptions? options = null)
         => new(
             listener ?? throw new ArgumentNullException(nameof(listener)),
             serializer ?? throw new ArgumentNullException(nameof(serializer)),
-            RpcHostPeerOptionsSource.Shared(options ?? new RpcPeerOptions(), nameof(options)));
+            RpcHostPeerOptionsSource.Shared(options ?? new RpcPeerOptions(), serializer, nameof(options)));
 
     /// <summary>
     /// Creates a host that asks <paramref name="peerOptionsFactory"/> for the options of each accepted

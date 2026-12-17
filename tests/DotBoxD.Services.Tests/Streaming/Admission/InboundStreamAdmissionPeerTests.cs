@@ -1,3 +1,4 @@
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Streaming.Core;
@@ -9,7 +10,8 @@ namespace DotBoxD.Services.Tests.Streaming.Admission;
 /// <summary>
 /// The stream-memory attack end to end against a real peer driven by a raw, possibly hostile remote: a request's
 /// streams get no credit while it waits for a dispatch slot, data sent without credit is dropped and counted as a
-/// protocol violation, and stream declarations the method cannot take count toward the protocol-error limit.
+/// protocol violation, stream declarations the method cannot take count toward the protocol-error limit, and streams
+/// declared for an unknown service get the usual not-found error without counting.
 /// </summary>
 public sealed class InboundStreamAdmissionPeerTests
 {
@@ -83,10 +85,38 @@ public sealed class InboundStreamAdmissionPeerTests
 
         for (var messageId = 2; messageId <= 5 && !disconnected.Task.IsCompleted; messageId++)
         {
-            await client.SendRequestAsync(messageId, "Unknown", "Upload", 0, Binary(10 + messageId));
+            await client.SendRequestAsync(messageId, HoldingStreamDispatcher.Name, "Missing", 0, Binary(10 + messageId));
         }
 
         Assert.IsType<InvalidDataException>(await disconnected.Task.WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public async Task Streams_declared_for_an_unknown_service_get_the_not_found_error_and_are_no_violation()
+    {
+        var (clientConnection, serverConnection) = InMemoryPipe.CreateConnectionPair();
+        await using var client = new RawStreamClient(clientConnection);
+        await using var server = StartServer(serverConnection, new HoldingStreamDispatcher(), maxProtocolErrorsPerSecond: 1);
+        var violation = ObserveProtocolError(server);
+
+        for (var messageId = 1; messageId <= 5; messageId++)
+        {
+            await client.SendRequestAsync(messageId, "Unknown", "Upload", 0, Binary(10 + messageId));
+            var error = await client.WaitForAsync(MessageType.Error, Timeout);
+            Assert.Equal(messageId, error?.Id);
+            Assert.True(MessageFramer.TryReadFrame(error!.Value.Frame, out _, out _, out var envelope, out _));
+            Assert.Equal(RpcErrorTypes.ServiceNotFound, RawStreamClient.Serializer.Deserialize<RpcResponse>(envelope).ErrorType);
+        }
+
+        Assert.Null(await client.WaitForAsync(MessageType.StreamCredit, Quiet));
+        Assert.False(violation.IsCompleted);
+
+        // Still connected, and stream ids the rejected requests declared are free for a real call.
+        await client.SendRequestAsync(6, HoldingStreamDispatcher.Name, "Upload", 11, Binary(11));
+        Assert.Equal(11, (await client.WaitForAsync(MessageType.StreamCredit, Timeout))?.Id);
+        await client.SendChunkAsync(11, 1000);
+        await client.SendCompleteAsync(11);
+        Assert.Equal(1000, await ReadResultAsync(client, messageId: 6));
     }
 
     private static RpcPeer StartServer(

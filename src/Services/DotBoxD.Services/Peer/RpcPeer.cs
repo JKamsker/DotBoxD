@@ -115,6 +115,9 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
     /// <summary>Test seam: whether disposal has begun.</summary>
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
+    /// <summary>Test seam: bytes reserved against <see cref="RpcPeerOptions.MaxInboundStreamBufferedBytes"/>.</summary>
+    internal long InboundStreamReservedBytes => _streams.InboundStreamReservedBytes;
+
     /// <summary>
     /// Lets an owning host observe disposal, including a local dispose that intentionally does not
     /// raise <see cref="Disconnected"/>. Invoked once, after teardown completes.

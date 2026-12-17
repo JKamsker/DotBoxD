@@ -7,8 +7,8 @@ namespace DotBoxD.Services.Tests.Streaming.Budget;
 /// <summary>
 /// Drives random claim / deliver / consume / wait-for-data / release sequences from a sender that honors credit,
 /// and checks after every step that the peer's reservation equals an independent model (unused credit × maximum
-/// frame + buffered frame bytes) and never exceeds the bound plus the one frame a waiting reader may overdraw —
-/// i.e. the bound is a hard memory ceiling, not a soft target.
+/// frame + buffered frame bytes) and never exceeds the hard ceiling: the bound plus one frame per open stream, the
+/// most waiting readers can be granted beyond it.
 /// </summary>
 public sealed class InboundStreamBudgetInvariantTests
 {
@@ -26,7 +26,7 @@ public sealed class InboundStreamBudgetInvariantTests
     public async Task Reservation_matches_the_model_and_never_exceeds_the_bound(int seed, long limitFrames)
     {
         var limit = limitFrames * MaxFrame;
-        var streams = new CreditRecordingStreams(limit);
+        var streams = new CreditRecordingStreams(limit, maxInboundStreamsPerPeer: StreamCount);
         var random = new Random(seed);
         var model = new StreamModel[StreamCount + 1];
         for (var id = 1; id <= StreamCount; id++)
@@ -90,7 +90,7 @@ public sealed class InboundStreamBudgetInvariantTests
             }
 
             Assert.Equal(expected, streams.Reserved);
-            Assert.InRange(streams.Reserved, 0, limit + MaxFrame);
+            Assert.InRange(streams.Reserved, 0, limit + (StreamCount * MaxFrame));
         }
 
         // Guard against a vacuous run: data must actually have flowed through the bound.

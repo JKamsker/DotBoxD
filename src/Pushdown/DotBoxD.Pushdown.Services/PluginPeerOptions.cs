@@ -28,7 +28,8 @@ public static class PluginPeerOptions
 
     /// <summary>
     /// Inbound stream bytes (buffered plus granted credit) per plugin connection: 64 MiB, the same budget
-    /// <see cref="RpcPeerOptions.DefaultMaxInboundBytes"/> gives queued request frames.
+    /// <see cref="RpcPeerOptions.DefaultMaxInboundBytes"/> gives queued request frames. Waiting readers may each take
+    /// one frame beyond it, so the hard ceiling is 64 MiB + 16 streams × 16 MiB = 320 MiB.
     /// </summary>
     private const long DefaultMaxInboundStreamBufferedBytes = 64L * 1024 * 1024;
 
