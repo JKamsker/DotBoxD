@@ -121,6 +121,7 @@ internal sealed partial class RpcStreamManager
     internal int OutboundSenderCount => _senders.Count;
     internal int PendingCreditCount => _pendingCredits.Count;
     internal long InboundStreamReservedBytes => _budget?.ReservedBytes ?? 0;
+    internal int InboundStreamQueuedAccountCount => _budget?.QueuedAccountCount ?? 0;
     internal int CanceledInboundCount => _canceledInbound.Count;
     internal int CanceledInboundTrackingCount => _canceledInbound.TrackingCount;
     internal int OutboundStreamIdCounterForTest { set => Volatile.Write(ref _outboundStreamIdCounter, value); }

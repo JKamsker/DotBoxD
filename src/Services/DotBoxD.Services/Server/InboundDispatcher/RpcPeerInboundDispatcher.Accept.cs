@@ -34,6 +34,12 @@ internal sealed partial class RpcPeerInboundDispatcher
             return false;
         }
 
+        if (inbound.Dispatcher is null && inbound.Request.Streams is { Length: > 0 } unresolved)
+        {
+            // Before the not-found answer, so the caller still tracks the senders that must acknowledge the cancel.
+            await _streams.CancelUnresolvedInboundAsync(unresolved, loopCt).ConfigureAwait(false);
+        }
+
         if (_queue is null)
         {
             StartRequest(inbound);
@@ -143,7 +149,9 @@ internal sealed partial class RpcPeerInboundDispatcher
         try
         {
             // A request for an unknown or unavailable service is answered with the usual not-found (or
-            // inbound-rejected) error, so its declared streams are never registered or credited.
+            // inbound-rejected) error, so its declared streams are never registered or credited; they are
+            // tombstoned instead (CancelUnresolvedInboundAsync) so an empty or failing source's terminal frame is
+            // no violation.
             receivers = dispatcher is null
                 ? null
                 : _streams.RegisterInbound(request.Streams, requestCts?.Token ?? CancellationToken.None);

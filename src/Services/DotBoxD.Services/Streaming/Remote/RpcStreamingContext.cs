@@ -130,9 +130,8 @@ public sealed class RpcStreamingContext : IRpcStreamingContext
     public Stream GetStream(RpcStreamHandle handle)
     {
         var inbound = GetInbound(handle, RpcStreamKind.Binary);
-        var stream = new RpcRemoteStream(inbound.Receiver);
-        inbound.RequestStreams?.Track(stream);
-        return stream;
+        // Not tracked by the request: ending it must not free a chunk a read that outlives the call is copying from.
+        return new RpcRemoteStream(inbound.Receiver);
     }
 
     public Pipe GetPipe(RpcStreamHandle handle)

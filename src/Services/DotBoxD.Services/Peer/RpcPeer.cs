@@ -118,6 +118,9 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
     /// <summary>Test seam: bytes reserved against <see cref="RpcPeerOptions.MaxInboundStreamBufferedBytes"/>.</summary>
     internal long InboundStreamReservedBytes => _streams.InboundStreamReservedBytes;
 
+    /// <summary>Test seam: inbound streams tombstoned while their sender's terminal frame is still owed.</summary>
+    internal int CanceledInboundStreamCount => _streams.CanceledInboundCount;
+
     /// <summary>
     /// Lets an owning host observe disposal, including a local dispose that intentionally does not
     /// raise <see cref="Disconnected"/>. Invoked once, after teardown completes.

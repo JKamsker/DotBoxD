@@ -38,8 +38,10 @@ internal static class RpcPipeBridge
                     var flush = await writer.FlushAsync(ct).ConfigureAwait(false);
                     if (flush.IsCanceled || flush.IsCompleted)
                     {
+                        // A canceled flush (the request ended while the pump was parked) stops mid-stream: the
+                        // reader must see an error, not a clean end of truncated data.
                         receiver.Cancel();
-                        await writer.CompleteAsync().ConfigureAwait(false);
+                        await writer.CompleteAsync(flush.IsCanceled ? Truncated(receiver) : null).ConfigureAwait(false);
                         return;
                     }
                 }
@@ -55,4 +57,7 @@ internal static class RpcPipeBridge
             await writer.CompleteAsync(ex).ConfigureAwait(false);
         }
     }
+
+    private static Exception Truncated(RpcStreamReceiver receiver) =>
+        RpcStreamManager.NoLongerActive(receiver.Handle.StreamId);
 }

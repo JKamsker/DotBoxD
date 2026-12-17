@@ -104,7 +104,7 @@ internal sealed partial class RpcStreamManager
         {
             _canceledInbound.ThrowIfOverflowed();
             EnsureInboundCapacityLocked(1);
-            if (_canceledInbound.Contains(handle.StreamId))
+            if (!_canceledInbound.TryReuse(handle.StreamId))
             {
                 throw new ServiceProtocolException(
                     $"Inbound stream id '{handle.StreamId}' is awaiting a terminal frame after local cancellation.");
@@ -164,15 +164,15 @@ internal sealed partial class RpcStreamManager
     /// Accepts an inbound stream item frame. <paramref name="violation"/> reports a frame the remote peer was not
     /// allowed to send: an item-stream frame that declared more elements than the peer's decoded element budget
     /// (consumed without decoding; the stream is faulted and the sender asked to stop), or, under an inbound stream
-    /// byte bound, a chunk sent without granted credit (dropped; the stream is aborted). The caller only has to
-    /// report it.
+    /// byte bound, a chunk sent without granted credit (dropped; the stream is aborted), or a chunk for a stream
+    /// of a request whose service did not resolve (never credited; dropped). The caller only has to report it.
     /// </summary>
     public bool TryAcceptBudgetedItem(int streamId, Payload frame, out string? violation)
     {
         violation = null;
         if (!_receivers.TryGetValue(streamId, out var receiver))
         {
-            return _canceledInbound.TryConsumeItem(streamId, frame);
+            return TryConsumeTombstonedItem(streamId, frame, out violation);
         }
 
         AfterInboundReceiverObservedForTest?.Invoke(streamId, receiver);
@@ -194,7 +194,14 @@ internal sealed partial class RpcStreamManager
         }
 
         return result is RpcStreamAcceptResult.Accepted or RpcStreamAcceptResult.Consumed or RpcStreamAcceptResult.Rejected ||
-            _canceledInbound.TryConsumeItem(streamId, frame);
+            TryConsumeTombstonedItem(streamId, frame, out violation);
+    }
+
+    private bool TryConsumeTombstonedItem(int streamId, Payload frame, out string? violation)
+    {
+        var consumed = _canceledInbound.TryConsumeItem(streamId, frame, out var uncredited);
+        violation = uncredited ? StreamCreditExceededMessage : null;
+        return consumed;
     }
 
     public bool TryCompleteInbound(int streamId) => TryCompleteInbound(streamId, error: null);
@@ -253,13 +260,22 @@ internal sealed partial class RpcStreamManager
         }
     }
 
-    internal void RemoveCanceledInbound(int streamId)
+    // soft: a tombstone the sender may never clear (see RpcCanceledInboundStreams), so it never overflows the set;
+    // data for a soft-tombstoned stream that was never credited (never claimed under a byte bound) is still reported.
+    internal void RemoveCanceledInbound(int streamId, bool soft = false, bool credited = true)
     {
         lock (InboundGate)
         {
             try
             {
-                _canceledInbound.Add(streamId);
+                if (soft)
+                {
+                    _canceledInbound.TryAddSoft(streamId, credited);
+                }
+                else
+                {
+                    _canceledInbound.Add(streamId);
+                }
             }
             finally
             {
@@ -267,25 +283,4 @@ internal sealed partial class RpcStreamManager
             }
         }
     }
-
-    /// <summary>
-    /// Ends a request's stream: unregisters it if it is still the registered receiver for its id, aborts it, and
-    /// returns everything it holds against the byte budget.
-    /// </summary>
-    internal void RetireInbound(RpcStreamReceiver receiver)
-    {
-        RemoveCompletedInbound(receiver);
-        receiver.Abort(NoLongerActive(receiver.Handle.StreamId), retire: true);
-    }
-
-    private void AbortInbound(int streamId)
-    {
-        if (_receivers.TryRemove(streamId, out var receiver))
-        {
-            receiver.Abort(NoLongerActive(streamId), retire: true);
-        }
-    }
-
-    private static ServiceConnectionException NoLongerActive(int streamId) =>
-        new($"Stream '{streamId}' is no longer active.");
 }

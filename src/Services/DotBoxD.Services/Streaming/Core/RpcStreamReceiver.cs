@@ -152,12 +152,7 @@ internal sealed class RpcStreamReceiver
 
         _manager.DecrementActiveInbound();
         _budget?.Release();
-
-        if (streams is not null)
-        {
-            streams.DisposeInBackground();
-        }
-
+        streams?.DisposeInBackground();
         return true;
     }
 
@@ -195,9 +190,20 @@ internal sealed class RpcStreamReceiver
         }
     }
 
-    private bool CancelCore(Exception? error)
+    /// <summary>
+    /// Ends the stream because its request ended: like <see cref="Fault"/>, but a stream still open gets a soft
+    /// tombstone, and everything held against the budget is returned. True when the sender must be told to stop.
+    /// </summary>
+    internal bool Retire(Exception error)
     {
-        var sendCancel = TryCompleteForCancel(error);
+        var sendCancel = CancelCore(error, soft: true);
+        _budget?.Retire();
+        return sendCancel;
+    }
+
+    private bool CancelCore(Exception? error, bool soft = false)
+    {
+        var sendCancel = TryCompleteForCancel(error, soft);
         if (!sendCancel)
         {
             _manager.RemoveCompletedInbound(this);
@@ -207,7 +213,7 @@ internal sealed class RpcStreamReceiver
         return sendCancel;
     }
 
-    private bool TryCompleteForCancel(Exception? error)
+    private bool TryCompleteForCancel(Exception? error, bool soft)
     {
         RpcOutboundStreamSet? streams;
         lock (_manager.InboundGate)
@@ -220,7 +226,7 @@ internal sealed class RpcStreamReceiver
             Interlocked.Exchange(ref _completed, 1);
             try
             {
-                _manager.RemoveCanceledInbound(Handle.StreamId);
+                _manager.RemoveCanceledInbound(Handle.StreamId, soft, credited: _budget?.Activated ?? true);
                 _chunks.Writer.TryComplete(error ?? new OperationCanceledException());
             }
             catch (Exception ex)
@@ -234,12 +240,7 @@ internal sealed class RpcStreamReceiver
 
         _manager.DecrementActiveInbound();
         _budget?.Release();
-
-        if (streams is not null)
-        {
-            streams.DisposeInBackground();
-        }
-
+        streams?.DisposeInBackground();
         return true;
     }
 

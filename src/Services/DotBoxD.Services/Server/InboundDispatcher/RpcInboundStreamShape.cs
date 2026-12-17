@@ -7,8 +7,9 @@ namespace DotBoxD.Services.Server;
 /// registered or credit granted: otherwise an untrusted peer could attach streams to any call and fill their windows
 /// while the call is queued or held. A request whose service does not resolve (unknown, not provided yet, or inbound
 /// calls rejected) is not a violation: it is answered with the usual not-found error and its streams are never
-/// registered, so there is nothing to protect, and counting it would disconnect a peer for version skew or a race
-/// with service registration.
+/// registered or credited, so there is nothing to protect, and counting it would disconnect a peer for version skew or
+/// a race with service registration (the streams are tombstoned instead, so their terminal frames are no violation
+/// either; see <see cref="Streaming.Core.RpcStreamManager.CancelUnresolvedInboundAsync"/>).
 /// </summary>
 internal static class RpcInboundStreamShape
 {

@@ -226,7 +226,9 @@ Services, Kernels, and Pushdown.
   streams - is now answered with a protocol error (counted toward `MaxProtocolErrorsPerSecond`) before any stream
   receiver is registered or credit granted. A request with streams for a service that does not resolve (unknown, or
   inbound calls rejected) gets the usual not-found or rejection error without its streams ever being registered,
-  and is not counted as a violation. Before, every declared stream was registered and credited at accept time, so a
+  and is not counted as a violation: its streams are tombstoned and their senders sent StreamCancel before the
+  error, so an empty or failing stream argument's terminal frame is consumed silently (stream data sent there was
+  never credited and still counts). Before, every declared stream was registered and credited at accept time, so a
   plugin could park streams on any call. Generated
   dispatchers for streaming services implement the new `IInboundStreamMetadataDispatcher`; a hand-written
   dispatcher can implement it for the same check (without it, streams are still checked when claimed). Requests with
@@ -239,8 +241,16 @@ Services, Kernels, and Pushdown.
   for the plugin profile). With a bound set, a request's streams get no credit until its handler claims them, data
   sent without credit aborts the stream and counts as a protocol error, and when a request ends everything its
   streams hold is returned to the bound, even a chunk a handler that read a `Stream` or `Pipe` argument only partly
-  (and never disposed it, as generated dispatchers do not) left behind; such pipes' pumps are woken and finish. `null` (the default) keeps the earlier per-stream window, which let a plugin pin up to
+  (and never disposed it, as generated dispatchers do not) left behind; such pipes' pumps are woken and fail the pipe
+  (a reader never sees truncated data as a clean end), and a `Stream` handed to work that outlives the call fails
+  its next read instead of being disposed under it. Streams released by a request never pile up in the budget's
+  credit queues. `null` (the default) keeps the earlier per-stream window, which let a plugin pin up to
   1024 streams × 4 × 16 MiB ≈ 64 GiB of host memory behind slow or queued calls.
+- **Handlers may return before reading a stream argument to the end:** when such a call ends, each stream still
+  open is tombstoned and its sender sent StreamCancel before the response, so data the caller already had credit
+  for and its terminal frame are consumed silently. Before, they arrived as "Unknown stream id" protocol errors,
+  which with `MaxProtocolErrorsPerSecond` could disconnect a well-behaved caller. Tombstones a sender may never
+  clear give way to newer ones and to a stream reusing the id, so they cannot exhaust the tombstone set.
 - **Public plugin peer profile:** `PluginPeerOptions.CreateDefault()` returns the bounded profile
   `PluginConnectionHost` uses, now with at most 4 inbound streams per request, 16 per connection and 64 MiB of
   inbound stream memory. The new copy constructor `new RpcPeerOptions(source) { … }` lets a host change one limit

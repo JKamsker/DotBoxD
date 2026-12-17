@@ -54,6 +54,7 @@ internal sealed partial class RpcPeerInboundDispatcher
                 try
                 {
                     var responseStream = response.Stream;
+                    await RetireBeforeAnswerAsync(inbound, responseStream).ConfigureAwait(false);
                     if (responseStream is not null && !TryReserveResponseStream())
                     {
                         await streaming.AbandonResponseAsync().ConfigureAwait(false);
@@ -113,6 +114,13 @@ internal sealed partial class RpcPeerInboundDispatcher
             }
         }
     }
+
+    // The call is over: end its streams before answering, while the caller still tracks the senders that must
+    // acknowledge a StreamCancel. A streamed response may still read them, so they end with the response instead.
+    private static Task RetireBeforeAnswerAsync(RpcPeerInboundRequest inbound, RpcStreamAttachment? responseStream) =>
+        responseStream is null && inbound.InboundStreams is { } inboundStreams
+            ? inboundStreams.RetireAsync(inbound.CancellationToken)
+            : Task.CompletedTask;
 
     private RpcStreamingContext CreateStreamingContext(RpcPeerInboundRequest inbound)
         => inbound.RequiresStreamingContext || inbound.Request.Streams is { Length: > 0 }

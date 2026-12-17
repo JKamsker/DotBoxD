@@ -24,9 +24,11 @@ internal sealed class RpcInboundStreamBudget
     internal const long CreditReservation = MessageFramer.MaxMessageSize;
 
     private readonly object _gate = new();
-    private readonly Queue<RpcInboundStreamAccount> _demand = new();
-    private readonly Queue<RpcInboundStreamAccount> _starved = new();
-    private readonly Queue<RpcInboundStreamAccount> _waiting = new();
+    // Linked lists of the accounts' own nodes: a released account is unlinked at once, so streams that come and go
+    // while read-ahead is exhausted cannot pile up in a queue that only drains as read-ahead resumes.
+    private readonly LinkedList<RpcInboundStreamAccount> _demand = new();
+    private readonly LinkedList<RpcInboundStreamAccount> _starved = new();
+    private readonly LinkedList<RpcInboundStreamAccount> _waiting = new();
     private readonly long _limit;
     private readonly long _demandLimit;
     private long _reserved;
@@ -42,8 +44,12 @@ internal sealed class RpcInboundStreamBudget
         _demandLimit = CeilingFor(limit, maxStreams) - CreditReservation;
     }
 
-    /// <summary>The most this budget ever reserves: the bound plus one maximum-size frame per open stream.</summary>
-    internal static long CeilingFor(long limit, int maxStreams) => limit + (maxStreams * CreditReservation);
+    /// <summary>The most this budget ever reserves: the bound plus one maximum-size frame per open stream (saturating).</summary>
+    internal static long CeilingFor(long limit, int maxStreams)
+    {
+        var frames = maxStreams * CreditReservation;
+        return limit > long.MaxValue - frames ? long.MaxValue : limit + frames;
+    }
 
     internal long ReservedBytes
     {
@@ -52,6 +58,17 @@ internal sealed class RpcInboundStreamBudget
             lock (_gate)
             {
                 return _reserved;
+            }
+        }
+    }
+
+    internal int QueuedAccountCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _demand.Count + _starved.Count + _waiting.Count;
             }
         }
     }
@@ -89,8 +106,7 @@ internal sealed class RpcInboundStreamBudget
                 return;
             }
 
-            account.Demanding = true;
-            _demand.Enqueue(account);
+            _demand.AddLast(account.DemandNode);
             grants = PumpLocked();
         }
 
@@ -166,6 +182,8 @@ internal sealed class RpcInboundStreamBudget
             if (!account.Released)
             {
                 account.Released = true;
+                account.QueueNode.List?.Remove(account.QueueNode);
+                account.DemandNode.List?.Remove(account.DemandNode);
                 _reserved -= account.Outstanding * CreditReservation;
                 account.Outstanding = 0;
                 account.Wanted = 0;
@@ -191,8 +209,7 @@ internal sealed class RpcInboundStreamBudget
             return;
         }
 
-        account.Queued = true;
-        (account.Outstanding == 0 ? _starved : _waiting).Enqueue(account);
+        (account.Outstanding == 0 ? _starved : _waiting).AddLast(account.QueueNode);
     }
 
     private List<RpcInboundStreamAccount>? PumpLocked()
@@ -214,8 +231,8 @@ internal sealed class RpcInboundStreamBudget
             return false;
         }
 
-        var waiting = _demand.Dequeue();
-        waiting.Demanding = false;
+        var waiting = _demand.First!.Value;
+        _demand.RemoveFirst();
         if (!waiting.Released && waiting.Outstanding == 0 && waiting.Wanted > 0)
         {
             GrantLocked(waiting, ref grants);
@@ -232,8 +249,9 @@ internal sealed class RpcInboundStreamBudget
             return false;
         }
 
-        var account = _starved.Count > 0 ? _starved.Dequeue() : _waiting.Dequeue();
-        account.Queued = false;
+        var queue = _starved.Count > 0 ? _starved : _waiting;
+        var account = queue.First!.Value;
+        queue.RemoveFirst();
         if (!account.Released && account.Wanted > 0)
         {
             GrantLocked(account, ref grants);

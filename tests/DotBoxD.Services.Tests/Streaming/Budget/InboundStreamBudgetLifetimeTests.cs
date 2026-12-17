@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Streaming.Core;
 using DotBoxD.Services.Streaming.Frames;
@@ -63,7 +62,7 @@ public sealed class InboundStreamBudgetLifetimeTests
     }
 
     [Fact]
-    public async Task Ending_a_request_finishes_a_pipe_pump_parked_on_an_unread_pipe_and_disposes_its_streams()
+    public async Task Ending_a_request_returns_what_a_parked_pipe_pump_and_a_partly_read_stream_hold()
     {
         var streams = new CreditRecordingStreams(maxBufferedBytes: 8 * MaxFrame);
         RpcStreamHandle[] handles = [Binary(1), Binary(2)];
@@ -85,23 +84,35 @@ public sealed class InboundStreamBudgetLifetimeTests
         request.Retire();
 
         Assert.Equal(0, streams.Reserved);
-        await AssertPipeCompletesAsync(pipe.Reader, peeked);
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => stream.ReadAsync(new byte[4]).AsTask());
+        await RequestEndReaderTests.AssertPipeFaultsAsync(pipe.Reader, peeked);
+        await stream.ReadExactlyAsync(new byte[Small - MessageFramer.HeaderSize - 4]).AsTask().WaitAsync(Timeout);
+        await Assert.ThrowsAsync<DotBoxD.Services.Exceptions.ServiceConnectionException>(() => stream.ReadAsync(new byte[4]).AsTask());
+        stream.Dispose();
         Assert.Equal(0, streams.Reserved);
     }
 
-    // Examining nothing keeps the buffered data readable without resuming a parked writer.
-    private static async Task AssertPipeCompletesAsync(PipeReader reader, ReadResult result)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ending_a_request_tombstones_its_open_streams_quietly_only_for_data_they_had_credit_for(bool claimed)
     {
-        using var timeout = new CancellationTokenSource(Timeout);
-        while (!result.IsCompleted)
+        var streams = new CreditRecordingStreams(maxBufferedBytes: 4 * MaxFrame);
+        var request = new RpcRequestInboundStreams(
+            streams.Manager,
+            streams.Manager.RegisterInbound([Binary(1)], CancellationToken.None)!);
+        if (claimed)
         {
-            reader.AdvanceTo(result.Buffer.Start);
-            await Task.Delay(10, timeout.Token);
-            result = await reader.ReadAsync(timeout.Token);
+            streams.Claim(1);
         }
 
-        reader.AdvanceTo(result.Buffer.End);
+        request.Retire();
+
+        Assert.Equal(1, streams.Manager.CanceledInboundCount);
+        Assert.True(streams.Deliver(1, Small, out var violation));
+        Assert.Equal(claimed ? null : RpcStreamManager.StreamCreditExceededMessage, violation);
+        Assert.True(streams.Manager.TryCompleteInbound(1));
+        Assert.Equal(0, streams.Manager.CanceledInboundCount);
+        Assert.Equal(0, streams.Reserved);
     }
 
     [Fact]
