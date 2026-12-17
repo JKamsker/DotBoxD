@@ -195,6 +195,12 @@ Services, Kernels, and Pushdown.
 - **Remote error text is bounded:** the message and type of an error a remote peer reports (a failed call, a failed
   stream) are cut to 256 characters before they become a `RemoteServiceException`, the same cut this peer applies
   to the errors it sends. A peer can no longer push megabytes of text into the host's exceptions, logs and traces.
+- **BREAKING - TCP server binds to loopback by default:** `new TcpServerTransport(port)` now listens on
+  `IPAddress.Loopback` (`127.0.0.1`) instead of `IPAddress.Any`. The TCP transport has no authentication and no
+  encryption, so the old default gave anyone who could reach the port cleartext access to every provided service.
+  Servers that must accept remote connections now opt in explicitly with `new TcpServerTransport(IPAddress.Any, port)`
+  (or a specific interface address), and must then authenticate peers and run over a trusted network or a TLS
+  tunnel. The `(IPAddress, int)` and `(string, int)` overloads are unchanged.
 - **Protocol-violation floods disconnect:** `RpcPeerOptions.MaxProtocolErrorsPerSecond` counts malformed or rejected
   frames, cancels for unknown requests, unsolicited responses, and frames for unknown streams; past the limit the
   read loop fails and the peer disconnects (raising `Disconnected`). Off by default; 256/s in the plugin profile.

@@ -339,6 +339,7 @@ public class GameService : IGameService
 
 ```csharp
 // YourGame.Server/Program.cs
+using System.Net;
 using YourGame.Server;
 using YourGame.Shared;
 using DotBoxD.Services;
@@ -355,8 +356,13 @@ var gameService = new GameService(gameState);
 
 // RpcHost listens and turns every accepted connection into a peer. ForEachPeer
 // runs once per connection to provide the services that peer exposes.
+//
+// Game clients connect from other machines, so this binds every interface EXPLICITLY.
+// TcpServerTransport(Port) alone would listen on loopback (127.0.0.1) only. The TCP
+// transport has no authentication or encryption: authenticate players in your service
+// (ValidateToken above is only a placeholder) and run over a trusted network or a TLS tunnel.
 await using var host = RpcHost
-    .Listen(new TcpServerTransport(Port), new MessagePackRpcSerializer())
+    .Listen(new TcpServerTransport(IPAddress.Any, Port), new MessagePackRpcSerializer())
     .ForEachPeer(peer => peer.ProvideGameService(gameService)); // Generated extension method
 
 await host.StartAsync();
@@ -374,6 +380,15 @@ catch (OperationCanceledException) { }
 await host.StopAsync();
 Console.WriteLine("Server stopped.");
 ```
+
+:::caution[Exposing the TCP transport]
+`new TcpServerTransport(port)` binds to `IPAddress.Loopback` only, which is right for a server and
+client on the same machine (for example while developing in the Unity editor). Binding to
+`IPAddress.Any` (or a specific interface) is an explicit opt-in: the TCP transport neither encrypts
+traffic nor authenticates peers, so every connected client can call every provided service. Before
+exposing it, authenticate players in your services and route the traffic over a trusted network or a
+TLS tunnel.
+:::
 
 ---
 
@@ -1178,12 +1193,16 @@ public async Task<bool> TrySendInput(PlayerInput input)
 
 #### "Connection refused" error
 
-**Cause**: Server not running or wrong port/host.
+**Cause**: Server not running, wrong port/host, or the server only listens on loopback.
 
 **Solution**:
 1. Verify server is running: `netstat -an | grep <port>`
-2. Check firewall settings
-3. Use correct IP (not `localhost` for device builds)
+2. Check the bound address: `new TcpServerTransport(port)` listens on `127.0.0.1` only, so remote
+   clients and device builds are refused. Bind explicitly (for example
+   `new TcpServerTransport(IPAddress.Any, port)`) only after reading the
+   [exposure caution](#server-startup) above.
+3. Check firewall settings
+4. Use correct IP (not `localhost` for device builds)
 
 #### Timeout on all requests
 
