@@ -51,6 +51,25 @@ public sealed class RequestEndReaderTests
     }
 
     [Fact]
+    public async Task A_completed_stream_whose_unread_data_is_dropped_at_request_end_reports_the_cut()
+    {
+        var streams = new CreditRecordingStreams(maxBufferedBytes: 8 * MaxFrame);
+        var (request, context) = StartRequest(streams, 1);
+        var stream = context.GetStream(Binary(1));
+        Assert.True(DeliverPattern(streams, 1, 0x11));
+        Assert.True(DeliverPattern(streams, 1, 0x11));
+        Assert.True(streams.Manager.TryCompleteInbound(1)); // the sender finished; both chunks are still buffered
+        Assert.Equal(1, await stream.ReadAsync(new byte[1]).AsTask().WaitAsync(Timeout));
+
+        request.Retire();
+
+        // The chunk being read stays readable; the dropped second chunk must surface as an error, not a clean end.
+        Assert.Equal(PayloadBytes, await ReadUntilEndedAsync(stream, 0x11).WaitAsync(Timeout));
+        stream.Dispose();
+        Assert.Equal(0, streams.Reserved);
+    }
+
+    [Fact]
     public async Task A_pipe_whose_parked_pump_is_ended_with_its_request_faults_instead_of_ending_cleanly()
     {
         var streams = new CreditRecordingStreams(maxBufferedBytes: 8 * MaxFrame);

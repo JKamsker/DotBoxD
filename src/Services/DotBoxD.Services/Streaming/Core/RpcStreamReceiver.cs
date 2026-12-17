@@ -1,7 +1,6 @@
 using System.Threading.Channels;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
-using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Streaming.Budget;
 using DotBoxD.Services.Streaming.Frames;
@@ -15,6 +14,7 @@ internal sealed class RpcStreamReceiver
     private readonly RpcInboundStreamAccount? _budget;
     private readonly RpcStreamCreditFlusher _credits;
     private RpcOutboundStreamSet? _outboundStreams;
+    private Exception? _truncated;
     private int _completed;
 
     public RpcStreamReceiver(RpcStreamManager manager, RpcStreamHandle handle, RpcInboundStreamBudget? budget = null)
@@ -22,7 +22,7 @@ internal sealed class RpcStreamReceiver
         _manager = manager;
         Handle = handle;
         _budget = budget?.CreateAccount(this);
-        _credits = new RpcStreamCreditFlusher(this);
+        _credits = new RpcStreamCreditFlusher(this, manager);
         _chunks = Channel.CreateBounded<RpcStreamChunk>(
             new BoundedChannelOptions(RpcStreamManager.WindowSize)
             {
@@ -123,7 +123,8 @@ internal sealed class RpcStreamReceiver
 
             await _chunks.Reader.Completion.ConfigureAwait(false);
             _manager.RemoveCompletedInbound(this);
-            return null;
+            // Data the request's end dropped must not look like the end of the stream.
+            return Volatile.Read(ref _truncated) is { } truncated ? throw truncated : null;
         }
         catch
         {
@@ -209,7 +210,8 @@ internal sealed class RpcStreamReceiver
             _manager.RemoveCompletedInbound(this);
         }
 
-        DrainChunks();
+        // A retired stream drops chunks its reader never took; a reader that outlives the request sees an error.
+        DrainChunks(soft ? error : null);
         return sendCancel;
     }
 
@@ -244,8 +246,13 @@ internal sealed class RpcStreamReceiver
         return true;
     }
 
-    private void DrainChunks()
+    private void DrainChunks(Exception? truncation = null)
     {
+        if (truncation is not null && _chunks.Reader.Count > 0)
+        {
+            Volatile.Write(ref _truncated, truncation);
+        }
+
         while (_chunks.Reader.TryRead(out var chunk))
         {
             chunk.Dispose();
@@ -281,20 +288,5 @@ internal sealed class RpcStreamReceiver
         }
     }
 
-    internal void SendCreditBestEffort(int count, CancellationToken ct) =>
-        _ = SendCreditBestEffortAsync(count, ct);
-
-    internal async Task SendCreditBestEffortAsync(int count, CancellationToken ct)
-    {
-        try
-        {
-            await _manager.SendCreditAsync(Handle.StreamId, count, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            RpcDiagnostics.Report("Stream credit notification failed", ex);
-            Abort(new ServiceConnectionException("Stream credit notification failed.", ex));
-            _manager.RemoveCompletedInbound(this);
-        }
-    }
+    internal void SendCreditBestEffort(int count, CancellationToken ct) => _ = _credits.SendAsync(count, ct);
 }
