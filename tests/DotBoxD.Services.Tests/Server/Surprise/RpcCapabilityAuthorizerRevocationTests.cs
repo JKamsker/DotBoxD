@@ -18,7 +18,7 @@ public sealed class RpcCapabilityAuthorizerRevocationTests
         var identity = new PluginIdentity("callback-revocation", "1");
         var policy = new CapabilityPolicy(identity, 1, [], []);
         using var lease = new CapabilitySessionLease(policy);
-        var audit = new CapabilityAuditBuffer();
+        var audit = new RecordingAuditSink();
         var dispatcher = new RevocationCountingDispatcher();
         var options = new RpcPeerOptions
         {
@@ -46,10 +46,28 @@ public sealed class RpcCapabilityAuthorizerRevocationTests
             Assert.NotNull(ex);
         }
 
+        await audit.Recorded.WaitAsync(Timeout);
         Assert.Equal(0, dispatcher.Calls);
         var entry = Assert.Single(audit.Snapshot());
         Assert.Equal("rpc.dispatch", entry.Operation);
         Assert.False(entry.Allowed);
+    }
+
+    private sealed class RecordingAuditSink : ICapabilityAuditSink
+    {
+        private readonly CapabilityAuditBuffer _buffer = new();
+        private readonly TaskCompletionSource<bool> _recorded =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Recorded => _recorded.Task;
+
+        public void Record(CapabilityAuditEvent auditEvent)
+        {
+            _buffer.Record(auditEvent);
+            _recorded.TrySetResult(true);
+        }
+
+        public IReadOnlyList<CapabilityAuditEvent> Snapshot() => _buffer.Snapshot();
     }
 
     private sealed class RevocationCountingDispatcher : IServiceDispatcher, INonStreamingServiceDispatcher
