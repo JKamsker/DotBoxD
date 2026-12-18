@@ -273,6 +273,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--panel-2);
   font-size: 13px;
   overflow-wrap: anywhere;
+  /* Plugin content stays in its box: it cannot push the host's own controls and links off the sidebar. */
+  max-height: 240px;
+  overflow: auto;
 }
 .plugin-panel :where(h1, h2, h3, h4) { font-size: 13px; margin: 0 0 6px; color: var(--text); text-transform: none; letter-spacing: 0; }
 .plugin-panel :where(p, ul, ol) { margin: 4px 0; }

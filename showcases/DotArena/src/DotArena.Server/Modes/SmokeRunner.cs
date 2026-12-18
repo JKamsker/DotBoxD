@@ -61,6 +61,14 @@ public static class SmokeRunner
             }
 
 
+            await Until("the Scanner plugin's UI panel accepted", () => runtime.Panels.Find("scanner") is not null);
+            await using (var viewer = await Components.ViewerPanelSession.CreateAsync(runtime, runtime.Panels.Find("scanner")!, "p-smoke", default))
+            {
+                await viewer.RefreshAsync(default);
+            }
+
+            Pass("plugin UI: Scanner panel passed the host's panel limits, installed for a viewer and refreshed");
+
             runtime.World.Enqueue(new JoinCommand("p-smoke", "smoke", DotKind.Human, ControllerId: null));
             runtime.World.Enqueue(new LoadoutCommand("p-smoke", ["speedster", "scanner"]));
             await Until("Speedster changes speed via a sandboxed result hook",

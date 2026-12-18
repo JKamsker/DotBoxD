@@ -20,14 +20,17 @@ public sealed class ViewerPanelSession : IAsyncDisposable
 {
     private readonly SandboxHost _sandbox;
 
-    private ViewerPanelSession(SandboxHost sandbox, UiSession session, UiPanel panel, string playerId)
+    /// <summary>One deadline for a whole refresh: the event kernel and every binding kernel it re-runs.</summary>
+    public static readonly TimeSpan RefreshDeadline = TimeSpan.FromMilliseconds(100);
+
+    private ViewerPanelSession(SandboxHost sandbox, UiSession session, UiPackage package, long generation, string playerId)
     {
         _sandbox = sandbox;
         Session = session;
-        Generation = panel.Generation;
+        Generation = generation;
         User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, playerId)], "DotArenaPlayerToken"));
         Authorizer = new ViewerAuthorizer(session.Id, playerId);
-        RefreshEventId = panel.Package.Events.FirstOrDefault(e => e.Target == UiEventTarget.LocalKernel)?.Id;
+        RefreshEventId = package.Events.FirstOrDefault(e => e.Target == UiEventTarget.LocalKernel)?.Id;
     }
 
     public UiSession Session { get; }
@@ -40,11 +43,48 @@ public sealed class ViewerPanelSession : IAsyncDisposable
 
     public int? RefreshEventId { get; }
 
-    public static async Task<ViewerPanelSession> CreateAsync(ArenaRuntime runtime, UiPanel panel, string playerId, CancellationToken ct)
+    public static Task<ViewerPanelSession> CreateAsync(ArenaRuntime runtime, UiPanel panel, string playerId, CancellationToken ct)
+        => InstallAsync(panel.Package, panel.Generation, playerId, new ViewerScannerBindings(runtime, playerId), ct);
+
+    /// <summary>
+    /// Installs <paramref name="package"/> the way a viewer would, against bindings that answer zero, and runs its
+    /// refresh once. Returns why it cannot be used, or <see langword="null"/>. An offer is only accepted after this,
+    /// so a package that fails to install or to refresh is refused once, when it is offered, instead of failing
+    /// separately in every viewer's session.
+    /// </summary>
+    public static async Task<string?> ProbeAsync(UiPackage package, CancellationToken ct)
+    {
+        try
+        {
+            await using var probe = await InstallAsync(package, generation: 0, "probe", new NoHints(), ct).ConfigureAwait(false);
+            await probe.RefreshAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return ex is OperationCanceledException ? "the panel's refresh did not finish in time" : ex.Message;
+        }
+    }
+
+    /// <summary>Runs the panel's refresh event, if it has one, under <see cref="RefreshDeadline"/>.</summary>
+    public async Task RefreshAsync(CancellationToken ct)
+    {
+        if (RefreshEventId is not { } refresh)
+        {
+            return;
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(RefreshDeadline);
+        await Session.DispatchAsync(refresh, deadline.Token).ConfigureAwait(false);
+    }
+
+    private static async Task<ViewerPanelSession> InstallAsync(
+        UiPackage package, long generation, string playerId, IScannerUiBindings bindings, CancellationToken ct)
     {
         var sandbox = SandboxHost.Create(b => b
             .AddDefaultPureBindings()
-            .AddBindingsFrom<IScannerUiBindings>(new ViewerScannerBindings(runtime, playerId)));
+            .AddBindingsFrom<IScannerUiBindings>(bindings));
         try
         {
             var policy = SandboxPolicyBuilder.Create()
@@ -55,9 +95,9 @@ public sealed class ViewerPanelSession : IAsyncDisposable
                 .WithWallTime(TimeSpan.FromMilliseconds(25))
                 .Build();
             var host = new UiHost(sandbox, policy, UiPanelRegistry.Policy);
-            var session = await host.InstallAsync(panel.Package, new BlazorUiRenderer(UiPanelRegistry.Policy), remote: null, ct)
+            var session = await host.InstallAsync(package, new BlazorUiRenderer(UiPanelRegistry.Policy), remote: null, ct)
                 .ConfigureAwait(false);
-            return new ViewerPanelSession(sandbox, session, panel, playerId);
+            return new ViewerPanelSession(sandbox, session, package, generation, playerId);
         }
         catch
         {
@@ -83,6 +123,15 @@ public sealed class ViewerPanelSession : IAsyncDisposable
 
         private (int Weaker, int Similar, int Stronger) Summary()
             => runtime.Hints.Summary(playerId, runtime.World.Snapshot.Tick);
+    }
+
+    private sealed class NoHints : IScannerUiBindings
+    {
+        public int Weaker() => 0;
+
+        public int Similar() => 0;
+
+        public int Stronger() => 0;
     }
 
     private sealed class ViewerAuthorizer(Guid sessionId, string playerId) : IUiInteractionAuthorizer

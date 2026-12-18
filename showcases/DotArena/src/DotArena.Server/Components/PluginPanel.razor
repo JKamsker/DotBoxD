@@ -1,4 +1,6 @@
 @implements IAsyncDisposable
+@using DotArena.Server.Operator
+@using DotArena.Server.Plugins.State
 @inject ArenaRuntime Runtime
 
 @* Hosts the Scanner plugin's sandboxed UI for the player bound to Token. Rendering is done by the trusted
@@ -19,6 +21,7 @@
     private readonly CancellationTokenSource _lifetime = new();
     private ViewerPanelSession? _viewer;
     private long _failedGeneration = -1;
+    private bool _disposed;
     private string _status = "Equip Scanner to see its plugin panel.";
 
     [Parameter]
@@ -26,6 +29,8 @@
 
     protected override void OnInitialized() => _ = LoopAsync();
 
+    // This loop is the only code that takes a panel down again (plugin stopped or quarantined, perk revoked, player
+    // gone). Nothing the plugin's package does may end it, so every failure inside one pass is handled in that pass.
     private async Task LoopAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -33,12 +38,20 @@
         {
             do
             {
-                await ReconcileAsync();
+                try
+                {
+                    await ReconcileAsync();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !_lifetime.IsCancellationRequested)
+                {
+                    await RejectAsync(Runtime.Panels.Find(ScannerPerk), ex);
+                }
+
                 await InvokeAsync(StateHasChanged);
             }
             while (await timer.WaitForNextTickAsync(_lifetime.Token));
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
         }
     }
@@ -56,46 +69,82 @@
 
         if (_viewer is not null && (!wanted || _viewer.Generation != panel!.Generation || _viewer.Session.IsDisconnected))
         {
-            await _viewer.DisposeAsync();
-            _viewer = null;
+            await DropViewerAsync();
         }
 
         _status = panel is null ? "Scanner plugin offline."
             : player is not null && !claimed ? "The plugin panel is open in another tab."
             : "Equip Scanner to see its plugin panel.";
-        // A package this viewer already failed to install is not retried until the plugin offers a new one.
-        if (wanted && _viewer is null && panel!.Generation == _failedGeneration)
+        if (!wanted)
+        {
+            return;
+        }
+
+        // A package this viewer already failed to install or refresh is not retried until the plugin offers a new one.
+        if (_viewer is null && panel!.Generation == _failedGeneration)
         {
             _status = "Panel rejected by host.";
+            return;
         }
-        else if (wanted && _viewer is null)
+
+        // The panel's kernels run on the host for every viewer; that time is charged to the plugin that supplied them.
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
         {
-            try
+            if (_viewer is null)
             {
-                _viewer = await ViewerPanelSession.CreateAsync(Runtime, panel!, player!.Id, _lifetime.Token);
+                var viewer = await ViewerPanelSession.CreateAsync(Runtime, panel!, player!.Id, _lifetime.Token);
+                if (_disposed)
+                {
+                    await viewer.DisposeAsync();
+                    return;
+                }
+
+                _viewer = viewer;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            else
             {
-                _failedGeneration = panel!.Generation;
-                _status = "Panel rejected by host: " + ex.Message;
-                Runtime.Metrics.Fault("ui panel", ex.Message);
+                await _viewer.RefreshAsync(_lifetime.Token);
             }
         }
-        else if (_viewer?.RefreshEventId is { } refresh)
+        catch (Exception ex) when (ex is not OperationCanceledException || !_lifetime.IsCancellationRequested)
         {
-            await _viewer.Session.DispatchAsync(refresh, _lifetime.Token);
+            await RejectAsync(panel, ex);
+        }
+        finally
+        {
+            Interlocked.Add(ref Runtime.Metrics.For(panel!.Owner).HostCallTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started);
+        }
+    }
+
+    // A panel that fails for this viewer is taken down and counted against its plugin as a failed run.
+    private async Task RejectAsync(UiPanel? panel, Exception ex)
+    {
+        await DropViewerAsync();
+        var reason = ex is OperationCanceledException ? "the panel's refresh did not finish in time" : ex.Message;
+        _status = "Panel rejected by host: " + ArenaMetrics.Trim(reason);
+        if (panel is not null)
+        {
+            _failedGeneration = panel.Generation;
+            Runtime.Metrics.Deny(panel.Owner, "ui panel", reason);
+        }
+    }
+
+    private async Task DropViewerAsync()
+    {
+        if (_viewer is { } viewer)
+        {
+            _viewer = null;
+            await viewer.DisposeAsync();
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         await _lifetime.CancelAsync();
         Runtime.Players.FindByToken(Token)?.ReleasePanel(this);
-        if (_viewer is not null)
-        {
-            await _viewer.DisposeAsync();
-        }
-
+        await DropViewerAsync();
         _lifetime.Dispose();
     }
 }

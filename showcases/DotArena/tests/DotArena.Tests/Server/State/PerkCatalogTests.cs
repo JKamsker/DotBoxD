@@ -89,6 +89,36 @@ public sealed class PerkCatalogTests
         Assert.Null(panels.Find("scanner"));
     }
 
+    // Every viewer installs a panel and runs its kernels each refresh, so a panel is checked the way a viewer uses it
+    // before it is accepted, may only display, and cannot be swapped back and forth to make every viewer reinstall.
+    [Fact]
+    public async Task A_panel_must_only_display_install_cleanly_and_not_change_every_second()
+    {
+        var catalog = new PerkCatalog(["*"]);
+        var panels = new UiPanelRegistry(catalog);
+        catalog.Offer("perks", [new PerkDescriptor("scanner", "Scanner", "")]);
+        var first = Json(b => b.Stack(b.Text("one")));
+        var second = Json(b => b.Stack(b.Text("two")));
+
+        Assert.Null(panels.Import("perks", "scanner", Json(b => b.Stack(b.Text("name:"), b.TextBox(b.State("")))), out var typed));
+        Assert.NotNull(typed);
+        Assert.Null(await DotArena.Server.Components.ViewerPanelSession.ProbeAsync(panels.Import("perks", "scanner", first, out _)!, default));
+
+        Assert.True(panels.Offer("perks", "scanner", first, out _));
+        var generation = panels.Find("scanner")!.Generation;
+        Assert.True(panels.Offer("perks", "scanner", first, out _));
+        Assert.False(panels.Offer("perks", "scanner", second, out var tooSoon));
+
+        Assert.Contains("replaced", tooSoon, StringComparison.Ordinal);
+        Assert.Equal(generation, panels.Find("scanner")!.Generation);
+
+        static string Json(Func<DotBoxD.UI.Authoring.UiBuilder, DotBoxD.UI.Authoring.UiElement> render)
+        {
+            var builder = new DotBoxD.UI.Authoring.UiBuilder();
+            return DotBoxD.UI.UiPackageJson.Export(builder.Build(render(builder)), new DotBoxD.UI.UiPolicy());
+        }
+    }
+
     [Fact]
     public void A_plugin_owns_at_most_32_perks_however_often_it_offers_new_ones()
     {

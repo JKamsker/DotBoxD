@@ -52,20 +52,43 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
         return ValueTask.FromResult(approved);
     }
 
-    public ValueTask<bool> OfferUiPanelAsync(string perkId, string packageJson, CancellationToken ct = default)
+    public async ValueTask<bool> OfferUiPanelAsync(string perkId, string packageJson, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(perkId);
+        ArgumentNullException.ThrowIfNull(packageJson);
         Count("Registry.OfferUiPanelAsync");
         Require(ArenaCapabilities.PerkOffer, "offer UI panel");
         Throttle(_offers, "offer UI panel");
-        string? error = null;
-        if (!Serve(() => panels.Offer(_pluginName, perkId, packageJson, out error)))
+        if (panels.IsCurrent(_pluginName, perkId, packageJson))
         {
-            services.Metrics.Deny(_pluginName, "offer UI panel", error ?? "rejected");
-            return ValueTask.FromResult(false);
+            return true;
+        }
+
+        // Importing and trial-installing a package is host work done for this plugin: it is charged to it.
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        string? error;
+        try
+        {
+            var package = panels.Import(_pluginName, perkId, packageJson, out error);
+            error ??= await Components.ViewerPanelSession.ProbeAsync(package!, ct).ConfigureAwait(false);
+            if (error is null)
+            {
+                Serve(() => panels.Store(_pluginName, perkId, packageJson, package!, out error));
+            }
+        }
+        finally
+        {
+            Interlocked.Add(ref services.Metrics.For(_pluginName).HostCallTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started);
+        }
+
+        if (error is not null)
+        {
+            services.Metrics.Deny(_pluginName, "offer UI panel", error);
+            return false;
         }
 
         services.Metrics.Lifecycle.Add($"{_pluginName}: UI panel for '{perkId}' validated and accepted");
-        return ValueTask.FromResult(true);
+        return true;
     }
 
     public ValueTask<string[]> GetPerkHoldersAsync(string perkId, CancellationToken ct = default)
