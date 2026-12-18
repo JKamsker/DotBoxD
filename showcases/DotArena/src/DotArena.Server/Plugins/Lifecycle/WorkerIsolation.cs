@@ -66,8 +66,29 @@ public sealed class WorkerIsolation
                 : new WorkerIsolation(mode, null, "unavailable: " + reason + "; plain worker processes");
         }
 
+        RemoveOrphans(backend);
         var platform = OperatingSystem.IsWindows() ? "Less Privileged AppContainer + Job Object" : "bubblewrap + cgroup";
         return new WorkerIsolation(mode, new WorkerSupervisor(backend), "on: " + platform);
+    }
+
+    // A host that was killed leaves its workers' AppContainer profiles, their data folders and the read grants on
+    // the plugin directories behind. Nothing else removes them, so every start clears what earlier hosts left.
+    private static void RemoveOrphans(IWorkerIsolationBackend backend)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299) || backend is not WindowsAppContainerBackend windows)
+        {
+            return;
+        }
+
+        try
+        {
+            windows.RemoveOrphanedResources();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+            or System.ComponentModel.Win32Exception)
+        {
+            Console.Error.WriteLine("[dotarena] could not remove leftovers of an earlier run: " + ex.Message);
+        }
     }
 
     // The backend's own preflight (on Linux: bubblewrap present, seccomp available, not root), plus the cgroup parent

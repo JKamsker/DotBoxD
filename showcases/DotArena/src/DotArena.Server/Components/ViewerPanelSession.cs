@@ -23,6 +23,13 @@ public sealed class ViewerPanelSession : IAsyncDisposable
     /// <summary>One deadline for a whole refresh: the event kernel and every binding kernel it re-runs.</summary>
     public static readonly TimeSpan RefreshDeadline = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>Wall time one kernel run gets in a viewer's session: every viewer runs them on each refresh.</summary>
+    public static readonly TimeSpan KernelWallTime = TimeSpan.FromMilliseconds(25);
+
+    // The trial install asks whether a package works, not whether this machine is fast right now: its first, cold
+    // run gets plenty of time (fuel and host calls still bound the work), or a busy host would refuse a good panel.
+    private static readonly TimeSpan ProbeTime = TimeSpan.FromSeconds(5);
+
     private ViewerPanelSession(SandboxHost sandbox, UiSession session, UiPackage package, long generation, string playerId)
     {
         _sandbox = sandbox;
@@ -44,7 +51,7 @@ public sealed class ViewerPanelSession : IAsyncDisposable
     public int? RefreshEventId { get; }
 
     public static Task<ViewerPanelSession> CreateAsync(ArenaRuntime runtime, UiPanel panel, string playerId, CancellationToken ct)
-        => InstallAsync(panel.Package, panel.Generation, playerId, new ViewerScannerBindings(runtime, playerId), ct);
+        => InstallAsync(panel.Package, panel.Generation, playerId, new ViewerScannerBindings(runtime, playerId), KernelWallTime, ct);
 
     /// <summary>
     /// Installs <paramref name="package"/> the way a viewer would, against bindings that answer zero, and runs its
@@ -56,8 +63,8 @@ public sealed class ViewerPanelSession : IAsyncDisposable
     {
         try
         {
-            await using var probe = await InstallAsync(package, generation: 0, "probe", new NoHints(), ct).ConfigureAwait(false);
-            await probe.RefreshAsync(ct).ConfigureAwait(false);
+            await using var probe = await InstallAsync(package, generation: 0, "probe", new NoHints(), ProbeTime, ct).ConfigureAwait(false);
+            await probe.RefreshAsync(ct, ProbeTime).ConfigureAwait(false);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -67,7 +74,7 @@ public sealed class ViewerPanelSession : IAsyncDisposable
     }
 
     /// <summary>Runs the panel's refresh event, if it has one, under <see cref="RefreshDeadline"/>.</summary>
-    public async Task RefreshAsync(CancellationToken ct)
+    public async Task RefreshAsync(CancellationToken ct, TimeSpan? within = null)
     {
         if (RefreshEventId is not { } refresh)
         {
@@ -75,12 +82,12 @@ public sealed class ViewerPanelSession : IAsyncDisposable
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(RefreshDeadline);
+        deadline.CancelAfter(within ?? RefreshDeadline);
         await Session.DispatchAsync(refresh, deadline.Token).ConfigureAwait(false);
     }
 
     private static async Task<ViewerPanelSession> InstallAsync(
-        UiPackage package, long generation, string playerId, IScannerUiBindings bindings, CancellationToken ct)
+        UiPackage package, long generation, string playerId, IScannerUiBindings bindings, TimeSpan kernelWallTime, CancellationToken ct)
     {
         var sandbox = SandboxHost.Create(b => b
             .AddDefaultPureBindings()
@@ -92,7 +99,7 @@ public sealed class ViewerPanelSession : IAsyncDisposable
                 .WithFuel(20_000)
                 // Every viewer runs the panel's kernels on each refresh, so each run is kept small and short.
                 .WithMaxHostCalls(16)
-                .WithWallTime(TimeSpan.FromMilliseconds(25))
+                .WithWallTime(kernelWallTime)
                 .Build();
             var host = new UiHost(sandbox, policy, UiPanelRegistry.Policy);
             var session = await host.InstallAsync(package, new BlazorUiRenderer(UiPanelRegistry.Policy), remote: null, ct)

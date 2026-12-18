@@ -33,6 +33,16 @@ public static class PluginPeerOptions
     /// </summary>
     private const long DefaultMaxInboundStreamBufferedBytes = 64L * 1024 * 1024;
 
+    /// <summary>
+    /// Frames the host may have waiting to be written to a plugin that is not reading: above
+    /// <see cref="RpcPeerOptions.DefaultMaxPendingRequests"/> pending calls plus their responses and stream control
+    /// frames, so only a plugin that has stopped reading reaches it.
+    /// </summary>
+    private const int DefaultMaxPendingOutboundFrames = 8192;
+
+    /// <summary>Response streams of host-to-plugin calls a plugin connection may have open.</summary>
+    private const int DefaultMaxResponseStreamsPerPeer = 16;
+
     /// <summary>How long a disconnect waits for handlers that ignore cancellation before cleanup proceeds.</summary>
     private static readonly TimeSpan DefaultInboundDrainTimeout = TimeSpan.FromSeconds(5);
 
@@ -44,7 +54,8 @@ public static class PluginPeerOptions
     /// queue capacity and <see cref="RpcPeerOptions.MaxInboundBytes"/>, with concurrent (not serial) dispatch so
     /// long-held calls do not block later ones. Handler cancellation is on, so an abandoned call or a disconnect
     /// frees its dispatch slot and lets the plugin's session be disposed. Decoded payload size, protocol-error rate,
-    /// teardown drain time, inbound stream count and inbound stream memory are bounded as well.
+    /// teardown drain time, inbound stream count and inbound stream memory are bounded as well, and so is the
+    /// backlog of frames waiting to be written to a plugin that has stopped reading.
     /// </summary>
     public static RpcPeerOptions CreateDefault() => new()
     {
@@ -59,5 +70,7 @@ public static class PluginPeerOptions
         MaxInboundStreamsPerRequest = DefaultMaxInboundStreamsPerRequest,
         MaxInboundStreamsPerPeer = DefaultMaxInboundStreamsPerPeer,
         MaxInboundStreamBufferedBytes = DefaultMaxInboundStreamBufferedBytes,
+        MaxResponseStreamsPerPeer = DefaultMaxResponseStreamsPerPeer,
+        MaxPendingOutboundFrames = DefaultMaxPendingOutboundFrames,
     };
 }

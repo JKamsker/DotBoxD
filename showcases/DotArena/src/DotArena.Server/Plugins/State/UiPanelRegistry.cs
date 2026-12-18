@@ -34,7 +34,9 @@ public sealed class UiPanelRegistry(PerkCatalog catalog)
         MaxStateSlots = 16,
         MaxStateBytes = 16 * 1024,
         MaxStringLength = 512,
-        MaxResources = 0
+        MaxResources = 0,
+        // Every click runs the panel's kernels on the host; a person clicks a few times a second.
+        MaxInputEventsPerSecond = 10
     };
 
     /// <summary>

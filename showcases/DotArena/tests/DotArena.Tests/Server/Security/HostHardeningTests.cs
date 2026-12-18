@@ -86,6 +86,7 @@ public sealed class HostHardeningTests
         log.Add("perks: " + hostile);
 
         Assert.Equal("ok?[2J?]0;title??1A?gnp.exe tab", printed);
+        Assert.Equal("a?b?c", PlainText.Clean("a\u200Bb\uFEFFc"));
         Assert.DoesNotContain(log.Snapshot(), line => line.Any(c => char.IsControl(c) || c == '\u202E'));
     }
 
@@ -96,7 +97,11 @@ public sealed class HostHardeningTests
     {
         var owners = new KernelOwners();
 
+        // Asking whether an id is available claims nothing: only an install that succeeded does.
+        Assert.True(owners.MayInstall("perks.armor", "bots"));
         Assert.True(owners.TryClaimId("perks.armor", "perks"));
+        Assert.False(owners.MayInstall("perks.armor", "bots"));
+        Assert.True(owners.MayInstall("perks.armor", "perks"));
         Assert.True(owners.TryClaimId("perks.armor", "perks"));
         Assert.False(owners.TryClaimId("perks.armor", "bots"));
         for (var i = 0; i < KernelOwners.MaxKernelIdsPerPlugin; i++)
@@ -105,6 +110,7 @@ public sealed class HostHardeningTests
         }
 
         Assert.False(owners.TryClaimId("one-more", "bots"));
+        Assert.False(owners.MayInstall("one-more", "bots"));
         Assert.True(owners.TryClaimId("perks.speed", "perks"));
     }
 
@@ -151,7 +157,9 @@ public sealed class HostHardeningTests
     public async Task A_plugin_that_ignores_a_push_is_not_waited_for_again_and_the_incident_is_counted_once()
     {
         using var server = PluginServer.Create();
-        var wiring = new KernelWiring(server, new EventIndexRegistry(), new SilentCallback(), TimeSpan.FromMilliseconds(50));
+        long waited = 0;
+        var wiring = new KernelWiring(
+            server, new EventIndexRegistry(), new SilentCallback(), TimeSpan.FromMilliseconds(50), ticks => Interlocked.Add(ref waited, ticks));
 
         var inFlight = Enumerable.Range(0, 4).Select(_ => wiring.PushAsync("s", default, CancellationToken.None).AsTask()).ToArray();
         foreach (var push in inFlight)
@@ -163,6 +171,8 @@ public sealed class HostHardeningTests
         await Assert.ThrowsAsync<TimeoutException>(() => wiring.PushAsync("s", default, CancellationToken.None).AsTask());
 
         Assert.Equal(1, wiring.PushTimeouts);
+        // The four pushes waited at the same time: the plugin is charged for that time once, not four times.
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(0, Interlocked.Read(ref waited)), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(150));
         Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(started), TimeSpan.Zero, TimeSpan.FromMilliseconds(40));
     }
 

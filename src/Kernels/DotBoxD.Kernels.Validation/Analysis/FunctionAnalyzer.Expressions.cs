@@ -11,6 +11,9 @@ internal sealed partial class FunctionAnalyzer
         ref SandboxEffect effects,
         ref bool canReorder)
     {
+        // Functions call functions and expressions nest: together a module can ask for far more frames than either
+        // limit suggests. Running out of stack would end the host process, so it is reported as a validation error.
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
         effects |= SandboxEffect.Cpu;
         return expression switch
         {
@@ -18,9 +21,24 @@ internal sealed partial class FunctionAnalyzer
             VariableExpression variable => scope.Get(variable.Name, _diagnostics, variable.Span),
             UnaryExpression unary => AnalyzeUnary(unary, scope, ref effects, ref canReorder),
             BinaryExpression binary => AnalyzeBinary(binary, scope, ref effects, ref canReorder),
-            CallExpression call => AnalyzeCall(call, scope, ref effects, ref canReorder),
+            CallExpression call => Bounded(AnalyzeCall(call, scope, ref effects, ref canReorder), call),
             _ => UnknownExpression(expression)
         };
+    }
+
+    // Declared types are checked for nesting depth where they are declared. A type inferred from a call
+    // (list.of(list.of(…)) assigned to a fresh local, statement after statement) is checked here, or it could grow
+    // one level per statement without limit, and every later comparison and message would walk all of it.
+    private SandboxType Bounded(SandboxType type, CallExpression call)
+    {
+        if (!type.IsForbidden())
+        {
+            return type;
+        }
+
+        _diagnostics.Add(new SandboxDiagnostic(
+            "E-TYPE-UNKNOWN", $"call '{call.Name}' produces a forbidden type or one that is nested too deeply", Span: call.Span));
+        return SandboxType.Unit;
     }
 
     private SandboxType UnknownExpression(Expression expression)
@@ -143,7 +161,7 @@ internal sealed partial class FunctionAnalyzer
 
         _diagnostics.Add(new SandboxDiagnostic(
             "E-TYPE-MISMATCH",
-            $"expected numeric operand, got {operand}",
+            $"expected numeric operand, got {operand.ToDisplayString()}",
             Span: unary.Span));
         return SandboxType.Unit;
     }
@@ -161,7 +179,7 @@ internal sealed partial class FunctionAnalyzer
 
         _diagnostics.Add(new SandboxDiagnostic(
             "E-TYPE-MISMATCH",
-            $"expected matching numeric operands, got {left} and {right}",
+            $"expected matching numeric operands, got {left.ToDisplayString()} and {right.ToDisplayString()}",
             Span: binary.Span));
         return comparison ? SandboxType.Bool : SandboxType.Unit;
     }

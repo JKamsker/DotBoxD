@@ -50,6 +50,7 @@ public CapabilityGrant GetCapabilityForResource(string capabilityId)
 public CapabilityGrant GetGrant(string capabilityId)
 public CapabilitySession? CapabilitySession
 public CapabilitySession? CapabilitySession { get; init; }
+public const int MaxDiagnosticsInMessage = 32
 public const int MaxTextLiteralLength = 65_536
 public const SandboxEffect Pure = SandboxEffect.Cpu | SandboxEffect.Alloc
 public const string Async = "dotboxd.runtime.async"
@@ -471,6 +472,7 @@ public string PolicyHash { get; }
 public string PolicyId { get => _policyId; init { _policyId = value; ResetHash(); } }
 public string RelativePath { get => _relativePath; init => _relativePath = SandboxValueNullGuard.RequireNotNull(value, nameof(value)); }
 public string SafeMessage { get; init; }
+public string ToDisplayString(int maxLength = 160)
 public string TypeName { get => _typeName; init => _typeName = SandboxValueNullGuard.RequireNotNull(value, nameof(value)); }
 public string Value { get => _value; init => _value = SandboxValueNullGuard.RequireNotNull(value, nameof(value)); }
 public string Value { get; init; }

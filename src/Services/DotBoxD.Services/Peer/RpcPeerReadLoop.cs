@@ -18,6 +18,7 @@ internal sealed class RpcPeerReadLoop
     private readonly Action _markClosed;
     private readonly Action<Exception> _readError;
     private readonly Action<Exception?> _disconnected;
+    private int _stopped;
 
     public RpcPeerReadLoop(
         IRpcChannel channel,
@@ -116,8 +117,33 @@ internal sealed class RpcPeerReadLoop
         }
     }
 
+    /// <summary>
+    /// Gives up on a remote that stopped reading: closes the channel, which fails the parked writes, and runs the
+    /// remote-close teardown. Closing a channel does not always end a read in progress (synchronous pipes, a stream
+    /// the connection does not own), and until the read returns nothing else fails the pending calls or raises the
+    /// disconnect. Whichever of this and the loop's own exit comes first does the teardown; the other is a no-op.
+    /// </summary>
+    public async Task DropStalledRemoteAsync()
+    {
+        try
+        {
+            await _channel.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The teardown below reports the connection's end; a failing close has nothing to add.
+        }
+
+        await StopAfterRemoteCloseAsync(new ServiceConnectionException("The remote peer stopped reading.")).ConfigureAwait(false);
+    }
+
     private async Task StopAfterRemoteCloseAsync(Exception? readError)
     {
+        if (Interlocked.Exchange(ref _stopped, 1) != 0)
+        {
+            return;
+        }
+
         _markClosed();
         _outbound.FailPending(
             readError is null

@@ -34,7 +34,16 @@ internal sealed class PerkSystem(WorldState world, IPerkRules rules)
             dot.RefreshAnchorX = dot.X;
             dot.RefreshAnchorY = dot.Y;
             dot.StatsDirty = false;
-            dot.Modifiers = await ComposeStatsAsync(dot, events, cancellationToken).ConfigureAwait(false);
+            var composed = await ComposeStatsAsync(dot, events, cancellationToken).ConfigureAwait(false);
+            if (OutOfBudget(dot))
+            {
+                // A budget ran out during this evaluation, so part of it may have been cut short and answered "no
+                // effect". Keep what the dot had and evaluate it again on the next tick.
+                dot.StatsDirty = true;
+                continue;
+            }
+
+            dot.Modifiers = composed;
         }
     }
 

@@ -155,7 +155,7 @@ public sealed class ArenaWorld
         {
             // The new loadout applies at this tick's stat refresh. Re-sending the same loadout changes nothing, so it
             // does not buy an extra evaluation of every perk in it on every tick.
-            dot.StatsDirty |= !dot.Loadout.AsSpan().SequenceEqual(perks);
+            dot.StatsDirty |= dot.Loadout.Length != perks.Length || dot.Loadout.Except(perks, StringComparer.Ordinal).Any();
             dot.Loadout = perks;
             dot.PendingLoadout = null;
             events.Add(new LoadoutChanged(dot.Id, perks, Deferred: false));

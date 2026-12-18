@@ -16,7 +16,7 @@ internal static class PluginPeerOptions
     public static RpcPeerOptions Create(string plugin, ArenaMetrics metrics) =>
         new(DotBoxD.Pushdown.Services.PluginPeerOptions.CreateDefault())
         {
-            // Packages are at most 512K characters and extension arguments 64 KB, so 8 MB of buffered requests is plenty.
+            // Packages are at most 32K characters and extension arguments 64 KB, so 8 MB of buffered requests is plenty.
             MaxInboundBytes = 8 * 1024 * 1024,
             // Handlers run on the host's thread pool, so one plugin may keep at most this many busy at once.
             MaxConcurrentInboundDispatch = 8,
@@ -24,6 +24,9 @@ internal static class PluginPeerOptions
             MaxAcceptedPeers = 1,
             ExceptionTransformer = ex =>
             {
+                // Every call that fails costs the host a dispatch, an exception and this log line, whatever made it
+                // fail, so each one counts toward the plugin's failure budget.
+                Interlocked.Increment(ref metrics.For(plugin).Denials);
                 metrics.Fault(plugin + " rpc", ex.GetType().Name + ": " + ex.Message);
                 return ex is UnauthorizedAccessException or SandboxValidationException or InvalidOperationException
                     ? RpcErrorInfo.FromException(ex)

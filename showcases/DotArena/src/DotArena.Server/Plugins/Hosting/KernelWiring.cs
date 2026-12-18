@@ -33,13 +33,18 @@ internal sealed class KernelWiring
     private readonly PluginServer _server;
     private readonly IPluginEventCallback? _callback;
     private readonly TimeSpan _pushTimeout;
+    private readonly Action<long>? _waited;
+    private readonly object _chargeGate = new();
+    private long _chargedUntil;
     private long _pushesRefusedUntil;
     private int _pushTimeouts;
     private readonly WireOptions _hookOptions;
     private readonly WireOptions _subscriptionOptions;
 
-    public KernelWiring(PluginServer server, EventIndexRegistry index, IPluginEventCallback? callback, TimeSpan pushTimeout)
+    public KernelWiring(
+        PluginServer server, EventIndexRegistry index, IPluginEventCallback? callback, TimeSpan pushTimeout, Action<long>? waited = null)
     {
+        _waited = waited;
         _server = server;
         _callback = callback;
         _pushTimeout = pushTimeout;
@@ -47,8 +52,9 @@ internal sealed class KernelWiring
         // Hooks never get a plugin callback: they run inside the tick, which must not wait on a plugin process.
         _hookOptions = new WireOptions();
         // A plugin that stops reading its connection cannot hold a delivery forever: each push has a deadline, and the
-        // framework also caps how many deliveries one subscription may have in flight.
-        _subscriptionOptions = new WireOptions { LocalPush = push, LocalPushTimeout = pushTimeout, IndexRegistry = index };
+        // framework also caps how many deliveries one subscription may have in flight. The deadline is PushAsync's
+        // own (it has to tell its timeout from the caller's cancellation to count it), so the framework's is off.
+        _subscriptionOptions = new WireOptions { LocalPush = push, LocalPushTimeout = Timeout.InfiniteTimeSpan, IndexRegistry = index };
     }
 
     /// <summary>How many times this plugin left a pushed event unanswered past the deadline (at most one per cool-down).</summary>
@@ -67,6 +73,7 @@ internal sealed class KernelWiring
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(_pushTimeout);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             await _callback!.OnEventAsync(subscriptionId, projectedValue, deadline.Token).ConfigureAwait(false);
@@ -83,6 +90,30 @@ internal sealed class KernelWiring
 
             throw new TimeoutException(
                 $"The plugin did not accept the push for subscription '{subscriptionId}' within {_pushTimeout.TotalSeconds:0.###} s.");
+        }
+        finally
+        {
+            ChargeWait(started, System.Diagnostics.Stopwatch.GetTimestamp());
+        }
+    }
+
+    // The time a plugin takes to answer is time the event's next recipients wait. It is charged to the plugin like
+    // any other host time, so one that answers slowly but inside the deadline is stopped by the cost guard instead
+    // of holding everyone else's events back indefinitely. Pushes overlap, so what is charged is the time during
+    // which at least one was outstanding, not their sum: a short stall under many events is a short charge.
+    private void ChargeWait(long started, long ended)
+    {
+        long charge;
+        lock (_chargeGate)
+        {
+            var from = Math.Max(started, _chargedUntil);
+            charge = Math.Max(0, ended - from);
+            _chargedUntil = Math.Max(_chargedUntil, ended);
+        }
+
+        if (charge > 0)
+        {
+            _waited?.Invoke(charge);
         }
     }
 

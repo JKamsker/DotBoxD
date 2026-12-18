@@ -19,6 +19,9 @@ internal sealed class FakePerkRules : IPerkRules
 
     public int StatEvaluations { get; private set; }
 
+    /// <summary>Perks whose provider runs out of budget while this one is being evaluated.</summary>
+    public HashSet<string> ExhaustedBy { get; } = new(StringComparer.Ordinal);
+
     public bool HasBudget(string perkId) => !OutOfBudget && !OutOfBudgetPerks.Contains(perkId);
 
     public FakePerkRules Add(
@@ -37,6 +40,11 @@ internal sealed class FakePerkRules : IPerkRules
     public ValueTask<StatDelta> EvaluateStatsAsync(StatQuery query, CancellationToken cancellationToken)
     {
         StatEvaluations++;
+        if (ExhaustedBy.Contains(query.PerkId))
+        {
+            OutOfBudgetPerks.Add(query.PerkId);
+        }
+
         var perk = _perks[query.PerkId];
         if (perk.Throws)
         {

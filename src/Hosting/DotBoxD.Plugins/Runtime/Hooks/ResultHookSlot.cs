@@ -39,9 +39,9 @@ internal sealed class ResultHookSlot<TEvent, TContext>
 
     internal Entry[] RegistrationEntries => _entries;
 
-    internal void ReportFault(Exception exception)
+    internal void ReportFault(Exception exception, DotBoxD.Plugins.Kernel.InstalledKernel? kernel = null)
     {
-        _invoker.Report(exception);
+        _invoker.Report(exception, kernel);
         _throwIfDisposed?.Invoke();
     }
 
@@ -175,7 +175,7 @@ internal sealed class ResultHookSlot<TEvent, TContext>
             // A handler can cancel the caller token immediately before failing. Cancellation is
             // terminal for the dispatch and must not be reported as an isolated handler fault.
             cancellationToken.ThrowIfCancellationRequested();
-            ReportFault(ex);
+            ReportFault(ex, entry.Kernel);
             return null;
         }
 
@@ -189,9 +189,9 @@ internal sealed class ResultHookSlot<TEvent, TContext>
             return typed;
         }
 
-        ReportFault(new InvalidCastException(
-            $"Result hook for '{typeof(TEvent).FullName}' returned '{result.GetType().FullName}', " +
-            $"but '{typeof(TResult).FullName}' was requested."));
+        var mismatch = $"Result hook for '{typeof(TEvent).FullName}' returned '{result.GetType().FullName}', " +
+            $"but '{typeof(TResult).FullName}' was requested.";
+        ReportFault(new InvalidCastException(mismatch), entry.Kernel);
         return null;
     }
 

@@ -183,11 +183,14 @@ public sealed partial class BotDirector(
     /// <summary>Freezes the world and asks the bot plugin to run every sensing mode on it.</summary>
     public int RequestComparison()
     {
-        gate.Pause(ComparisonPause, TimeSpan.FromSeconds(30));
-        var id = Interlocked.Increment(ref _comparisonId);
-        Volatile.Write(ref _pendingComparison, id);
-        metrics.LastComparison = new ComparisonResult(id, "running", world.Snapshot.Dots.Count, [], DateTimeOffset.Now);
-        return id;
+        lock (_gate)
+        {
+            gate.Pause(ComparisonPause, TimeSpan.FromSeconds(30));
+            var id = Interlocked.Increment(ref _comparisonId);
+            Volatile.Write(ref _pendingComparison, id);
+            metrics.LastComparison = new ComparisonResult(id, "running", world.Snapshot.Dots.Count, [], DateTimeOffset.Now);
+            return id;
+        }
     }
 
     public void CompleteComparison(string owner, int id, IReadOnlyList<SensingReport> results)

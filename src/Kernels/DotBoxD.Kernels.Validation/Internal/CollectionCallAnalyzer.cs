@@ -196,7 +196,7 @@ internal sealed class CollectionCallAnalyzer
             return actual;
         }
 
-        _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected List<T>, got {actual}", Span: span));
+        _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected List<T>, got {actual.ToDisplayString()}", Span: span));
         return null;
     }
 
@@ -204,7 +204,7 @@ internal sealed class CollectionCallAnalyzer
     {
         if (!type.IsKnown(_declaredOpaqueIdTypes))
         {
-            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type}'", Span: span));
+            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type.ToDisplayString()}'", Span: span));
         }
     }
 
@@ -212,7 +212,7 @@ internal sealed class CollectionCallAnalyzer
     {
         if (actual != expected)
         {
-            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected}, got {actual}", Span: span));
+            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected.ToDisplayString()}, got {actual.ToDisplayString()}", Span: span));
         }
     }
 

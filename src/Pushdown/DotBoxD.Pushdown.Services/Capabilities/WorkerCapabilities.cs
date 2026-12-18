@@ -37,8 +37,8 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
 
     /// <summary>
     /// Peer options for serving this broker to its untrusted worker: capability-checked against the session, with
-    /// bounded inbound bytes, queue, concurrency and decoded size, a disconnect after a flood of protocol errors,
-    /// and a bounded wait for handlers when the worker goes away. Requires a serializer that implements
+    /// bounded inbound bytes, queue, concurrency, decoded size and streams, a disconnect after a flood of protocol
+    /// errors or when the worker stops reading, and a bounded wait for handlers when the worker goes away. Requires a serializer that implements
     /// <see cref="DotBoxD.Services.Serialization.IPayloadElementBudget"/>, such as the MessagePack serializer.
     /// </summary>
     public RpcPeerOptions CreatePeerOptions() => new()
@@ -53,6 +53,13 @@ public sealed class WorkerCapabilities : IWorkerCapabilities
         MaxInboundDecodedElements = 1024,
         MaxProtocolErrorsPerSecond = 64,
         InboundDrainTimeout = TimeSpan.FromSeconds(5),
+        // No operation takes or returns a stream; these keep the stream limits from being the library's wide defaults
+        // should one ever be added, and bound what can wait to be written to a worker that stops reading.
+        MaxInboundStreamsPerRequest = 1,
+        MaxInboundStreamsPerPeer = 1,
+        MaxResponseStreamsPerPeer = 1,
+        MaxInboundStreamBufferedBytes = 1024 * 1024,
+        MaxPendingOutboundFrames = 256,
         ExceptionTransformer = static _ => new RpcErrorInfo("Worker operation failed.", "WorkerOperationFailed")
     };
 

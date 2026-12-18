@@ -18,9 +18,11 @@
 
 @code {
     private const string ScannerPerk = "scanner";
+    private const int MaxFailures = 3;
     private readonly CancellationTokenSource _lifetime = new();
     private ViewerPanelSession? _viewer;
     private long _failedGeneration = -1;
+    private int _failures;
     private bool _disposed;
     private string _status = "Equip Scanner to see its plugin panel.";
 
@@ -106,10 +108,17 @@
             {
                 await _viewer.RefreshAsync(_lifetime.Token);
             }
+
+            _failures = 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !_lifetime.IsCancellationRequested)
         {
-            await RejectAsync(panel, ex);
+            // One missed deadline (a cold first run, a GC pause) is not the package's fault: the panel is given up
+            // for this viewer only after it failed MaxFailures passes in a row.
+            if (++_failures >= MaxFailures)
+            {
+                await RejectAsync(panel, ex);
+            }
         }
         finally
         {
@@ -123,6 +132,7 @@
         await DropViewerAsync();
         var reason = ex is OperationCanceledException ? "the panel's refresh did not finish in time" : ex.Message;
         _status = "Panel rejected by host: " + ArenaMetrics.Trim(reason);
+        _failures = 0;
         if (panel is not null)
         {
             _failedGeneration = panel.Generation;

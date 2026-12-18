@@ -93,6 +93,7 @@ public sealed class RpcPeerOptionsCopyTests
             MaxInboundDecodedElements = 7,
             MaxProtocolErrorsPerSecond = 7,
             MaxInboundStreamBufferedBytes = 7,
+            MaxPendingOutboundFrames = 7,
         };
     }
 

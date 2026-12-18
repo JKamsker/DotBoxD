@@ -141,9 +141,9 @@ jobs:
         run: ./eng/scripts/check-docs-smoke.ps1 -Configuration Release -SkipLinkValidation
 
       # End-to-end DotArena showcase: launches both plugin workers, verifies hooks, pushdown, capability
-      # denials, the execution-mode comparison (identical outputs) and kill/restart/stop lifecycle.
+      # denials, the execution-mode comparison (identical outputs) and kill/restart/stop lifecycle. Workers run
+      # in the OS sandbox on both systems (Linux uses the cgroup delegated above); the run fails if one does not.
       - name: DotArena showcase smoke
-        if: matrix.os == 'windows-latest'
         shell: pwsh
         timeout-minutes: 5
         run: |

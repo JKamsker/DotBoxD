@@ -140,6 +140,11 @@ internal static class LinuxWorkerCommand
         yield return "--nproc=" + profile.MaxProcesses.ToString(CultureInfo.InvariantCulture);
         yield return "--core=0";
         yield return "--nofile=256";
+        // Counted per user and inherited from the host otherwise: pending signals and POSIX timers, POSIX message
+        // queue bytes, and realtime priority (a realtime thread is not held back by the cgroup's CPU quota).
+        yield return "--sigpending=1024";
+        yield return "--msgqueue=0";
+        yield return "--rtprio=0";
         yield return "--cpu=" + ((long)Math.Ceiling(profile.EffectiveMaxCpuTime.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         yield return "--";
         yield return request.ExecutablePath;

@@ -17,8 +17,9 @@ The server prints two URLs:
 ```
 
 Plugin workers run only inside the OS sandbox by default (see [Architecture](#architecture)). Windows 10 1709 or
-later has it out of the box; Linux needs bubblewrap and a delegated cgroup v2 parent. On a Linux development
-machine without that setup, the server refuses to start until you opt out for the trusted sample plugins with
+later has it out of the box; Linux needs bubblewrap and a delegated cgroup v2 parent (see
+[Verifying it](#verifying-it) for a one-line setup). On a Linux development machine without that setup, the
+server refuses to start until you opt out for the trusted sample plugins with
 `--DotArena:WorkerIsolation=Off`.
 
 Open the play URL in a few browser tabs to get several players. Open the operator URL to start, stop, crash or
@@ -92,7 +93,7 @@ showcases/DotArena/
 
 Each worker runs in DotBoxD.Isolation's OS sandbox: a Less Privileged AppContainer inside a Job Object on
 Windows, bubblewrap inside a cgroup on Linux. It has no network, sees only the .NET runtime and its own
-directory, cannot start child processes, and the OS caps its memory. The channel is the worker's standard
+directory, cannot start child processes, and the OS caps its memory and its CPU rate. The channel is the worker's standard
 input and output, authenticated by a per-launch secret before any RPC is accepted. `DotArena:WorkerIsolation`
 selects:
 
@@ -105,8 +106,8 @@ selects:
 - `Off`: plain child processes, for debugging trusted plugins only. A plain worker runs as the server's account
   with its environment, files and network.
 
-Linux needs bubblewrap, seccomp, an unprivileged host account and a delegated cgroup v2 parent in
-`DOTBOXD_WORKER_CGROUP_PARENT`; see [`samples/CapabilityBroker`](../../samples/CapabilityBroker/README.md) for a
+Linux needs bubblewrap, seccomp, an unprivileged host account and a delegated cgroup v2 parent with the memory,
+pids and cpu controllers in `DOTBOXD_WORKER_CGROUP_PARENT`; see [`samples/CapabilityBroker`](../../samples/CapabilityBroker/README.md) for a
 setup.
 
 ### Where each piece of code runs
@@ -131,7 +132,7 @@ setup.
 | **Extend**: server extension (pushdown) | `ScannerKernel`, `TargetSelectionKernel`; installed in `Plugins/Services/ArenaControlService.cs` |
 | Result hooks with host-side composition | `Contracts/Hooks/PerkHooks.cs`, `plugins/…Perks/Perks/PerkRules.cs`, `Plugins/Hosting/PerkHookRules.cs` (answers bounded to ±100, then clamped) |
 | Capabilities: allow and deny | `Contracts/World/ArenaCapabilities.cs`, `Plugins/Hosting/ArenaPolicy.cs` (grants only what the IR needs *and* the plugin is allowed), `Plugins/Services/ArenaGatekeeper.cs` (RPC side) |
-| Resource budgets | `Plugins/Hosting/ArenaPolicy.cs` (`ArenaLimits`): per-run budgets by kind (perk hooks 20 k fuel / 10 ms, subscription filters 50 k / 50 ms, server extensions 5 M / 2 s), plus the protections in [Bad and malicious plugins](#bad-and-malicious-plugins) |
+| Resource budgets | `Plugins/Hosting/ArenaPolicy.cs` (`ArenaLimits`): per-run budgets by kind (perk hooks 20 k fuel / 5 ms, subscription filters 50 k / 50 ms, server extensions 5 M / 2 s), plus the protections in [Bad and malicious plugins](#bad-and-malicious-plugins) |
 | Plugin lifecycle | `Plugins/Lifecycle/PluginSupervisor.cs`: start, graceful stop, kill (crash), restart; owned perks, bots and panels are withdrawn on disconnect |
 | Sandboxed UI | `plugins/…Perks/Scanner/ScannerPanel.cs`, `Plugins/State/UiPanelRegistry.cs`, `Components/PluginPanel.razor` |
 | Operator metrics | `Operator/ArenaMetrics.cs`, `Plugins/Lifecycle/CountingTransport.cs` (bytes and frames at the transport) |
@@ -144,6 +145,7 @@ setup.
 | `arena.dot.read.nearby` | ✓ | ✓ | ids near an observer, radius-capped |
 | `arena.dot.read.public` | ✓ | ✓ | public cues only, never power |
 | `arena.scan.reveal` | ✓ | | publish a strength band, only for a Scanner holder and only for a perk the plugin owns |
+| `arena.perk.offer` | ✓ | | offer perks and their UI panels, and install the hooks that compute them (hooks run inside the tick) |
 | `arena.bot.read.self` / `.sense` / `arena.bot.write.intent` | | ✓ | own bots only |
 | `arena.admin.read.power` | ✗ | ✗ | exact power; never granted. The perks plugin tries it on purpose, and both the sandboxed and the RPC attempt show up as denials in the operator panel |
 
@@ -211,7 +213,19 @@ dotnet test showcases/DotArena/tests/DotArena.Tests -c Release
 dotnet showcases/DotArena/src/DotArena.Server/bin/Release/net10.0/DotArena.Server.dll --smoke
 ```
 
-The smoke run (also run in CI on Windows) launches both workers without a web server. It checks:
+On Linux the sandbox needs bubblewrap and a delegated cgroup v2 directory with the memory, pids and cpu
+controllers in `DOTBOXD_WORKER_CGROUP_PARENT`. With systemd, a user scope provides one:
+
+```bash
+systemd-run --user --scope -p Delegate=yes bash -c '
+  cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+  mkdir -p "$cg/host" "$cg/workers" && echo $$ > "$cg/host/cgroup.procs"
+  echo "+memory +pids +cpu" > "$cg/cgroup.subtree_control"
+  DOTBOXD_WORKER_CGROUP_PARENT="$cg/workers" exec dotnet \
+    showcases/DotArena/src/DotArena.Server/bin/Release/net10.0/DotArena.Server.dll --smoke'
+```
+
+The smoke run (also run in CI, in the Windows and the Linux sandbox) launches both workers without a web server. It checks:
 
 - the Speedster and Armor IR rules
 - Scanner pushdown hints
@@ -257,28 +271,31 @@ can only degrade its own features, and one that keeps overusing the host is stop
 
 | What a plugin could try | What bounds it |
 |---|---|
-| A perk rule that loops or is slow, inside the 20 Hz tick | Each hook run gets 20 k fuel, 16 host calls and 5 ms, and a plugin may install at most 8 hooks. All hooks together get 10 ms per tick (`PerkTickBudget`). After that the engine keeps the remaining dots' modifiers, refreshes them on a later tick, and resolves the rest of the tick's fights with base rates. |
+| A perk rule that loops or is slow, inside the 20 Hz tick | Each hook run gets 20 k fuel, 16 host calls and 5 ms, and a plugin may install at most 8 hooks. All hooks together get 10 ms per tick (`PerkTickBudget`), split between the plugins that provide active perks. A plugin that uses up its share loses its own perks for the rest of that tick: dots holding them keep their current modifiers until a later tick, and the tick's remaining fights leave those perks out. Other plugins' perks keep working. The share is checked before every hook the plugin installed, so one evaluation cannot run all of them past it, and re-sending an unchanged loadout does not buy another evaluation. |
+| Offering perks without being a perk provider | Offering perks or panels and installing hooks needs `arena.perk.offer`, which only the perks plugin is granted. A perk the operator revoked stays revoked until the operator approves it again; a new offer or a plugin restart does not bring it back, even with `ApprovedPerks: ["*"]`. |
 | Answering for another plugin's perks (a catch-all hook with a high priority) | Only the plugin that owns a perk may answer for it: `PerkHookRules` passes DotBoxD's `ResultHookDispatchOptions.KernelFilter`, which admits only kernels installed by the perk owner's session, whatever the other hooks' priority. |
 | Taking over another plugin's perk or bot behavior while that plugin restarts or races it at startup | A perk id or behavior name belongs to one plugin for the host's lifetime (`Plugins/State/NameClaims.cs`). It is never released when the plugin stops, crashes or is quarantined, and the built-in ids are reserved in configuration (`DotArena:Plugins[].Perks` / `Behaviors`) before any plugin connects. Without this, the newcomer would inherit the operator's approval, the players who equipped the perk, its UI panel and the bots spawned for the behavior. |
 | A perk hook that waits on the plugin process (`RegisterLocal` / `RunLocal` on a hook) | Rejected at install. Hooks must be fully sandboxed because the tick must never wait for a plugin. |
-| An expensive subscription filter, or a plugin that never answers its `RunLocal` pushes | 50 k fuel and 50 ms per filter run. Each push times out after 2 s (`WireOptions.LocalPushTimeout`). DotBoxD keeps at most 64 deliveries in flight per subscription and drops the rest for that plugin only (`SubscriptionOverflowException`). |
+| An expensive subscription filter, or a plugin that never answers its `RunLocal` pushes | 50 k fuel and 50 ms per filter run. Each push times out after 2 s. DotBoxD delivers one event to every plugin's handlers in turn, so after a push times out the host does not wait for that plugin again for 5 s (its events are dropped, `Plugins/Hosting/KernelWiring.cs`), and three such incidents quarantine it. The time a plugin takes to answer pushes also counts as host time for its cost guard, so one that answers every push just inside the deadline is stopped within seconds. DotBoxD also keeps at most 64 deliveries in flight per subscription and drops the rest for that plugin only (`SubscriptionOverflowException`). |
+| Installing kernels under another plugin's kernel ids while it is stopped or restarting, so its next start fails | A kernel id belongs to the first plugin that successfully installs a kernel under it, for the host's lifetime (`Plugins/Hosting/KernelOwners.cs`), at most 64 ids per plugin. A plugin that has installed its kernels once keeps its ids across its own restarts. See the known limits for a plugin that gets there first. |
 | Heavy pushdown calls in parallel | 5 M fuel and 2 s per run, arguments of at most 64 KB checked before decoding. At most 2 runs per plugin at once, at most 8 concurrent requests and 8 MB of buffered requests per connection. |
-| Calling often instead of calling heavily | A cost guard (`Plugins/Lifecycle/PluginCostGuard.cs`) sums, every second, the sandbox time and failed runs of the plugin's kernels (`InstalledKernel.Usage`), the host time of its installs, and the host time spent serving its direct world calls. After 3 seconds in a row over 500 ms or 100 failures, or more than 3 s in any 10 s (so resting a second between bursts does not reset anything), the plugin is stopped and shown as **Quarantined**. Only the bot plugin answering an operator-requested comparison is exempt, and only while that comparison is pending. |
+| Calling often instead of calling heavily | A cost guard (`Plugins/Lifecycle/PluginCostGuard.cs`) sums, every second, the sandbox time and failed runs of the plugin's kernels (`InstalledKernel.Usage`), the host time of its installs, and the host time spent serving its direct world calls. After 3 seconds in a row over 500 ms or 100 failures, or more than 3 s in any 10 s (so resting a second between bursts does not reset anything), the plugin is stopped and shown as **Quarantined**. Calls that fail, or that the host refused (no capability, over a rate limit), count as failed runs, so a plugin cannot keep the host busy for free with calls that only fail. Only the bot plugin answering an operator-requested comparison is exempt, and only during that comparison's own pause. |
 | Installing many kernels or huge packages | Limits sized to what the real plugins need: at most 12 kernels and 8 hooks per session, 32 install attempts counting failed ones, 32 K characters and 32 functions per package (the real packages are 2-7 KB with 1-2 functions). |
 | Pinning host memory through live settings | At most 8 live settings per package and per update, 1 024 characters per value, checked before the value is stored. |
-| Deep or huge IR | DotBoxD rejects call chains deeper than 256 functions before any recursive analysis (`E-CALL-DEPTH`), so a crafted package cannot overflow the host's stack while it is validated. |
-| Flooding intents, sensing calls or registrations | Intents are coalesced to the latest per bot and applied once per tick. Sensing ignores repeated ids and takes at most 256 per call. A plugin registers at most 16 bot behaviors, 32 perks, one panel per perk, and only the three known sensing modes are recorded. Offers (perks, panels, bot behaviors) are limited to 2 per second and world scans to 10 per second per plugin, and only a plugin granted bot intent can own bot behaviors. |
-| Making the host resend data to every player | Re-offering unchanged perks does not bump the catalog version, and the catalog is serialized once per version for all players. Re-offering an identical UI panel keeps its generation, so viewers do not reinstall it; a panel that fails to install for a viewer is not retried until the plugin offers a new one, and each panel refresh runs with 16 host calls and 25 ms. |
-| Flooding the log or stderr | Every operator log line is cut to 300 characters. Each source (a plugin, or a host prefix) keeps its own newest lines and may add 10 per second, so one plugin cannot push other plugins' or the host's lines out; perk faults are attributed to the perk's owner. A worker's stderr (its stdout is the RPC channel) is read with a fixed buffer and cut at 1 KB per line (a newline-free stream cannot grow host memory), and 20 lines per second are kept. The host parses at most 32 K characters of stderr per second (`Plugins/Lifecycle/OutputPacer.cs`); past that it stops reading for the rest of the second, so the worker blocks on its own pipe, and a worker over that rate for 5 seconds in a row is quarantined. Plugin-supplied ids are trimmed before they are logged and never echoed back. |
+| Deep or huge IR | DotBoxD rejects call chains deeper than 256 functions before any recursive analysis (`E-CALL-DEPTH`), checks the remaining stack while it validates and compiles (`E-IR-DEPTH`), and bounds the nesting of inferred types and what an error message spells out, so a crafted package can neither overflow the host's stack nor turn a few kilobytes into gigabytes of diagnostics. Compiled kernels are compiled to native code at install, not on their first run inside the tick. |
+| Flooding intents, sensing calls or registrations | Intents are coalesced to the latest per bot and applied once per tick. Sensing ignores repeated ids and takes at most 256 per call. A plugin registers at most 16 bot behaviors, 32 perks, one panel per perk, and only the three known sensing modes are recorded, only from a plugin granted bot intent, and only with numbers the operator page can show (a NaN in a report would otherwise break the operator's state endpoint). Offers (perks, panels, bot behaviors) are limited to 2 per second and world scans to 10 per second per plugin, and only a plugin granted bot intent can own bot behaviors. |
+| Making the host resend data to every player | Re-offering unchanged perks does not bump the catalog version, and the catalog is serialized once per version for all players. Re-offering an identical UI panel keeps its generation, so viewers do not reinstall it; a different panel for the same perk is accepted at most once per 10 s. A panel is installed and refreshed once on the host before it is accepted, so a package that cannot be installed or refreshed at all is refused when offered, not in every viewer's session. Panels may only display (stack, grid, border, text, button, progress bar; no text boxes) and hold at most 8 kernels, 64 nodes and 512-character strings in 32 KB; each kernel run gets 20 k fuel, 16 host calls and 25 ms, and a whole refresh 100 ms. A panel that fails three passes in a row for a viewer is taken down for that viewer until the plugin offers a new one. The time installs and refreshes take, for every viewer, and their failures are charged to the plugin's cost guard; kernel runs a viewer triggers by clicking are limited to 10 per second per viewer. |
+| Keeping a panel on screen after the plugin was stopped or its perk revoked | The loop that takes a viewer's panel down handles every failure of the plugin's package inside the pass that hit it, so nothing the package does can end it. |
+| Flooding the log or stderr | Every operator log line is cut to 300 characters. Each source (a plugin, or a host prefix) keeps its own newest lines and may add 10 per second, so one plugin cannot push other plugins' or the host's lines out; perk and hook faults are attributed to the owning plugin (subscription faults still share one source). A worker's stderr (its stdout is the RPC channel) is read with a fixed buffer and cut at 1 KB per line (a newline-free stream cannot grow host memory), and 20 lines per second are kept. The host parses at most 32 K characters of stderr per second (`Plugins/Lifecycle/OutputPacer.cs`); past that it stops reading for the rest of the second, so the worker blocks on its own pipe, and a worker over that rate for 5 seconds in a row is quarantined. Plugin-supplied ids are trimmed before they are logged and never echoed back. Control characters and Unicode direction overrides in anything a plugin wrote are replaced before a line is printed or logged (`Operator/PlainText.cs`), so a plugin cannot rewrite the host's console with terminal escape sequences. |
 | Holding RPC handles | `IDot` handles are disposable and released on dispose. Each connection holds at most 1 024, and all are dropped on disconnect. A handle needs the dot-handle capability and an id of at most 64 characters, so 1 024 handles stay small. |
 | Un-pausing the world | Only the plugin that drives bots can finish a comparison, only once, and only a comparison pause; an operator pause is never lifted by a plugin. The pause also ends by itself after 30 s. |
-| The worker process itself (memory, files, network, child processes, CPU) | Runs in the OS sandbox (see [Architecture](#architecture)): memory capped at 1 GB by the OS, no network, no files outside the runtime and its own directory, no child processes, below-normal priority so it cannot take CPU from the game loop. By default a worker that cannot be sandboxed is not started, and a failed sandboxed launch is never retried as a plain process. A plain worker (only with `Off`, or `Auto` on a machine without a sandbox) is not contained: only its main process's memory is sampled each second, and it is quarantined over the cap. |
+| The worker process itself (memory, files, network, child processes, CPU) | Runs in the OS sandbox (see [Architecture](#architecture)): memory capped at 1 GB and CPU capped at one core by the OS (a cgroup quota on Linux, a Job Object rate cap on Windows), no network, no files outside the runtime and its own directory (on Linux it also sees the system library directories, read-only), no child processes. By default a worker that cannot be sandboxed is not started, and a failed sandboxed launch is never retried as a plain process. A plain worker (only with `Off`, or `Auto` on a machine without a sandbox) is not contained: only its main process's memory is sampled each second, and it is quarantined over the cap. |
 | Connecting in another plugin's place | There is no named pipe to find: every worker, sandboxed or not, is reached only through its own standard streams after it proves a secret generated for that launch. |
 | Finishing comparisons, or flooding them | `CompleteComparisonAsync` needs the bot-intent capability and is rate-limited; only the pending comparison can be finished, once. |
 | Flooding the connection itself (cheap calls, junk frames, huge payloads) | The host reads at most 4 000 frames and 1 MB per second from a worker (4 MB burst; live play uses under 50 frames and 10 KB); past that it waits before reading on, so the worker is slowed down and the host's decode and dispatch cost stays bounded. The operator page shows how long each plugin was slowed. Frames over 1 MB, stream frames and more than 20 000 frames per second drop the connection. |
 
-`tests/DotArena.Tests/Server/Security/PluginAbuseTests.cs`, `PluginFloodTests.cs`, `WorkerContainmentTests.cs`, `WorkerTrafficLimitTests.cs` and
-`Engine/Perks/PerkBudgetTests.cs` pin these bounds; the smoke run fails if the sandbox is available but a worker
+`tests/DotArena.Tests/Server/Security/PluginAbuseTests.cs`, `PluginFloodTests.cs`, `HostHardeningTests.cs`, `WorkerContainmentTests.cs`,
+`WorkerTrafficLimitTests.cs` and `Engine/Perks/PerkBudgetTests.cs` pin these bounds; the smoke run fails if the sandbox is available but a worker
 started outside it.
 
 Browsers are untrusted too: anyone can load the page. `Clients/` bounds what an anonymous client can make the
@@ -299,6 +316,18 @@ from a loopback address, so a server exposed over plain HTTP cannot leak the tok
 Kestrel a certificate (`--urls https://…`) or put it behind a TLS-terminating reverse proxy on the same machine.
 
 Known remaining limits:
+
+- On Windows a worker can write to its AppContainer's own data folder (its `TEMP`), which nothing caps in size:
+  the Job Object bounds memory, CPU and processes, not bytes on disk. The folder is removed when the worker exits
+  and profiles a crashed host left behind are removed at the next start, but a hostile worker can fill the system
+  drive while it runs. On Linux a worker's writable space is a 16 MB tmpfs charged to its memory limit.
+- The page sets no Content-Security-Policy. Plugin text reaches the browser only as text nodes and fixed
+  attributes, so there is no known injection path for a policy to stop, but the operator token (kept in
+  `sessionStorage`) shares the page's origin with plugin panels.
+- Kernel ids are first come, first served. Plugins start one after another, so a hostile plugin that starts
+  earlier can install valid kernels under the ids of a plugin that has not installed its own yet in this host
+  lifetime, and that plugin's installs are then refused until the host restarts. Protecting a plugin against the
+  ones started before it needs per-plugin id namespaces in DotBoxD's kernel registry, which it does not have yet.
 
 - RPC arguments are still decoded before the host's capability checks run. DotBoxD's element budget (64K per
   request on plugin connections) and the host's read pacing bound what that decode can cost.
@@ -331,6 +360,19 @@ plain framework API:
 - **A deep call chain crashed validation.** A module whose functions call each other 20 000 deep overflowed the
   validator's stack and killed the host. Modules with a static call chain longer than 256 are now rejected
   (`E-CALL-DEPTH`).
+- **A small package could cost gigabytes to reject.** A type inferred from nested `list.of` calls was never
+  depth-checked, and every type mismatch rendered the whole type into its message. Inferred types are now bounded
+  like declared ones, messages show types cut to 160 characters (`SandboxType.ToDisplayString`), and a validation
+  failure spells out at most 32 diagnostics.
+- **Validation could still overflow the stack.** The 256-function call-depth limit and the 64-level expression
+  limit multiply; on a thread with a small stack a module inside both limits ended the process. The validator and
+  compiler now check the remaining stack and fail the module (`E-IR-DEPTH`).
+- **A worker's CPU was not bounded.** `IsolationProfile.MaxCpus` caps a worker's CPU rate on both platforms, and a
+  Windows worker can no longer raise its own priority class above the host's.
+- **A Linux worker could use up the host account's file watchers.** inotify, fanotify and POSIX message queues
+  are charged per user, not per cgroup; the syscall filter now denies them.
+- **A peer that stopped reading could grow the host's send backlog without bound.**
+  `RpcPeerOptions.MaxPendingOutboundFrames` closes such a connection; the plugin profile sets it.
 - **One plugin's hooks could answer for another's perk.** `ResultHookDispatchOptions.KernelFilter` limits a
   dispatch to chosen kernels; perk hooks run only kernels owned by the perk's plugin.
 - **A slow local push stalled delivery.** `WireOptions.LocalPushTimeout` bounds the host's push callback.

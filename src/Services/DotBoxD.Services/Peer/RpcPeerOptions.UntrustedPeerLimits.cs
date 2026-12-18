@@ -12,9 +12,11 @@ public sealed partial class RpcPeerOptions
     private long? _maxInboundDecodedElements;
     private int? _maxProtocolErrorsPerSecond;
     private long? _maxInboundStreamBufferedBytes;
+    private int? _maxPendingOutboundFrames;
 
     private void CopyUntrustedPeerLimits(RpcPeerOptions source)
     {
+        _maxPendingOutboundFrames = source._maxPendingOutboundFrames;
         _inboundDrainTimeout = source._inboundDrainTimeout;
         _maxInboundDecodedElements = source._maxInboundDecodedElements;
         _maxProtocolErrorsPerSecond = source._maxProtocolErrorsPerSecond;
@@ -100,6 +102,26 @@ public sealed partial class RpcPeerOptions
             value,
             nameof(MaxInboundStreamBufferedBytes),
             "Maximum inbound stream buffered bytes must be greater than zero.");
+    }
+
+    /// <summary>
+    /// Maximum frames this peer may have waiting to be written to the remote side at once: requests, responses and
+    /// stream control frames whose send has started but not finished. A remote peer that stops reading its end of
+    /// the connection blocks the write in progress, and every later send waits behind it, each holding its frame.
+    /// Frames this peer owes the remote side by protocol (credit, cancels, responses) are sent whether or not anyone
+    /// awaits them, so the remote side can make that backlog grow for as long as it likes. Past this limit the
+    /// connection is treated as dead: the send fails with a <see cref="Exceptions.ServiceConnectionException"/> and
+    /// the peer is closed (raising <see cref="RpcPeer.Disconnected"/>), which releases everything that was waiting.
+    /// Size it above the most sends your own code has in flight at once. <see langword="null"/> (the default) leaves
+    /// the backlog unbounded, as earlier releases did.
+    /// </summary>
+    public int? MaxPendingOutboundFrames
+    {
+        get => _maxPendingOutboundFrames;
+        init => _maxPendingOutboundFrames = RpcPeerOptionGuards.RequirePositiveOrNull(
+            value,
+            nameof(MaxPendingOutboundFrames),
+            "Maximum pending outbound frames must be greater than zero.");
     }
 
     /// <summary>

@@ -82,4 +82,44 @@ public sealed class PerkBudgetTests
         Assert.InRange(perks.StatEvaluations - before, 0, 1);
         Assert.Equal(240, h.Dot("a").Speed);
     }
+
+    // The provider's share can run out in the middle of an evaluation, which then answers "no effect" for what it
+    // skipped. That result must not replace the dot's modifiers.
+    [Fact]
+    public async Task An_evaluation_the_budget_cut_short_keeps_the_old_modifiers_and_is_retried()
+    {
+        var perks = new FakePerkRules().Add("fast", stats: new StatDelta(50, 0, 0, 0));
+        var h = await ArenaHarness.CreateAsync(ArenaHarness.Quiet, perks, ("a", 500, 500, 100));
+        await h.StepAsync(new LoadoutCommand("a", ["fast"]));
+        Assert.Equal(240, h.Dot("a").Speed);
+
+        perks.Add("fast", stats: new StatDelta(0, 0, 0, 0));
+        perks.ExhaustedBy.Add("fast");
+        h.Mutate("a", dot => dot.StatsDirty = true);
+        await h.StepAsync();
+
+        Assert.Equal(240, h.Dot("a").Speed);
+
+        perks.ExhaustedBy.Clear();
+        perks.OutOfBudgetPerks.Clear();
+        perks.Add("fast", stats: new StatDelta(20, 0, 0, 0));
+        await h.StepAsync();
+
+        Assert.Equal(192, h.Dot("a").Speed);
+    }
+
+    [Fact]
+    public async Task Resending_the_same_perks_in_another_order_does_not_buy_another_evaluation()
+    {
+        var perks = new FakePerkRules().Add("a").Add("b");
+        var h = await ArenaHarness.CreateAsync(ArenaHarness.Quiet, perks, ("p", 500, 500, 100));
+        await h.StepAsync(new LoadoutCommand("p", ["a", "b"]));
+        await h.StepAsync();
+        var before = perks.StatEvaluations;
+
+        await h.StepAsync(new LoadoutCommand("p", ["b", "a"]));
+        await h.StepAsync(new LoadoutCommand("p", ["a", "b"]));
+
+        Assert.InRange(perks.StatEvaluations - before, 0, 2);
+    }
 }

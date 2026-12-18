@@ -46,7 +46,11 @@ public sealed class ArenaRuntime : IAsyncDisposable
             defaultPolicy: SandboxPolicyBuilder.Create().WithFuel(100_000).WithMaxHostCalls(100).Build(),
             executionMode: ExecutionMode.Compiled,
             onSubscriptionFault: f => Metrics.Fault("subscription " + f.EventType.Name, f.Exception.Message),
-            onResultHookFault: f => Metrics.Fault("result hook " + f.EventType.Name, f.Exception.Message),
+            // A hook fault is logged under the plugin that installed the kernel, so one plugin's faults neither
+            // use up another's log budget nor hide which plugin is failing.
+            onResultHookFault: f => Metrics.Fault(
+                (f.Kernel is { } kernel && Owners.NameOf(kernel) is { } owner ? owner : "host") + " result hook " + f.EventType.Name,
+                f.Exception.Message),
             // ArenaControlService enforces these first with its own messages; the framework limits are the backstop.
             sessionOptions: new PluginSessionOptions
             {

@@ -168,12 +168,12 @@ internal static class StructuralValidator
 
         if (type.Name == "Map" && type.Arguments.Count == 2 && !type.Arguments[0].IsValidMapKey(declaredOpaqueIdTypes))
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MAP-KEY", $"map key type '{type.Arguments[0]}' is not supported"));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MAP-KEY", $"map key type '{type.Arguments[0].ToDisplayString()}' is not supported"));
         }
 
         if (!type.IsKnown(declaredOpaqueIdTypes))
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type}'"));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type.ToDisplayString()}'"));
         }
     }
 
@@ -182,6 +182,15 @@ internal static class StructuralValidator
         if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
         {
             diagnostics.Add(new SandboxDiagnostic("E-IR-ID", $"{description} must be non-empty and must not contain control characters"));
+            return;
+        }
+
+        // Identifiers are copied into every path, message and key built from them, so one very long name makes the
+        // cost of everything after validation grow with name length times module size.
+        if (value.Length > DangerousReferenceDetector.MaxIdentifierLength)
+        {
+            diagnostics.Add(new SandboxDiagnostic(
+                "E-IR-ID", $"{description} is longer than {DangerousReferenceDetector.MaxIdentifierLength} characters"));
             return;
         }
 

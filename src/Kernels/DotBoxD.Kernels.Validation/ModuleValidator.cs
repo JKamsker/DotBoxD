@@ -74,6 +74,12 @@ public sealed class ModuleValidator
             diagnostics.AddRange(ex.Diagnostics);
             return ModuleValidationResult.Failure(diagnostics);
         }
+        catch (InsufficientExecutionStackException)
+        {
+            diagnostics.Add(new SandboxDiagnostic(
+                "E-IR-DEPTH", "the module's calls and expressions nest too deeply to validate"));
+            return ModuleValidationResult.Failure(diagnostics);
+        }
 
         return new ModuleValidationResult(
             HasNoErrors(diagnostics),

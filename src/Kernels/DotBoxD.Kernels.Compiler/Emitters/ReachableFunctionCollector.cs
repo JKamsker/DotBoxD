@@ -19,6 +19,7 @@ internal static class ReachableFunctionCollector
         HashSet<string> visited,
         List<SandboxFunction> reachable)
     {
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
         if (!visited.Add(function.Id))
         {
             return;

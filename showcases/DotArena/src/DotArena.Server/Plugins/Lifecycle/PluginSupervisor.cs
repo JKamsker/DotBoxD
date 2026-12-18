@@ -27,7 +27,7 @@ public enum PluginState
 /// plugin installed survives into its next session.
 /// A cost guard samples the plugin's sandbox usage every second and stops a plugin that stays over budget.
 /// </summary>
-public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition definition)
+public sealed partial class PluginSupervisor(PluginHostContext host, PluginDefinition definition)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private PluginConnectionHost<ArenaControlService>? _connection;
@@ -38,6 +38,7 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
     private PluginSession? _session;
     private Task _stopped = Task.CompletedTask;
     private volatile bool _stopRequested;
+    private volatile bool _killRequested;
     private volatile string? _quarantine;
     private readonly RateBudget _output = new(20);
 
@@ -89,6 +90,7 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
             }
 
             _stopRequested = !kill;
+            _killRequested = kill;
             if (!kill)
             {
                 // Graceful stop: releasing the worker's HoldUntilShutdownAsync is its signal to exit.
@@ -128,6 +130,7 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
         }
 
         _stopRequested = false;
+        _killRequested = false;
         _quarantine = null;
         _worker = worker;
         State = PluginState.Starting;
@@ -150,7 +153,9 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
             {
                 host.Owners.Register(session, Name);
                 _session = session;
-                var wiring = new KernelWiring(host.Server, host.Index, peer.GetPluginEventCallback(), host.Limits.EventPushTimeout);
+                var wiring = new KernelWiring(
+                    host.Server, host.Index, peer.GetPluginEventCallback(), host.Limits.EventPushTimeout,
+                    waited => Interlocked.Add(ref counters.HostCallTicks, waited));
                 var control = new ArenaControlService(host.Server, session, Grants, wiring, host.Limits, host.Metrics, host.Owners);
                 _wiring = wiring;
                 peer.ProvideArenaPluginControlService(control);
@@ -200,7 +205,8 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
 
         // A requested stop is graceful even if the pipe closed before the process finished exiting.
         await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
-        var graceful = _stopRequested || exited is { IsCompletedSuccessfully: true, Result: 0 };
+        // A worker the host killed did not stop gracefully, whatever exit status its process tree ends up reporting.
+        var graceful = !_killRequested && (_stopRequested || exited is { IsCompletedSuccessfully: true, Result: 0 });
         worker.Kill();
         await CleanupAsync(connection).ConfigureAwait(false);
         var quarantine = _quarantine;
@@ -212,7 +218,8 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
 
         State = quarantine is not null ? PluginState.Quarantined : graceful ? PluginState.Stopped : PluginState.Crashed;
         var outcome = quarantine is not null ? "quarantined (" + quarantine + ")" : graceful ? "stopped" : "disconnected/crashed";
-        host.Metrics.Lifecycle.Add($"{Name}: {outcome}; session disposed, kernels unloaded, owned perks/bots/panels withdrawn");
+        var exit = exited.IsCompletedSuccessfully ? " (exit code " + exited.Result + ")" : string.Empty;
+        host.Metrics.Lifecycle.Add($"{Name}: {outcome}{exit}; session disposed, kernels unloaded, owned perks/bots/panels withdrawn");
     }
 
     // Waits for the worker to go away while sampling its cost on the host and its memory once a second.
@@ -255,62 +262,5 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
                 return;
             }
         }
-    }
-
-    private async Task CleanupAsync(PluginConnectionHost<ArenaControlService> connection)
-    {
-        // Close the session's registrations first: a handler still running on the connection (which is only disposed
-        // below, and only for a bounded time) must not put back what is removed here.
-        _registry?.Close();
-        _registry = null;
-        _wiring = null;
-        if (Grants.Allows(ArenaCapabilities.BotIntent))
-        {
-            host.Metrics.LiveSensing.Clear();
-        }
-
-        host.Services.Perks.RemoveOwner(Name);
-        host.Panels.RemoveOwner(Name);
-        host.Services.Bots.RemoveOwner(Name);
-        host.Services.World.Enqueue(new RecomputeModifiersCommand());
-
-        // Release the plugin's pending hold call first: an in-flight handler would otherwise keep the
-        // connection from draining. Disposal is bounded so a wedged transport cannot stall supervision.
-        _control?.SignalShutdown();
-        await BoundedAsync(connection.DisposeAsync()).ConfigureAwait(false);
-        _control = null;
-        if (_session is { } session)
-        {
-            host.Owners.Unregister(session);
-            _session = null;
-        }
-
-        if (_worker is { } worker)
-        {
-            _worker = null;
-            await BoundedAsync(worker.DisposeAsync()).ConfigureAwait(false);
-        }
-    }
-
-    private async Task BoundedAsync(ValueTask disposal)
-    {
-        var task = disposal.AsTask();
-        if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false) != task)
-        {
-            host.Metrics.Fault(Name, "connection disposal did not finish within 5s; continuing");
-        }
-    }
-
-    private void OnOutput(string line)
-    {
-        // Console writes are slow and serialized; a plugin flooding stdout must not slow the host down.
-        if (!_output.TryTake())
-        {
-            return;
-        }
-
-        var trimmed = ArenaMetrics.Trim(line);
-        Console.WriteLine($"[{Name}] {trimmed}");
-        host.Metrics.PluginLog.Add($"{Name} output: {trimmed}");
     }
 }

@@ -24,7 +24,7 @@ public static class OperatorApi
                 return Results.Problem(InsecureTransport, statusCode: StatusCodes.Status403Forbidden);
             }
 
-            return authorized ? await next(ctx) : Results.Unauthorized();
+            return authorized ? await next(ctx) : Results.StatusCode(StatusCodes.Status401Unauthorized);
         });
 
         api.MapGet("/state", () => Results.Json(state.Build()));

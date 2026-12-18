@@ -28,6 +28,9 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
     private void CloseOnRevocation()
         => _ = Task.Run(async () => await DisposeAsync().ConfigureAwait(false));
 
+    // A remote that is not reading has, in effect, gone away: drop the connection off the sending thread.
+    private void DropStalledConnection() => _ = Task.Run(_readLoopRunner.DropStalledRemoteAsync);
+
     private readonly IRpcChannel _channel;
     private readonly RpcPeerInboundDispatcher _inbound;
     private readonly RpcPeerOutboundInvoker _outbound;
@@ -52,7 +55,8 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
         _policyRevocation = options.InboundCapabilityPolicy?.RevocationToken ?? default;
         _channel = channel;
         var protocolErrors = new Inbound.RpcPeerProtocolViolationGate(options.MaxProtocolErrorsPerSecond, RaiseProtocolError);
-        _sender = new RpcPeerSender(channel, () => Volatile.Read(ref _closed) != 0);
+        _sender = new RpcPeerSender(
+            channel, () => Volatile.Read(ref _closed) != 0, options.MaxPendingOutboundFrames, DropStalledConnection);
         _streams = RpcStreamManager.ForPeer(serializer, _sender, options);
         _inbound = new RpcPeerInboundDispatcher(
             serializer,

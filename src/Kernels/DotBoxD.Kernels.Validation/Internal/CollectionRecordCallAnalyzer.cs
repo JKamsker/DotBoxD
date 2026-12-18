@@ -58,7 +58,7 @@ internal sealed class CollectionRecordCallAnalyzer(
         _ = analyzeExpression(call.Arguments[1], scope, ref effects, ref canReorder);
         if (!recordType.IsRecord)
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected Record, got {recordType}", Span: call.Arguments[0].Span));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected Record, got {recordType.ToDisplayString()}", Span: call.Arguments[0].Span));
             return SandboxType.Unit;
         }
 
@@ -95,7 +95,7 @@ internal sealed class CollectionRecordCallAnalyzer(
     {
         if (!type.IsKnown(declaredOpaqueIdTypes))
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type}'", Span: span));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type.ToDisplayString()}'", Span: span));
         }
     }
 
@@ -103,7 +103,7 @@ internal sealed class CollectionRecordCallAnalyzer(
     {
         if (actual != expected)
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected}, got {actual}", Span: span));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected.ToDisplayString()}, got {actual.ToDisplayString()}", Span: span));
         }
     }
 

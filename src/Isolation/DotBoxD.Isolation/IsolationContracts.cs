@@ -29,8 +29,10 @@ public sealed record IsolationProfile(
     /// <summary>
     /// CPUs the worker may use at once, for example 0.5 or 2. The OS enforces it whatever the worker does with its
     /// threads and priorities: a cgroup CPU quota on Linux (which needs the cpu controller in the delegated parent)
-    /// and a Job Object hard rate cap on Windows. <see langword="null"/> leaves the rate unbounded, so a worker
-    /// that spins every thread competes with the host for every core; only <see cref="MaxCpuTime"/> then ends it.
+    /// and a Job Object hard rate cap on Windows, as a share of all the machine's processors (it fails to launch
+    /// where Dynamic Fair Share Scheduling forbids rate control). <see langword="null"/> leaves the rate
+    /// unbounded, so a worker that spins every thread, at whatever priority it gives them, competes with the host
+    /// for every core; only <see cref="MaxCpuTime"/> then ends it.
     /// </summary>
     public double? MaxCpus { get; init; }
 

@@ -100,6 +100,7 @@ internal sealed class ExpressionEmitter
 
     public StackKind EmitValue(Expression expression)
     {
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
         if (_chargeExpressionFuel)
         {
             CompiledMeterEmitter.Fuel(_il, 1);

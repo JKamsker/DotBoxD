@@ -199,7 +199,7 @@ internal sealed class LinuxCgroup : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw Unavailable(
-                "Cannot enable the memory and pids controllers below the worker cgroup parent. " +
+                $"Cannot enable the {string.Join(", ", required)} controllers below the worker cgroup parent. " +
                 "It must be delegated to the host user and contain no processes.");
         }
     }

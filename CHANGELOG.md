@@ -233,6 +233,49 @@ Services, Kernels, and Pushdown.
   dispatchers for streaming services implement the new `IInboundStreamMetadataDispatcher`; a hand-written
   dispatcher can implement it for the same check (without it, streams are still checked when claimed). Requests with
   streams for a non-streaming service now fail before the handler runs instead of after it.
+- **Worker CPU is capped by the OS:** new `IsolationProfile.MaxCpus` bounds how many CPUs an isolated worker may
+  use at once, whatever it does with its threads: a cgroup `cpu.max` quota on Linux (the delegated parent then needs
+  the cpu controller; a profile with `MaxCpus` and no cgroup fails to launch) and a Job Object hard rate cap on
+  Windows. `LinuxBubblewrapOptions.MaxCpus` remains as the default for profiles that do not set it. The Windows rate is a share of
+  all the machine's processors. **Behavior change:** every Windows worker's Job Object now also fixes its priority
+  class at below normal (skipped where the account may not set it). That is a courtesy, not a bound, since a thread
+  can still raise its own priority inside the class; `MaxCpus` is the bound.
+- **Linux workers cannot use up the host account's per-user kernel quotas:** the syscall filter now denies
+  `inotify_init`/`inotify_init1`, `fanotify_init` and `mq_open`. These objects are charged to the host user, not to
+  the worker's cgroup, so a worker holding a few hundred file watchers left the host user none. **Behavior
+  change:** a sandboxed worker can no longer use `FileSystemWatcher`; the launcher sets
+  `DOTNET_USE_POLLING_FILE_WATCHER=1` (overridable in the launch request) so .NET configuration reload polls.
+  Workers also start with no realtime priority (a realtime thread is not held back by the CPU quota), no POSIX
+  message-queue bytes and at most 1024 pending signals, instead of inheriting the host's limits.
+- **Bounded outbound backlog:** new `RpcPeerOptions.MaxPendingOutboundFrames` limits the frames a peer may have
+  waiting to be written. A remote side that stops reading blocks the write in progress and everything behind it, and
+  frames the peer owes by protocol (stream credit, cancels, responses) are sent whether or not anyone awaits them, so
+  the remote side could grow that backlog without bound. Past the limit the send fails and the connection is closed
+  like a remote close (raising `Disconnected`). `null` (the default) keeps the earlier unbounded behavior;
+  `PluginPeerOptions.CreateDefault()` sets 8192 and now also limits response streams to 16 per connection, and
+  `WorkerCapabilities.CreatePeerOptions()` sets 256 and the narrowest stream limits. The disconnect does not depend on
+  the blocked read returning: the peer runs its teardown itself after closing the channel.
+- **BREAKING - request names are length-limited on the wire:** the MessagePack codec refuses a request whose
+  service name, method name or instance id is longer than 1024 UTF-8 bytes, before decoding it. These routing keys
+  were decoded ahead of every dispatch limit and held while the request was queued, so a peer could spend a whole
+  frame on one of them.
+- **Validation cost follows module size:** a type inferred from nested collection calls is now depth-checked like a
+  declared one (`E-TYPE-UNKNOWN`), validation messages show types cut to 160 characters (new
+  `SandboxType.ToDisplayString`), and `SandboxValidationException.Message` spells out at most 32 diagnostics (all
+  remain in `Diagnostics`). Before, a 30 KB module could make the validator allocate gigabytes of message text. The
+  validator and compiler also check the remaining stack while they recurse and fail the module (`E-IR-DEPTH`)
+  instead of overflowing it: the call-depth and expression-depth limits multiply, which could end the process on a
+  thread with a small stack. Module, function, parameter, local and call names are limited to 256 characters
+  (`E-IR-ID`): they are copied into every path, message and key built from them, so one 64 KB name made the work
+  after validation grow with name length times module size.
+- **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
+  loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
+  host's own loop) before the first deadline check.
+- **`log.*` refuses an over-long message before sanitizing it:** the length limit used to be applied after the
+  whole message had been scanned for secrets, which let a kernel buy an uninterruptible scan of up to 64 K
+  characters for two fuel.
+- **Result hook faults name their kernel:** `ResultHookFault.Kernel` is the installed kernel whose filter or handler
+  faulted, so a host can attribute the fault to the plugin that installed it.
 - **Bounded inbound stream memory:** new `RpcPeerOptions.MaxInboundStreamBufferedBytes` bounds the stream data a
   peer buffers or has granted credit for. Each credit reserves a maximum-size frame until its chunk arrives; read-ahead
   credit is granted only within the bound (backpressure, no dropped data), while a reader waiting on an empty stream

@@ -167,7 +167,7 @@ internal sealed partial class FunctionAnalyzer
 
         if (!call.GenericType.IsKnown(_declaredOpaqueIdTypes))
         {
-            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{call.GenericType}'", Span: call.Span));
+            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{call.GenericType.ToDisplayString()}'", Span: call.Span));
         }
 
         if (call.Name is not ("list.empty" or "map.empty" or "record.new"))
@@ -263,7 +263,7 @@ internal sealed partial class FunctionAnalyzer
     {
         if (actual != expected)
         {
-            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected}, got {actual}", Span: span));
+            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected.ToDisplayString()}, got {actual.ToDisplayString()}", Span: span));
         }
     }
 }

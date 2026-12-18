@@ -206,6 +206,15 @@ internal static class CompiledArtifactGuard
         var method = type.GetMethod("Execute", BindingFlags.Public | BindingFlags.Static) ??
             throw new MissingMethodException(type.FullName, "Execute");
         EnsureEntrypointSignature(method);
+        // Compile every emitted method to native code now, as part of the install. Left to the first run, that
+        // work would happen inside whatever fired the kernel (for a hook, the host's own loop) and before the
+        // run's first deadline check, so a large kernel could stall its caller once.
+        foreach (var emitted in type.GetMethods(
+                     BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
+        {
+            System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(emitted.MethodHandle);
+        }
+
         return (method.CreateDelegate<SandboxCompiledEntrypoint>(), context);
     }
 

@@ -109,6 +109,8 @@ public static class SmokeRunner
             Pass("comparison: per-entity RPC, batched RPC and pushdown produced identical selections");
 
             var bots = runtime.Plugin("bots")!;
+            Require(bots.State == PluginState.Running && bots.ProcessId is not null,
+                "bots plugin still running after the comparison (state " + bots.State + ", process " + bots.ProcessId + ")");
             await bots.StopAsync(kill: true);
             await Until("killed bot worker cleaned up", () => bots.State == PluginState.Crashed &&
                 runtime.World.Snapshot.Dots.All(d => d.Kind != DotKind.PluginBot));

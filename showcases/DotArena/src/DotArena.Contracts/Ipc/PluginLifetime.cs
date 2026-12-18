@@ -20,10 +20,13 @@ public static class PluginLifetime
         try
         {
             await hold(cts.Token).ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("worker stopping: the hold ended").ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // A dropped connection fails the hold; either way the worker should stop.
+            // A dropped connection fails the hold; either way the worker should stop. Say why on stderr, which the
+            // host logs: a worker that ends without a word looks the same as one the operator stopped.
+            await Console.Error.WriteLineAsync("worker stopping: " + ex.GetType().Name + ": " + ex.Message).ConfigureAwait(false);
         }
 
         try

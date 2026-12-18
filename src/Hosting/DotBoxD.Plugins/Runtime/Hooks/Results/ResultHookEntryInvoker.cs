@@ -34,13 +34,15 @@ internal sealed class ResultHookEntryInvoker<TEvent, TContext>(Action<ResultHook
             timeoutCts.IsCancellationRequested &&
             !cancellationToken.IsCancellationRequested)
         {
-            Report(new TimeoutException(
-                $"Remote result hook for '{typeof(TEvent).Name}' timed out after {options.RemoteHandlerTimeout}."));
+            Report(
+                new TimeoutException(
+                    $"Remote result hook for '{typeof(TEvent).Name}' timed out after {options.RemoteHandlerTimeout}."),
+                entry.Kernel);
             return options.RemoteTimeoutResult is { } result ? result : null;
         }
     }
 
-    public void Report(Exception exception)
+    public void Report(Exception exception, DotBoxD.Plugins.Kernel.InstalledKernel? kernel = null)
     {
         if (onFault is null)
         {
@@ -49,7 +51,7 @@ internal sealed class ResultHookEntryInvoker<TEvent, TContext>(Action<ResultHook
 
         try
         {
-            onFault(new ResultHookFault(typeof(TEvent), exception));
+            onFault(new ResultHookFault(typeof(TEvent), exception) { Kernel = kernel });
         }
         catch
         {

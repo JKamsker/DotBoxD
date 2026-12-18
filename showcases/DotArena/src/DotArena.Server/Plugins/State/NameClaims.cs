@@ -30,6 +30,10 @@ internal sealed class NameClaims
     /// <summary>Whether any plugin owns <paramref name="name"/> (by reservation or by claim).</summary>
     public bool IsClaimed(string name) => _owners.ContainsKey(name);
 
+    /// <summary>Whether <see cref="TryClaim"/> would succeed for <paramref name="owner"/>, without claiming.</summary>
+    public bool CanClaim(string name, string owner)
+        => _owners.TryGetValue(name, out var current) ? current == owner : _counts.GetValueOrDefault(owner) < _maxPerOwner;
+
     /// <summary>Whether <paramref name="owner"/> owns <paramref name="name"/>, claiming it if nobody does and the owner has room.</summary>
     public bool TryClaim(string name, string owner)
     {

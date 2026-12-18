@@ -139,6 +139,7 @@ public int StreamId { get; set; }
 public int WrittenCount { get; }
 public int? InboundQueueCapacity { get; init; }
 public int? MaxAcceptedPeers { get; init; }
+public int? MaxPendingOutboundFrames { get; init; }
 public int? MaxProtocolErrorsPerSecond { get; init; }
 public interface IAuthenticatedRpcChannel : IRpcChannel
 public interface ICapabilityMetadataDispatcher

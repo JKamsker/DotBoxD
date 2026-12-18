@@ -147,7 +147,7 @@ public sealed class PluginCounters(string name)
     /// <summary>Host time spent serving this plugin's direct world calls (Stopwatch ticks).</summary>
     public long HostCallTicks;
 
-    /// <summary>Calls the host refused (capability or rate limit); the cost guard counts them as failed runs.</summary>
+    /// <summary>Calls the host refused or that failed; the cost guard counts them as failed runs.</summary>
     public long Denials;
 
     public ConcurrentDictionary<string, long> RpcCalls { get; } = new(StringComparer.Ordinal);

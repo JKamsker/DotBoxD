@@ -12,7 +12,8 @@ namespace DotArena.Server.Plugins.Hosting;
 /// It also records which plugin a kernel id belongs to. DotBoxD keeps kernel ids in one namespace and refuses an id
 /// another live session holds, so without a lasting owner one plugin could install kernels under another plugin's
 /// ids while that plugin is stopped or restarting, and its next start would fail on every install. An id belongs to
-/// the first plugin that installs it, for the host's lifetime.
+/// the first plugin that successfully installs a kernel under it, for the host's lifetime. A package that is
+/// refused claims nothing.
 /// </summary>
 public sealed class KernelOwners
 {
@@ -22,12 +23,21 @@ public sealed class KernelOwners
     private readonly ConcurrentDictionary<PluginSession, string> _names = new();
     private readonly NameClaims _ids = new(reserved: null, MaxKernelIdsPerPlugin);
 
-    /// <summary>Whether <paramref name="pluginName"/> may install a kernel under <paramref name="kernelId"/>, claiming the id if it is free.</summary>
+    /// <summary>Whether <paramref name="pluginName"/> owns <paramref name="kernelId"/>, claiming the id if it is free.</summary>
     public bool TryClaimId(string kernelId, string pluginName)
     {
         lock (_ids)
         {
             return _ids.TryClaim(kernelId, pluginName);
+        }
+    }
+
+    /// <summary>Whether <paramref name="pluginName"/> may install under <paramref name="kernelId"/>. Claims nothing.</summary>
+    public bool MayInstall(string kernelId, string pluginName)
+    {
+        lock (_ids)
+        {
+            return _ids.CanClaim(kernelId, pluginName);
         }
     }
 

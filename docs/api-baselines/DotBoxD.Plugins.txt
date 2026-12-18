@@ -47,6 +47,7 @@ public delegate ValueTask<byte[]> RemoteLocalResultRequest( string subscriptionI
 public Delegate? ProjectedPayloadDecoder { get; }
 public DotBoxD.Capabilities.CapabilitySession? CapabilitySession { get; }
 public DotBoxD.Capabilities.CapabilitySession? CapabilitySession => _executionOptions.CapabilitySession
+public DotBoxD.Plugins.Kernel.InstalledKernel? Kernel { get; init; }
 public double DoubleValue { get; }
 public double ReadDouble()
 public enum IndexPredicateOperator
