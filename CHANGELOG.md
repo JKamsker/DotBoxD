@@ -251,7 +251,9 @@ Services, Kernels, and Pushdown.
   ended, the stream's state was canceled and its credit semaphore disposed back to back. A pump still on its way out
   of the credit wait was dropped from the semaphore's waiter list and then waited for a release that could no longer
   come, so it never sent the terminal frame its receiver was waiting for and was leaked, one task and one stream
-  tombstone per occurrence. It needed a slow or busy machine to show. The semaphore is no longer disposed.
+  tombstone per occurrence. It needed a slow or busy machine to show. The semaphore is no longer disposed, and the stream's
+  cancellation source is disposed only once no cancel is still running its callbacks (a source disposed during a
+  cancel drops the callbacks it had not started, which lost the same wake-up another way).
 - **Bounded outbound backlog:** new `RpcPeerOptions.MaxPendingOutboundFrames` limits the frames a peer may have
   waiting to be written. A remote side that stops reading blocks the write in progress and everything behind it, and
   frames the peer owes by protocol (stream credit, cancels, responses) are sent whether or not anyone awaits them, so

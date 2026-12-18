@@ -18,6 +18,9 @@ internal sealed class RpcStreamSendState : IDisposable
     private readonly SemaphoreSlim _credits = new(0);
     private int _availableCredits;
     private int _disposed;
+    private int _cancelsInFlight;
+    private int _sourceRetired;
+    private int _sourceDisposed;
     private int _removalClaimed;
     private int _terminalState;
 
@@ -127,11 +130,21 @@ internal sealed class RpcStreamSendState : IDisposable
 
     internal bool TryClaimRemoval() => Interlocked.Exchange(ref _removalClaimed, 1) == 0;
 
+    // The token source is canceled from several places (the remote side's cancel on a background thread, the
+    // owner's dispose) and must not be disposed while a cancel is still running its callbacks: a
+    // CancellationTokenSource disposed at that moment drops the callbacks it had not started, including the one
+    // that wakes a pump waiting for credit. So cancels are counted, and the source is disposed by whoever finishes
+    // last. A cancel that arrives after the source was retired is skipped; whoever retired it canceled it first
+    // or no longer needs to.
     public void Cancel()
     {
+        Interlocked.Increment(ref _cancelsInFlight);
         try
         {
-            _cts.Cancel();
+            if (Volatile.Read(ref _sourceRetired) == 0)
+            {
+                _cts.Cancel();
+            }
         }
         catch (ObjectDisposedException)
         {
@@ -139,6 +152,13 @@ internal sealed class RpcStreamSendState : IDisposable
         catch (Exception ex)
         {
             RpcDiagnostics.Report("Outbound stream cancellation callback failed", ex);
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref _cancelsInFlight) == 0 && Volatile.Read(ref _sourceRetired) != 0)
+            {
+                DisposeSource();
+            }
         }
     }
 
@@ -155,7 +175,7 @@ internal sealed class RpcStreamSendState : IDisposable
         }
 
         Cancel();
-        _cts.Dispose();
+        RetireSource();
     }
 
     // Peer teardown must not let a caller's cancellation callback block its own completion.
@@ -169,7 +189,26 @@ internal sealed class RpcStreamSendState : IDisposable
             return;
         }
 
-        _cts.Dispose();
+        RetireSource();
+    }
+
+    // The exchange and the increment in Cancel are full barriers, so of a retire and a cancel racing each other at
+    // least one sees the other: the cancel is skipped, or the retire leaves the disposal to it.
+    private void RetireSource()
+    {
+        Interlocked.Exchange(ref _sourceRetired, 1);
+        if (Volatile.Read(ref _cancelsInFlight) == 0)
+        {
+            DisposeSource();
+        }
+    }
+
+    private void DisposeSource()
+    {
+        if (Interlocked.Exchange(ref _sourceDisposed, 1) == 0)
+        {
+            _cts.Dispose();
+        }
     }
 
     // A canceled wait can abandon a terminal send that still completes. After a remote cancel,
