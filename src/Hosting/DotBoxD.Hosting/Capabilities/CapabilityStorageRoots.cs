@@ -33,6 +33,23 @@ internal static class CapabilityStorageRoots
             : throw new CapabilityStorageException("Storage root belongs to another plugin.");
     }
 
+    /// <summary>Ensures a writable directory grant is still active before maintenance uses it.</summary>
+    public static void EnsureWritable(CapabilityBrokerContext context, string root)
+    {
+        var probe = Path.Combine(root, ".dotboxd-reconcile");
+        var decision = CapabilityResourcePaths.AuthorizeFile(
+            context.Policy,
+            context.Session,
+            "file.write",
+            probe,
+            "write",
+            DateTimeOffset.UtcNow);
+        if (!decision.Allowed)
+        {
+            throw new CapabilityStorageException("Storage path is not authorized.");
+        }
+    }
+
     public static string Canonicalize(string directory)
     {
         try

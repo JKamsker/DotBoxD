@@ -69,7 +69,16 @@ public sealed class CapabilityStorageBroker : IDisposable
     {
         ArgumentNullException.ThrowIfNull(context);
         var result = new CapabilityStorageReconcileResult(0, 0, 0);
-        foreach (var root in CapabilityStorageRoots.GetWritableRoots(context.Policy))
+        var roots = CapabilityStorageRoots.GetWritableRoots(context.Policy);
+        foreach (var root in roots)
+        {
+            if (Directory.Exists(root))
+            {
+                CapabilityStorageRoots.EnsureWritable(context, root);
+            }
+        }
+
+        foreach (var root in roots)
         {
             if (!Directory.Exists(root))
             {
