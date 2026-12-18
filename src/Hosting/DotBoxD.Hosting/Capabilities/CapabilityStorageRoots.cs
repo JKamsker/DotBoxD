@@ -1,4 +1,5 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
@@ -70,7 +71,7 @@ internal static class CapabilityStorageRoots
     public static IReadOnlyList<string> GetWritableRoots(CapabilityPolicy policy)
     {
         var roots = policy.Grants
-            .Where(grant => string.Equals(grant.Id, "file.write", StringComparison.Ordinal) &&
+            .Where(grant => CapabilityPattern.Matches(grant.Id, "file.write") &&
                 CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal) &&
                 (grant.Actions.Contains("write") || grant.Actions.Contains("*")))
             .Select(grant => CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) ? directory : null)
