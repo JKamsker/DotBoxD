@@ -327,7 +327,10 @@ plugins. The per-process rlimits for address space, tasks, CPU time, descriptors
 dumps remain as defense in depth. Set a .NET GC heap limit and leave room for runtime
 reservations: the address-space limit equals `MaxMemoryBytes`, and glibc reserves 64 MiB of
 address space per malloc arena (eight arenas per core by default), so set `MALLOC_ARENA_MAX`
-to a small number or the runtime cannot start on a many-core host. The cgroup does not bound disk usage of writable mounts. Back them with a
+to a small number or the runtime cannot start on a many-core host. A .NET worker also reserves
+about half the address-space limit for its GC heap whatever `DOTNET_GCHeapHardLimit` says and
+8 MiB per thread stack; set `DOTNET_GCRegionRange` and `DOTNET_Thread_DefaultStackSize` (both
+hexadecimal) so the worker keeps address space to grow into. The cgroup does not bound disk usage of writable mounts. Back them with a
 filesystem quota or a size-limited mount. The supervisor starts a
 wall-clock deadline at launch, limits authentication to ten seconds and kills the process tree
 on cancellation or stop. A crash ends the session's transport. The host chooses whether to

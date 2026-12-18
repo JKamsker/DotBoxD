@@ -162,18 +162,34 @@ internal sealed class PluginWorker : IAsyncDisposable
         return (new CapabilitySession(new PluginIdentity(name, "1"), 1, revocation.Token), revocation);
     }
 
-    // The runtime runs inside the memory cap with a little headroom, so it fails an allocation (an exception the
-    // worker sees) before the OS limit kills it. DOTNET_GCHeapHardLimit is hexadecimal. On Linux the cap is also an
-    // address-space limit, and glibc reserves 64 MiB of address space per malloc arena, by default eight arenas per
-    // core: without MALLOC_ARENA_MAX the runtime cannot start on a many-core host.
-    private static Dictionary<string, string> Environment(ArenaLimits limits) => new(StringComparer.Ordinal)
+    // The runtime runs inside the memory cap with headroom, so it fails an allocation (an exception the worker sees)
+    // before the OS limit kills it. DOTNET_GC* and DOTNET_Thread_DefaultStackSize values are hexadecimal.
+    private static Dictionary<string, string> Environment(ArenaLimits limits)
     {
-        ["DOTNET_EnableDiagnostics"] = "0",
-        ["DOTNET_GCHeapHardLimit"] = (limits.WorkerMemoryBytes * 3 / 4).ToString("X", CultureInfo.InvariantCulture),
-        ["DOTNET_PROCESSOR_COUNT"] = "2",
-        ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1",
-        ["MALLOC_ARENA_MAX"] = "2"
-    };
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["DOTNET_EnableDiagnostics"] = "0",
+            ["DOTNET_GCHeapHardLimit"] = (limits.WorkerMemoryBytes * 3 / 4).ToString("X", CultureInfo.InvariantCulture),
+            ["DOTNET_PROCESSOR_COUNT"] = "2",
+            ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1"
+        };
+        if (!OperatingSystem.IsLinux())
+        {
+            return environment;
+        }
+
+        // On Linux the cap is also an address-space limit, and a .NET process reserves far more address space than
+        // it uses: left alone, the GC reserves about half the limit whatever its hard limit says, every thread
+        // reserves an 8 MiB stack, and glibc reserves 64 MiB per malloc arena (eight arenas per core by default).
+        // That left a worker under 100 MiB to grow into, and it died with "Out of memory" once it started a few more
+        // threads. So the heap gets an eighth of the cap inside a reservation of a quarter, stacks are 1 MiB, and
+        // glibc gets two arenas.
+        environment["DOTNET_GCHeapHardLimit"] = (limits.WorkerMemoryBytes / 8).ToString("X", CultureInfo.InvariantCulture);
+        environment["DOTNET_GCRegionRange"] = (limits.WorkerMemoryBytes / 4).ToString("X", CultureInfo.InvariantCulture);
+        environment["DOTNET_Thread_DefaultStackSize"] = "100000";
+        environment["MALLOC_ARENA_MAX"] = "2";
+        return environment;
+    }
 
     private static WorkerResourceUsage? MeasurePlain(Process process)
     {
