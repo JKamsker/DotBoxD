@@ -11,6 +11,10 @@ internal sealed class RpcStreamSendState : IDisposable
 
     private readonly CancellationTokenSource _cts;
     private readonly CancellationToken _token;
+    // Never disposed. A pump waiting here is woken by cancellation, and it finishes that wait on another thread.
+    // Disposing the semaphore in between drops the waiter from its list, and SemaphoreSlim then waits for a release
+    // that can no longer come: the pump would hang, never send its terminal frame, and leave the remote side's
+    // tombstone for the stream in place. The semaphore owns no handle (AvailableWaitHandle is never used).
     private readonly SemaphoreSlim _credits = new(0);
     private int _availableCredits;
     private int _disposed;
@@ -32,7 +36,14 @@ internal sealed class RpcStreamSendState : IDisposable
 
     public async Task WaitForCreditAsync(CancellationToken ct)
     {
-        await _credits.WaitAsync(ct).ConfigureAwait(false);
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(RpcStreamSendState));
+        }
+
+        // A wait without a token of its own still ends with the stream: disposal cancels the stream's token, and the
+        // semaphore itself is never disposed (see _credits), so nothing else would wake it.
+        await _credits.WaitAsync(ct.CanBeCanceled ? ct : _token).ConfigureAwait(false);
         Interlocked.Decrement(ref _availableCredits);
     }
 
@@ -144,7 +155,6 @@ internal sealed class RpcStreamSendState : IDisposable
         }
 
         Cancel();
-        _credits.Dispose();
         _cts.Dispose();
     }
 
@@ -159,7 +169,6 @@ internal sealed class RpcStreamSendState : IDisposable
             return;
         }
 
-        _credits.Dispose();
         _cts.Dispose();
     }
 

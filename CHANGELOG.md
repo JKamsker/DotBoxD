@@ -247,6 +247,11 @@ Services, Kernels, and Pushdown.
   `DOTNET_USE_POLLING_FILE_WATCHER=1` (overridable in the launch request) so .NET configuration reload polls.
   Workers also start with no realtime priority (a realtime thread is not held back by the CPU quota), no POSIX
   message-queue bytes and at most 1024 pending signals, instead of inheriting the host's limits.
+- **A canceled outbound stream's pump could hang forever:** when the remote side canceled a stream and the call then
+  ended, the stream's state was canceled and its credit semaphore disposed back to back. A pump still on its way out
+  of the credit wait was dropped from the semaphore's waiter list and then waited for a release that could no longer
+  come, so it never sent the terminal frame its receiver was waiting for and was leaked, one task and one stream
+  tombstone per occurrence. It needed a slow or busy machine to show. The semaphore is no longer disposed.
 - **Bounded outbound backlog:** new `RpcPeerOptions.MaxPendingOutboundFrames` limits the frames a peer may have
   waiting to be written. A remote side that stops reading blocks the write in progress and everything behind it, and
   frames the peer owes by protocol (stream credit, cancels, responses) are sent whether or not anyone awaits them, so
