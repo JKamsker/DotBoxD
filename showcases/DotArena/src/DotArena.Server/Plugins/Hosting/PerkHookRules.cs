@@ -14,15 +14,18 @@ namespace DotArena.Server.Plugins.Hosting;
 /// (dot, perk) pair; the matching plugin rule runs in-process as verified, fuel-metered IR. The answer is then
 /// bounded per perk (±<see cref="MaxPerPerkPoints"/>) before the engine composes and clamps the loadout total.
 /// Unavailable perks, abstentions and faults all mean "no effect".
+/// Plugin hooks run inside the tick, so the time they may take per tick is budgeted, and the budget is split
+/// between the plugins that provide active perks: a plugin whose hooks are slow uses up its own share and loses its
+/// own perks for the rest of that tick, while every other plugin's perks keep working.
 /// </summary>
 public sealed class PerkHookRules(PerkCatalog catalog, ArenaMetrics metrics, TimeSpan? tickBudget = null) : IPerkRules
 {
     public const int MaxPerPerkPoints = 100;
 
-    // Plugin hooks run inside the tick. Once they have used this much time in one tick, the engine defers the rest
-    // (see IPerkRules.HasBudget), so a slow or hostile perk plugin degrades perks instead of freezing the game.
     private readonly long _tickBudget = (long)((tickBudget ?? TimeSpan.FromMilliseconds(10)).TotalSeconds * Stopwatch.Frequency);
-    private long _spentThisTick;
+    // Only the tick touches these: time each plugin's hooks have used in the current tick, and each plugin's share.
+    private readonly Dictionary<string, long> _spentThisTick = new(StringComparer.Ordinal);
+    private long _ownerBudget;
     private PluginServer? _server;
     private KernelOwners? _owners;
 
@@ -35,30 +38,32 @@ public sealed class PerkHookRules(PerkCatalog catalog, ArenaMetrics metrics, Tim
 
     public bool IsAvailable(string perkId) => _server is not null && catalog.IsActive(perkId);
 
-    public void BeginTick() => Volatile.Write(ref _spentThisTick, 0);
-
-    public bool HasBudget
+    public void BeginTick()
     {
-        get
-        {
-            if (Volatile.Read(ref _spentThisTick) < _tickBudget)
-            {
-                return true;
-            }
+        _spentThisTick.Clear();
+        _ownerBudget = _tickBudget / Math.Max(1, catalog.ActiveOwners());
+    }
 
-            Interlocked.Increment(ref metrics.PerkBudgetDeferrals);
-            return false;
+    public bool HasBudget(string perkId)
+    {
+        if (catalog.OwnerOf(perkId) is not { } owner || _spentThisTick.GetValueOrDefault(owner) < _ownerBudget)
+        {
+            return true;
         }
+
+        Interlocked.Increment(ref metrics.PerkBudgetDeferrals);
+        return false;
     }
 
     public async ValueTask<StatDelta> EvaluateStatsAsync(StatQuery query, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
         Interlocked.Increment(ref metrics.PerkStatCalls);
+        var owner = catalog.OwnerOf(query.PerkId);
         var context = new PerkStatsContext(query.PerkId, query.DotId, query.TicksAlive, query.TicksSinceCombat, query.Stationary);
         try
         {
-            var options = new ResultHookDispatchOptions<PerkStatsResult> { KernelFilter = OwnedBy(query.PerkId) };
+            var options = new ResultHookDispatchOptions<PerkStatsResult> { KernelFilter = OwnedBy(owner, started) };
             var result = await _server!.Hooks.FireAsync<PerkStatsContext, PerkStatsResult>(context, options, cancellationToken)
                 .ConfigureAwait(false);
             return result is { Success: true } r
@@ -67,11 +72,11 @@ public sealed class PerkHookRules(PerkCatalog catalog, ArenaMetrics metrics, Tim
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return Fault(query.PerkId, ex, StatDelta.Zero);
+            return Fault(query.PerkId, owner, ex, StatDelta.Zero);
         }
         finally
         {
-            Spend(started);
+            Spend(owner, started);
         }
     }
 
@@ -79,10 +84,11 @@ public sealed class PerkHookRules(PerkCatalog catalog, ArenaMetrics metrics, Tim
     {
         var started = Stopwatch.GetTimestamp();
         Interlocked.Increment(ref metrics.PerkCombatCalls);
+        var owner = catalog.OwnerOf(query.PerkId);
         var context = new PerkCombatContext(query.PerkId, query.IsAttacker, query.AttackerWon);
         try
         {
-            var options = new ResultHookDispatchOptions<PerkCombatResult> { KernelFilter = OwnedBy(query.PerkId) };
+            var options = new ResultHookDispatchOptions<PerkCombatResult> { KernelFilter = OwnedBy(owner, started) };
             var result = await _server!.Hooks.FireAsync<PerkCombatContext, PerkCombatResult>(context, options, cancellationToken)
                 .ConfigureAwait(false);
             return result is { Success: true } r
@@ -91,33 +97,43 @@ public sealed class PerkHookRules(PerkCatalog catalog, ArenaMetrics metrics, Tim
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return Fault(query.PerkId, ex, CombatDelta.Zero);
+            return Fault(query.PerkId, owner, ex, CombatDelta.Zero);
         }
         finally
         {
-            Spend(started);
+            Spend(owner, started);
         }
     }
 
     // Only the plugin that owns a perk may answer for it. Without this, any plugin's hook with a higher priority would
-    // answer for every perk, including other plugins'.
-    private Func<InstalledKernel, bool> OwnedBy(string perkId)
-        => kernel => _owners!.NameOf(kernel) is { } plugin && catalog.IsOwnedBy(perkId, plugin);
+    // answer for every perk, including other plugins'. One evaluation walks every hook that plugin installed until one
+    // answers, so the walk also stops as soon as the plugin's share of the tick is used up: the budget bounds the time
+    // inside one evaluation, not only the number of evaluations.
+    private Func<InstalledKernel, bool> OwnedBy(string? owner, long started)
+    {
+        var spentBefore = owner is null ? 0 : _spentThisTick.GetValueOrDefault(owner);
+        return kernel => owner is not null &&
+            string.Equals(_owners!.NameOf(kernel), owner, StringComparison.Ordinal) &&
+            spentBefore + (Stopwatch.GetTimestamp() - started) < _ownerBudget;
+    }
 
-    private void Spend(long started)
+    private void Spend(string? owner, long started)
     {
         var elapsed = Stopwatch.GetTimestamp() - started;
-        Interlocked.Add(ref _spentThisTick, elapsed);
         Interlocked.Add(ref metrics.PerkHookTicks, elapsed);
+        if (owner is not null)
+        {
+            _spentThisTick[owner] = _spentThisTick.GetValueOrDefault(owner) + elapsed;
+        }
     }
 
     /// <summary>Per-perk sanity bound applied before composition: an absurd answer cannot dominate a loadout.</summary>
     public static int Bound(int points) => Math.Clamp(points, -MaxPerPerkPoints, MaxPerPerkPoints);
 
-    private T Fault<T>(string perkId, Exception ex, T fallback)
+    private T Fault<T>(string perkId, string? owner, Exception ex, T fallback)
     {
         Interlocked.Increment(ref metrics.PerkFaults);
-        metrics.Fault((catalog.OwnerOf(perkId) ?? "host") + " perk " + perkId, ex.Message);
+        metrics.Fault((owner ?? "host") + " perk " + perkId, ex.Message);
         return fallback;
     }
 }

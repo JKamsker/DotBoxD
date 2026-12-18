@@ -22,7 +22,7 @@ public enum WorkerIsolationMode
 /// <summary>
 /// The host's choice of worker isolation, made once at startup and never changed by a launch. On Windows
 /// DotBoxD.Isolation uses a Less Privileged AppContainer; on Linux it needs bubblewrap, seccomp, an unprivileged host
-/// and a delegated cgroup v2 parent in <c>DOTBOXD_WORKER_CGROUP_PARENT</c>.
+/// and a delegated cgroup v2 parent (with the memory, pids and cpu controllers) in <c>DOTBOXD_WORKER_CGROUP_PARENT</c>.
 /// </summary>
 public sealed class WorkerIsolation
 {

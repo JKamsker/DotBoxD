@@ -20,11 +20,13 @@ internal sealed class ArenaControlService(
     PluginGrants grants,
     KernelWiring wiring,
     ArenaLimits limits,
-    ArenaMetrics metrics) : IArenaPluginControlService
+    ArenaMetrics metrics,
+    KernelOwners owners) : IArenaPluginControlService
 {
     private readonly TaskCompletionSource _shutdown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly PluginCounters _counters = metrics.For(grants.PluginName);
     private readonly long _hostTicksAtStart = Interlocked.Read(ref metrics.For(grants.PluginName).HostCallTicks);
+    private readonly long _denialsAtStart = Interlocked.Read(ref metrics.For(grants.PluginName).Denials);
     private readonly SemaphoreSlim _extensionSlots = new(limits.MaxConcurrentExtensionCalls, limits.MaxConcurrentExtensionCalls);
     private readonly List<InstalledKernel> _kernels = [];
     private int _reserved;
@@ -34,7 +36,9 @@ internal sealed class ArenaControlService(
 
     /// <summary>
     /// Total cost this session put on the host, for the cost guard: the sandbox time and failed runs of every kernel
-    /// it installed, plus the host time spent on its installs and on serving its direct world calls.
+    /// it installed, plus the host time spent on its installs and on serving its direct world calls. A call the host
+    /// refused (no capability, over a rate limit) counts as a failed run: each one still costs a dispatch, a log line
+    /// and an exception, so a plugin cannot spend the host's time for free by only making calls that fail.
     /// </summary>
     public (TimeSpan Time, long Failures) Usage
     {
@@ -44,7 +48,7 @@ internal sealed class ArenaControlService(
             {
                 var hostTicks = Interlocked.Read(ref _counters.HostCallTicks) - _hostTicksAtStart;
                 var time = Stopwatch.GetElapsedTime(0, hostTicks + Interlocked.Read(ref _installTicks));
-                long failures = 0;
+                var failures = Interlocked.Read(ref _counters.Denials) - _denialsAtStart;
                 foreach (var kernel in _kernels)
                 {
                     var usage = kernel.Usage;
@@ -61,7 +65,16 @@ internal sealed class ArenaControlService(
     public void SignalShutdown() => _shutdown.TrySetResult();
 
     public ValueTask<string> InstallPluginAsync(string packageJson, CancellationToken ct = default)
-        => InstallAsync(packageJson, "hook", limits.Hook, wiring.WireHook, wiring.ValidateHookRoute, ct);
+    {
+        // Hooks compute perks inside the tick, so only a configured perk provider may install one.
+        if (!grants.Allows(ArenaCapabilities.PerkOffer))
+        {
+            metrics.Deny(grants.PluginName, "install hook", $"capability '{ArenaCapabilities.PerkOffer}' not granted");
+            throw new UnauthorizedAccessException($"capability '{ArenaCapabilities.PerkOffer}' is not granted for installing hooks.");
+        }
+
+        return InstallAsync(packageJson, "hook", limits.Hook, wiring.WireHook, wiring.ValidateHookRoute, ct);
+    }
 
     public ValueTask<string> InstallSubscriptionAsync(string packageJson, CancellationToken ct = default)
         => InstallAsync(packageJson, "subscription", limits.Subscription, wiring.WireSubscription, wiring.ValidateSubscriptionRoute, ct);
@@ -234,7 +247,9 @@ internal sealed class ArenaControlService(
             ? $"package has more than {limits.MaxFunctionsPerPackage} functions"
             : package.Manifest.LiveSettings.Count > limits.MaxLiveSettingsPerPackage
                 ? $"package declares more than {limits.MaxLiveSettingsPerPackage} live settings"
-                : null;
+                : !owners.TryClaimId(package.Manifest.PluginId, grants.PluginName)
+                    ? "its kernel id belongs to another plugin (or this plugin has claimed too many ids)"
+                    : null;
         if (rejection is not null)
         {
             metrics.Deny(grants.PluginName, "install " + kind, rejection);

@@ -153,9 +153,11 @@ public sealed class ArenaWorld
         var inCombat = _state.Tick - dot.LastCombatTick < Config.Ticks(Config.LoadoutCombatLockMs);
         if (dot.Alive && !inCombat)
         {
+            // The new loadout applies at this tick's stat refresh. Re-sending the same loadout changes nothing, so it
+            // does not buy an extra evaluation of every perk in it on every tick.
+            dot.StatsDirty |= !dot.Loadout.AsSpan().SequenceEqual(perks);
             dot.Loadout = perks;
             dot.PendingLoadout = null;
-            dot.StatsDirty = true; // the new loadout applies at this tick's stat refresh
             events.Add(new LoadoutChanged(dot.Id, perks, Deferred: false));
             return;
         }

@@ -29,6 +29,26 @@ public sealed class LinuxWorkerEnforcementTests
     }
 
     [LinuxWorkerFact]
+    public async Task ProfileCpuLimitBecomesTheCgroupQuota()
+    {
+        var profile = ShellProfile(TimeSpan.FromSeconds(10)) with { MaxCpus = 0.5 };
+        await using var worker = await CreateBackend().LaunchAsync(Shell("echo ready; read -r line"), profile);
+        using var output = new StreamReader(worker.StandardOutput);
+        Assert.Equal("ready", await output.ReadLineAsync());
+
+        Assert.Equal("50000 100000", Read(CgroupOf(worker.ProcessId), "cpu.max"));
+    }
+
+    [LinuxWorkerFact(RequiresCgroup = false)]
+    public async Task ProfileCpuLimitIsRefusedWithoutACgroupToEnforceIt()
+    {
+        var backend = new LinuxBubblewrapBackend(new LinuxBubblewrapOptions { AllowPerProcessLimitsOnly = true });
+        var profile = ShellProfile(TimeSpan.FromSeconds(5)) with { MaxCpus = 1 };
+
+        await Assert.ThrowsAsync<WorkerIsolationUnavailableException>(() => backend.LaunchAsync(Shell("exit 0"), profile).AsTask());
+    }
+
+    [LinuxWorkerFact]
     public async Task SharedMemoryExhaustionIsKilledByTheCgroupMemoryLimit()
     {
         // tmpfs pages are not address space, so only the cgroup can bound them.
@@ -118,6 +138,8 @@ public sealed class LinuxWorkerEnforcementTests
         Assert.Contains("ptrace=errno1", output, StringComparison.Ordinal);
         Assert.Contains("mount=errno1", output, StringComparison.Ordinal);
         Assert.Contains("personality=errno1", output, StringComparison.Ordinal);
+        // File watchers are charged to the host account's per-user quota, not to the worker's cgroup.
+        Assert.Contains("inotify=errno1", output, StringComparison.Ordinal);
         Assert.Contains("socket-vsock=errno97", output, StringComparison.Ordinal);
         Assert.Contains("socket-netlink=errno97", output, StringComparison.Ordinal);
         Assert.Contains("socket-packet=errno97", output, StringComparison.Ordinal);

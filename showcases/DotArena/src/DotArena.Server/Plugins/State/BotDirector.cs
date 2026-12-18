@@ -222,7 +222,23 @@ public sealed partial class BotDirector(
     {
         lock (_gate)
         {
-            return Volatile.Read(ref _pendingComparison) != 0 && gate.IsPaused && _behaviorOwners.ContainsValue(owner);
+            var pending = Volatile.Read(ref _pendingComparison);
+            if (pending == 0)
+            {
+                return false;
+            }
+
+            // The exemption lasts only as long as the comparison's own pause. Once that has expired (or another pause
+            // replaced it), an unanswered comparison is over: it must not excuse the plugin during a later pause.
+            if (!gate.IsPaused || !string.Equals(gate.Reason, ComparisonPause, StringComparison.Ordinal))
+            {
+                Volatile.Write(ref _pendingComparison, 0);
+                metrics.LastComparison = new ComparisonResult(
+                    pending, "failed: the bot plugin did not answer in time", world.Snapshot.Dots.Count, [], DateTimeOffset.Now);
+                return false;
+            }
+
+            return _behaviorOwners.ContainsValue(owner);
         }
     }
 
@@ -264,6 +280,7 @@ public sealed partial class BotDirector(
     private const int MaxBehaviorsPerOwner = 16;
     private const string ComparisonPause = "execution-mode comparison";
 
-    [GeneratedRegex("^[a-z][a-z0-9-]{0,23}$")]
+    // \z, not $: "$" also matches before a final newline.
+    [GeneratedRegex(@"^[a-z][a-z0-9-]{0,23}\z")]
     private static partial Regex BehaviorName();
 }

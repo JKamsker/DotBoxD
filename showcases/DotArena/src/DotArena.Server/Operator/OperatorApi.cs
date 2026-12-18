@@ -15,9 +15,17 @@ public static class OperatorApi
     {
         var state = new OperatorState(runtime);
         var api = app.MapGroup("/api/operator").AddEndpointFilter(async (ctx, next) =>
-            !Confidential(ctx.HttpContext) ? Results.Problem(InsecureTransport, statusCode: StatusCodes.Status403Forbidden)
-            : Authorized(ctx.HttpContext, adminToken) ? await next(ctx)
-            : Results.Unauthorized());
+        {
+            // The token is checked on every request, whatever the transport: the transport rule below can only
+            // refuse a request, never let one through.
+            var authorized = Authorized(ctx.HttpContext, adminToken);
+            if (!Confidential(ctx.HttpContext))
+            {
+                return Results.Problem(InsecureTransport, statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            return authorized ? await next(ctx) : Results.Unauthorized();
+        });
 
         api.MapGet("/state", () => Results.Json(state.Build()));
 

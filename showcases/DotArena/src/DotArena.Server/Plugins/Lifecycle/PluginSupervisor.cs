@@ -33,6 +33,8 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
     private PluginConnectionHost<ArenaControlService>? _connection;
     private PluginWorker? _worker;
     private ArenaControlService? _control;
+    private ArenaRegistryService? _registry;
+    private KernelWiring? _wiring;
     private PluginSession? _session;
     private Task _stopped = Task.CompletedTask;
     private volatile bool _stopRequested;
@@ -114,28 +116,16 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
         var dll = PluginLauncher.ResolveDll(definition.Project, definition.DllPath);
         var counters = host.Metrics.For(Name);
         var (worker, channel) = await LaunchAsync(dll).ConfigureAwait(false);
-
-        _connection = await PluginConnectionHost<ArenaControlService>.StartAsync(
-            host.Server,
-            new CountingServerTransport(
-                new SingleConnectionServerTransport(channel, ownsConnection: true),
-                counters,
-                host.Limits,
-                reason => host.Metrics.Fault(Name, reason)),
-            (peer, session) =>
-            {
-                host.Owners.Register(session, Name);
-                _session = session;
-                var wiring = new KernelWiring(host.Server, host.Index, peer.GetPluginEventCallback(), host.Limits.EventPushTimeout);
-                var control = new ArenaControlService(host.Server, session, Grants, wiring, host.Limits, host.Metrics);
-                peer.ProvideArenaPluginControlService(control);
-                peer.ProvideArenaWorld(new ArenaWorldAccess(host.Services, () => Grants, countRpc: true));
-                // Registration and reports share the control connection, so they are bound to this session.
-                peer.ProvideArenaPluginRegistry(new ArenaRegistryService(Grants, host.Services, host.Panels));
-                _control = control;
-                return control;
-            },
-            PluginPeerOptions.Create(Name, host.Metrics)).ConfigureAwait(false);
+        try
+        {
+            _connection = await ConnectAsync(channel, counters).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nothing supervises a worker whose connection never started: end it here.
+            await worker.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
 
         _stopRequested = false;
         _quarantine = null;
@@ -147,6 +137,32 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
         host.Metrics.Lifecycle.Add($"{Name}: worker started {sandbox} (pid {_worker.Id})");
         _stopped = SuperviseAsync(_connection, _worker);
     }
+
+    private Task<PluginConnectionHost<ArenaControlService>> ConnectAsync(IRpcChannel channel, PluginCounters counters)
+        => PluginConnectionHost<ArenaControlService>.StartAsync(
+            host.Server,
+            new CountingServerTransport(
+                new SingleConnectionServerTransport(channel, ownsConnection: true),
+                counters,
+                host.Limits,
+                reason => host.Metrics.Fault(Name, reason)),
+            (peer, session) =>
+            {
+                host.Owners.Register(session, Name);
+                _session = session;
+                var wiring = new KernelWiring(host.Server, host.Index, peer.GetPluginEventCallback(), host.Limits.EventPushTimeout);
+                var control = new ArenaControlService(host.Server, session, Grants, wiring, host.Limits, host.Metrics, host.Owners);
+                _wiring = wiring;
+                peer.ProvideArenaPluginControlService(control);
+                peer.ProvideArenaWorld(new ArenaWorldAccess(host.Services, () => Grants, countRpc: true));
+                // Registration and reports share the control connection, so they are bound to this session.
+                var registry = new ArenaRegistryService(Grants, host.Services, host.Panels);
+                peer.ProvideArenaPluginRegistry(registry);
+                _registry = registry;
+                _control = control;
+                return control;
+            },
+            PluginPeerOptions.Create(Name, host.Metrics));
 
     // The isolation mode was settled when the host started. With a sandbox, a failed launch never falls back to a
     // plain process: that would let a plugin escape the sandbox by failing its first startup on purpose. A failed
@@ -226,6 +242,11 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
                 reason = $"worker memory over {host.Limits.WorkerMemoryBytes / (1024 * 1024)} MB";
             }
 
+            if (reason is null && _wiring?.PushTimeouts >= host.Limits.MaxEventPushTimeouts)
+            {
+                reason = $"left {_wiring.PushTimeouts} pushed events unanswered for {host.Limits.EventPushTimeout.TotalSeconds:0.#} s each";
+            }
+
             if (reason is not null)
             {
                 _quarantine = reason;
@@ -238,6 +259,16 @@ public sealed class PluginSupervisor(PluginHostContext host, PluginDefinition de
 
     private async Task CleanupAsync(PluginConnectionHost<ArenaControlService> connection)
     {
+        // Close the session's registrations first: a handler still running on the connection (which is only disposed
+        // below, and only for a bounded time) must not put back what is removed here.
+        _registry?.Close();
+        _registry = null;
+        _wiring = null;
+        if (Grants.Allows(ArenaCapabilities.BotIntent))
+        {
+            host.Metrics.LiveSensing.Clear();
+        }
+
         host.Services.Perks.RemoveOwner(Name);
         host.Panels.RemoveOwner(Name);
         host.Services.Bots.RemoveOwner(Name);

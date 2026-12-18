@@ -92,7 +92,8 @@ internal static class WindowsWorkers
         WindowsAppContainerOptions? options = null,
         int maxProcesses = 1,
         TimeSpan? maxCpuTime = null,
-        long maxMemoryBytes = 512L * 1024 * 1024)
+        long maxMemoryBytes = 512L * 1024 * 1024,
+        double? maxCpus = null)
     {
         var profile = new IsolationProfile("windows-adversarial",
             AllowedReadPaths: readPaths,
@@ -102,7 +103,8 @@ internal static class WindowsWorkers
             MaxLifetime: Lifetime)
         {
             RequireAuthenticatedIpc = false,
-            MaxCpuTime = maxCpuTime ?? TimeSpan.FromMinutes(1)
+            MaxCpuTime = maxCpuTime ?? TimeSpan.FromMinutes(1),
+            MaxCpus = maxCpus
         };
         return new WindowsAppContainerBackend(options ?? new WindowsAppContainerOptions()).LaunchAsync(
             new WorkerLaunchRequest(new PluginIdentity(Guid.NewGuid().ToString("N"), "1"), executable, arguments),

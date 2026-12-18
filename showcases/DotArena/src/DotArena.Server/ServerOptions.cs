@@ -69,7 +69,11 @@ public sealed class PluginOptions
         {
             Name = "perks",
             Project = "DotArena.Plugins.Perks",
-            Grants = [ArenaCapabilities.DotHandle, ArenaCapabilities.DotNearby, ArenaCapabilities.DotPublic, ArenaCapabilities.ScanReveal],
+            Grants =
+            [
+                ArenaCapabilities.DotHandle, ArenaCapabilities.DotNearby, ArenaCapabilities.DotPublic,
+                ArenaCapabilities.ScanReveal, ArenaCapabilities.PerkOffer
+            ],
             Perks = ["armor", "speedster", "rapid-strike", "piercing", "adrenaline", "scanner"]
         },
         new()

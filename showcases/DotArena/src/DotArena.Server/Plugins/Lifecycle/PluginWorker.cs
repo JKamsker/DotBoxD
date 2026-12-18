@@ -14,7 +14,7 @@ namespace DotArena.Server.Plugins.Lifecycle;
 /// process can connect in its place (there is no named pipe to find or race for).
 /// An isolated worker runs in DotBoxD.Isolation's OS sandbox (a Less Privileged AppContainer in a Job Object on
 /// Windows, bubblewrap in a cgroup on Linux): no network, only the runtime and its own directory, no child
-/// processes, memory capped by the OS. A plain worker is an ordinary child process whose memory the supervisor
+/// processes, memory and CPU rate capped by the OS. A plain worker is an ordinary child process whose memory the supervisor
 /// samples instead.
 /// </summary>
 internal sealed class PluginWorker : IAsyncDisposable
@@ -56,10 +56,11 @@ internal sealed class PluginWorker : IAsyncDisposable
                 "dotarena-" + name,
                 AllowedReadPaths: [.. runtime.ReadPaths, Path.GetDirectoryName(dllPath)!],
                 MaxMemoryBytes: limits.WorkerMemoryBytes,
-                MaxProcesses: limits.WorkerMaxProcesses,
+                MaxProcesses: OperatingSystem.IsLinux() ? limits.WorkerMaxTasks : limits.WorkerMaxProcesses,
                 MaxLifetime: WorkerLifetime)
             {
-                MaxCpuTime = WorkerLifetime
+                MaxCpuTime = WorkerLifetime,
+                MaxCpus = limits.WorkerMaxCpus
             };
             var request = new WorkerLaunchRequest(
                 session.Identity,
@@ -147,7 +148,11 @@ internal sealed class PluginWorker : IAsyncDisposable
         var worker = new PluginWorker(process, revocation, isolated);
         var pacer = OutputPacer.ForWorker();
         _ = PluginLauncher.PumpAsync(new StreamReader(process.StandardError), output, pacer, () => worker.Quarantine(pacer.Describe()));
-        TryLowerPriority(process.ProcessId);
+        if (!isolated)
+        {
+            TryLowerPriority(process.ProcessId);
+        }
+
         return (worker, channel);
     }
 
@@ -158,13 +163,16 @@ internal sealed class PluginWorker : IAsyncDisposable
     }
 
     // The runtime runs inside the memory cap with a little headroom, so it fails an allocation (an exception the
-    // worker sees) before the OS limit kills it. DOTNET_GCHeapHardLimit is hexadecimal.
+    // worker sees) before the OS limit kills it. DOTNET_GCHeapHardLimit is hexadecimal. On Linux the cap is also an
+    // address-space limit, and glibc reserves 64 MiB of address space per malloc arena, by default eight arenas per
+    // core: without MALLOC_ARENA_MAX the runtime cannot start on a many-core host.
     private static Dictionary<string, string> Environment(ArenaLimits limits) => new(StringComparer.Ordinal)
     {
         ["DOTNET_EnableDiagnostics"] = "0",
         ["DOTNET_GCHeapHardLimit"] = (limits.WorkerMemoryBytes * 3 / 4).ToString("X", CultureInfo.InvariantCulture),
         ["DOTNET_PROCESSOR_COUNT"] = "2",
-        ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1"
+        ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1",
+        ["MALLOC_ARENA_MAX"] = "2"
     };
 
     private static WorkerResourceUsage? MeasurePlain(Process process)
@@ -180,7 +188,8 @@ internal sealed class PluginWorker : IAsyncDisposable
         }
     }
 
-    // A busy worker must not take CPU from the game loop.
+    // A plain worker is trusted; this only keeps a busy one from crowding the game loop. An isolated worker cannot be
+    // asked nicely: the sandbox caps its CPU rate (and on Windows fixes its priority class) from outside.
     private static void TryLowerPriority(int processId)
     {
         try

@@ -121,6 +121,18 @@ public sealed class WindowsWorkerIsolationTests
     }
 
     [WindowsFact]
+    public async Task WorkerRunsBelowNormalPriorityUnderItsCpuRateCap()
+    {
+        await using var live = await LaunchAsync(Command, ["/d", "/q"], [Command], maxCpus: 0.5);
+        using var process = System.Diagnostics.Process.GetProcessById(live.ProcessId);
+
+        // The Job Object fixes the class for every process in it, so the worker cannot raise it either.
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, process.PriorityClass);
+        live.KillTree();
+        await live.WaitForExitAsync();
+    }
+
+    [WindowsFact]
     public async Task CancellationTerminatesAWorkerThatNeverRespondsToTheHandshake()
     {
         await using var worker = await LaunchAsync(Command, ["/d", "/c", "for", "/L", "%i", "in", "(1,0,2)", "do", "@rem"], [Command]);

@@ -23,8 +23,9 @@ internal sealed class LinuxCgroup : IDisposable
             throw Unavailable($"The worker cgroup parent '{parent}' is not a cgroup v2 directory.");
         }
 
-        ValidateCpus(options.MaxCpus);
-        EnableControllers(parent, options.MaxCpus is null ? ["memory", "pids"] : ["memory", "pids", "cpu"]);
+        var maxCpus = profile.MaxCpus ?? options.MaxCpus;
+        ValidateCpus(maxCpus);
+        EnableControllers(parent, maxCpus is null ? ["memory", "pids"] : ["memory", "pids", "cpu"]);
         var path = Path.Combine(parent, "dotboxd-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -38,7 +39,7 @@ internal sealed class LinuxCgroup : IDisposable
         var cgroup = new LinuxCgroup(path);
         try
         {
-            cgroup.Configure(profile, options.MaxCpus);
+            cgroup.Configure(profile, maxCpus);
             return cgroup;
         }
         catch
@@ -203,7 +204,7 @@ internal sealed class LinuxCgroup : IDisposable
         }
     }
 
-    private static void ValidateCpus(double? maxCpus)
+    internal static void ValidateCpus(double? maxCpus)
     {
         if (maxCpus is { } cpus && (!double.IsFinite(cpus) || cpus <= 0 || cpus > 4096))
         {

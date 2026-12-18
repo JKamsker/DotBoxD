@@ -6,13 +6,16 @@ namespace DotArena.Server.Plugins.State;
 /// <summary>
 /// Perks offered by plugins and approved by the operator. A perk is <i>active</i> only while its owning plugin
 /// is connected and the perk is approved; the engine asks <see cref="IsActive"/> before every evaluation, so a
-/// revoked perk or a disconnected plugin stops affecting the game on the very next tick.
+/// revoked perk or a disconnected plugin stops affecting the game on the very next tick. A perk the operator
+/// revoked stays revoked until the operator approves it again: neither a new offer nor a plugin restart brings it
+/// back, even when every offered perk is otherwise approved automatically.
 /// </summary>
 public sealed partial class PerkCatalog
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, (string Owner, PerkDescriptor Perk)> _offered = new(StringComparer.Ordinal);
     private readonly HashSet<string> _approved;
+    private readonly HashSet<string> _revoked = new(StringComparer.Ordinal);
     private readonly bool _approveAll;
     private readonly NameClaims _claims;
     private int _version;
@@ -47,7 +50,7 @@ public sealed partial class PerkCatalog
                 var isNew = !_offered.TryGetValue(perk.Id, out var existing);
                 changed |= isNew || existing.Perk != perk;
                 _offered[perk.Id] = (owner, perk);
-                if (_approveAll)
+                if (_approveAll && !_revoked.Contains(perk.Id))
                 {
                     changed |= _approved.Add(perk.Id);
                 }
@@ -89,6 +92,16 @@ public sealed partial class PerkCatalog
         lock (_gate)
         {
             var changed = approved ? _approved.Add(perkId) : _approved.Remove(perkId);
+            // Only ids a plugin offered are remembered, so the set cannot grow past the catalog's own id space.
+            if (approved)
+            {
+                _revoked.Remove(perkId);
+            }
+            else if (_claims.IsClaimed(perkId))
+            {
+                _revoked.Add(perkId);
+            }
+
             _version++;
             return changed;
         }
@@ -99,6 +112,15 @@ public sealed partial class PerkCatalog
         lock (_gate)
         {
             return _offered.ContainsKey(perkId) && _approved.Contains(perkId);
+        }
+    }
+
+    /// <summary>How many plugins currently provide at least one active perk.</summary>
+    public int ActiveOwners()
+    {
+        lock (_gate)
+        {
+            return _offered.Where(p => _approved.Contains(p.Key)).Select(p => p.Value.Owner).Distinct(StringComparer.Ordinal).Count();
         }
     }
 
@@ -135,11 +157,13 @@ public sealed partial class PerkCatalog
 
     private const int MaxPerksPerOwner = 32;
 
-    private static bool IsValid(PerkDescriptor perk)
-        => perk.Id is not null && PerkId().IsMatch(perk.Id) &&
+    private static bool IsValid(PerkDescriptor? perk)
+        => perk?.Id is not null && PerkId().IsMatch(perk.Id) &&
            perk.Name is { Length: > 0 and <= 40 } &&
            perk.Description is { Length: <= 160 };
 
-    [GeneratedRegex("^[a-z][a-z0-9-]{0,31}$")]
+    // \z, not $: in .NET "$" also matches before a final newline, which would let "armor\n" pass as a second id that
+    // reads exactly like "armor" in the operator table.
+    [GeneratedRegex(@"^[a-z][a-z0-9-]{0,31}\z")]
     private static partial Regex PerkId();
 }

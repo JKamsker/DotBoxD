@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using DotArena.Server.Plugins.State;
 using DotBoxD.Plugins;
 using DotBoxD.Plugins.Kernel;
 
@@ -8,10 +9,27 @@ namespace DotArena.Server.Plugins.Hosting;
 /// Which plugin identity installed a kernel. DotBoxD tags every installed kernel with the <see cref="PluginSession"/>
 /// that owns it; the supervisor registers each session under its plugin's name, so host code can ask "whose kernel is
 /// this?" without trusting anything the package says about itself.
+/// It also records which plugin a kernel id belongs to. DotBoxD keeps kernel ids in one namespace and refuses an id
+/// another live session holds, so without a lasting owner one plugin could install kernels under another plugin's
+/// ids while that plugin is stopped or restarting, and its next start would fail on every install. An id belongs to
+/// the first plugin that installs it, for the host's lifetime.
 /// </summary>
 public sealed class KernelOwners
 {
+    /// <summary>Kernel ids one plugin may ever claim; its packages have fixed ids, so this is several restarts' worth.</summary>
+    public const int MaxKernelIdsPerPlugin = 64;
+
     private readonly ConcurrentDictionary<PluginSession, string> _names = new();
+    private readonly NameClaims _ids = new(reserved: null, MaxKernelIdsPerPlugin);
+
+    /// <summary>Whether <paramref name="pluginName"/> may install a kernel under <paramref name="kernelId"/>, claiming the id if it is free.</summary>
+    public bool TryClaimId(string kernelId, string pluginName)
+    {
+        lock (_ids)
+        {
+            return _ids.TryClaim(kernelId, pluginName);
+        }
+    }
 
     public void Register(PluginSession session, string pluginName) => _names[session] = pluginName;
 

@@ -83,8 +83,20 @@ public sealed record ArenaLimits
     /// <summary>Memory one worker process may use: enforced by the OS sandbox, or by sampling for a plain worker.</summary>
     public long WorkerMemoryBytes { get; init; } = 1024L * 1024 * 1024;
 
-    /// <summary>Processes in one isolated worker's sandbox (the dotnet host runs the plugin in-process).</summary>
+    /// <summary>Processes in one isolated worker's sandbox on Windows (the dotnet host runs the plugin in-process).</summary>
     public int WorkerMaxProcesses { get; init; } = 4;
+
+    /// <summary>
+    /// Tasks in one isolated worker's sandbox on Linux, where the limit counts threads as well as processes: the
+    /// sandbox's own two processes plus every thread of the .NET runtime (GC, tiering, thread pool).
+    /// </summary>
+    public int WorkerMaxTasks { get; init; } = 64;
+
+    /// <summary>
+    /// CPUs one isolated worker may use, enforced by the OS sandbox (a cgroup quota on Linux, a Job Object rate cap on
+    /// Windows). A worker that spins every thread it has still leaves the rest of the machine to the game loop.
+    /// </summary>
+    public double WorkerMaxCpus { get; init; } = 1;
 
     /// <summary>
     /// Frames per second the host reads from a worker; past it the host waits before reading on, so the worker is
@@ -145,4 +157,10 @@ public sealed record ArenaLimits
 
     /// <summary>How long the host waits for a plugin to accept a pushed <c>RunLocal</c> event.</summary>
     public TimeSpan EventPushTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Unanswered pushes after which a plugin is stopped. While one plugin holds a push, the same event reaches
+    /// other plugins late, so a plugin that keeps doing it is taken out instead of slowing the others down.
+    /// </summary>
+    public int MaxEventPushTimeouts { get; init; } = 3;
 }

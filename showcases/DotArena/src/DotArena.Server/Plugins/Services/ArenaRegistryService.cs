@@ -7,7 +7,9 @@ namespace DotArena.Server.Plugins.Services;
 /// <summary>
 /// DotArena registration and reporting for ONE plugin identity. Offers are requests: approval, spawning and
 /// ownership stay host decisions. All inputs are bounded before they touch host state, and the calls that change
-/// shared state or scan the world are rate-limited per plugin.
+/// shared state or scan the world are rate-limited per plugin. Every call that adds host state runs under one
+/// lock that <see cref="Close"/> also takes, so once the supervisor has closed a session no call still running on
+/// its connection can put back what the cleanup removes.
 /// </summary>
 internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices services, UiPanelRegistry panels)
     : IArenaPluginRegistry
@@ -22,13 +24,30 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
     private readonly Operator.RateBudget _logBudget = new(10);
     private readonly Operator.RateBudget _offers = new(OffersPerSecond);
     private readonly Operator.RateBudget _scans = new(ScansPerSecond);
+    private readonly Operator.RateBudget _reports = new(SensingReportsPerSecond);
+    private readonly object _serving = new();
+    private bool _closed;
+
+    /// <summary>Live sensing reports kept per second; the rest are dropped without an error.</summary>
+    public const int SensingReportsPerSecond = 60;
+
+    /// <summary>Ends this session's registrations. Returns after every call already adding state has finished.</summary>
+    public void Close()
+    {
+        lock (_serving)
+        {
+            _closed = true;
+        }
+    }
 
     public ValueTask<int> OfferPerksAsync(PerkDescriptor[] perks, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(perks);
         Count("Registry.OfferPerksAsync");
+        // A perk reaches every player's perk list and runs hooks inside the tick: only configured perk providers may offer.
+        Require(ArenaCapabilities.PerkOffer, "offer perks");
         Throttle(_offers, "offer perks");
-        var approved = services.Perks.Offer(_pluginName, perks);
+        var approved = Serve(() => services.Perks.Offer(_pluginName, perks));
         services.Metrics.Lifecycle.Add($"{_pluginName}: offered {perks.Length} perks, {approved} approved");
         return ValueTask.FromResult(approved);
     }
@@ -36,8 +55,10 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
     public ValueTask<bool> OfferUiPanelAsync(string perkId, string packageJson, CancellationToken ct = default)
     {
         Count("Registry.OfferUiPanelAsync");
+        Require(ArenaCapabilities.PerkOffer, "offer UI panel");
         Throttle(_offers, "offer UI panel");
-        if (!panels.Offer(_pluginName, perkId, packageJson, out var error))
+        string? error = null;
+        if (!Serve(() => panels.Offer(_pluginName, perkId, packageJson, out error)))
         {
             services.Metrics.Deny(_pluginName, "offer UI panel", error ?? "rejected");
             return ValueTask.FromResult(false);
@@ -69,10 +90,10 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
         ArgumentNullException.ThrowIfNull(behaviors);
         Count("Registry.OfferBotBehaviorsAsync");
         // Owning a behavior makes the host spawn bots for this plugin, so it needs the bot capability.
-        RequireBotIntent("offer bot behaviors");
+        Require(ArenaCapabilities.BotIntent, "offer bot behaviors");
 
         Throttle(_offers, "offer bot behaviors");
-        var accepted = services.Bots.RegisterBehaviors(_pluginName, behaviors);
+        var accepted = Serve(() => services.Bots.RegisterBehaviors(_pluginName, behaviors));
         services.Metrics.Lifecycle.Add($"{_pluginName}: registered {accepted} bot behaviors");
         return ValueTask.FromResult(accepted);
     }
@@ -93,10 +114,13 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
     public ValueTask ReportSensingAsync(SensingReport report, CancellationToken ct = default)
     {
         Count("Registry.ReportSensingAsync");
-        // Only the three known modes are kept, so a plugin cannot grow the host's table with made-up keys.
-        if (report is { Mode: >= SensingModes.PerEntityRpc and <= SensingModes.Pushdown })
+        // The operator reads these as the bot plugin's numbers, so only a plugin that drives bots may report them.
+        Require(ArenaCapabilities.BotIntent, "report sensing");
+        // Only the three known modes are kept, so a plugin cannot grow the host's table with made-up keys, and only
+        // numbers the operator page can show (see SensingReports).
+        if (SensingReports.Sane(report) is { } sane && _reports.TryTake())
         {
-            services.Metrics.LiveSensing[report.Mode] = (report, DateTimeOffset.Now);
+            Serve(() => services.Metrics.LiveSensing[sane.Mode] = (sane, DateTimeOffset.Now));
         }
 
         return ValueTask.CompletedTask;
@@ -106,9 +130,14 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
     {
         ArgumentNullException.ThrowIfNull(results);
         Count("Registry.CompleteComparisonAsync");
-        RequireBotIntent("complete comparison");
+        Require(ArenaCapabilities.BotIntent, "complete comparison");
         Throttle(_offers, "complete comparison");
-        services.Bots.CompleteComparison(_pluginName, comparisonId, results);
+        var reports = results.Take(8).Select(SensingReports.Sane).OfType<SensingReport>().ToArray();
+        Serve(() =>
+        {
+            services.Bots.CompleteComparison(_pluginName, comparisonId, reports);
+            return true;
+        });
         return ValueTask.CompletedTask;
     }
 
@@ -126,12 +155,20 @@ internal sealed class ArenaRegistryService(PluginGrants grants, ArenaServices se
 
     private void Count(string operation) => services.Metrics.For(_pluginName).Rpc(operation);
 
-    private void RequireBotIntent(string operation)
+    private T Serve<T>(Func<T> change)
     {
-        if (!grants.Allows(ArenaCapabilities.BotIntent))
+        lock (_serving)
         {
-            services.Metrics.Deny(_pluginName, operation, $"capability '{ArenaCapabilities.BotIntent}' not granted");
-            throw new UnauthorizedAccessException($"capability '{ArenaCapabilities.BotIntent}' is not granted for {operation}.");
+            return _closed ? throw new InvalidOperationException("The plugin session has ended.") : change();
+        }
+    }
+
+    private void Require(string capability, string operation)
+    {
+        if (!grants.Allows(capability))
+        {
+            services.Metrics.Deny(_pluginName, operation, $"capability '{capability}' not granted");
+            throw new UnauthorizedAccessException($"capability '{capability}' is not granted for {operation}.");
         }
     }
 

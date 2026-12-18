@@ -26,6 +26,14 @@ public sealed record IsolationProfile(
 
     public TimeSpan EffectiveMaxCpuTime => MaxCpuTime ?? TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// CPUs the worker may use at once, for example 0.5 or 2. The OS enforces it whatever the worker does with its
+    /// threads and priorities: a cgroup CPU quota on Linux (which needs the cpu controller in the delegated parent)
+    /// and a Job Object hard rate cap on Windows. <see langword="null"/> leaves the rate unbounded, so a worker
+    /// that spins every thread competes with the host for every core; only <see cref="MaxCpuTime"/> then ends it.
+    /// </summary>
+    public double? MaxCpus { get; init; }
+
     public TimeSpan EffectiveMaxLifetime => MaxLifetime ?? TimeSpan.FromMinutes(5);
 
     private static IReadOnlyList<string> SnapshotPaths(IReadOnlyList<string>? paths)

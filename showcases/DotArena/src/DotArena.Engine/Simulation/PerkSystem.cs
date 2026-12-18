@@ -13,14 +13,17 @@ internal sealed class PerkSystem(WorldState world, IPerkRules rules)
     public async ValueTask RefreshStatsAsync(List<ArenaEvent> events, CancellationToken cancellationToken)
     {
         var refreshTicks = Math.Max(1, world.Config.Ticks(world.Config.StatRefreshMs));
-        foreach (var dot in world.Dots)
+        // Start one dot further every tick: when a budget runs out, a different dot is the first to wait each time.
+        var count = world.Dots.Count;
+        for (var i = 0; i < count; i++)
         {
+            var dot = world.Dots[(world.Tick % count + count + i) % count];
             if (!dot.Alive || (!dot.StatsDirty && (world.Tick - dot.SpawnTick) % refreshTicks != 0))
             {
                 continue;
             }
 
-            if (dot.Loadout.Length > 0 && !rules.HasBudget)
+            if (OutOfBudget(dot))
             {
                 // Over budget: keep the current modifiers and retry on the next tick.
                 dot.StatsDirty = true;
@@ -95,7 +98,7 @@ internal sealed class PerkSystem(WorldState world, IPerkRules rules)
         var total = CombatDelta.Zero;
         foreach (var perk in Ordered(dot.Loadout))
         {
-            if (!rules.IsAvailable(perk) || !rules.HasBudget)
+            if (!rules.IsAvailable(perk) || !rules.HasBudget(perk))
             {
                 continue;
             }
@@ -112,6 +115,19 @@ internal sealed class PerkSystem(WorldState world, IPerkRules rules)
         }
 
         return total;
+    }
+
+    private bool OutOfBudget(Dot dot)
+    {
+        foreach (var perk in dot.Loadout)
+        {
+            if (rules.IsAvailable(perk) && !rules.HasBudget(perk))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string[] Ordered(string[] loadout)

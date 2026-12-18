@@ -88,6 +88,10 @@ internal static class LinuxWorkerCommand
         yield return "--die-with-parent";
         yield return "--unsetenv";
         yield return "SHLVL";
+        // The filter denies inotify, so .NET file providers (configuration reload) must poll. A request may override it.
+        yield return "--setenv";
+        yield return "DOTNET_USE_POLLING_FILE_WATCHER";
+        yield return "1";
         foreach (var (name, value) in request.EnvironmentVariables)
         {
             yield return "--setenv";

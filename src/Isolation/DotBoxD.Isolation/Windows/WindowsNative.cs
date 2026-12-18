@@ -30,6 +30,11 @@ internal static class WindowsNative
     internal const uint JobObjectLimitActiveProcess = 0x00000008;
     internal const uint JobObjectLimitJobMemory = 0x00000200;
     internal const uint JobObjectLimitJobTime = 0x00000004;
+    internal const uint JobObjectLimitPriorityClass = 0x00000020;
+    internal const uint BelowNormalPriorityClass = 0x00004000;
+    internal const uint JobObjectCpuRateControlInformationClass = 15;
+    internal const uint JobObjectCpuRateControlEnable = 0x00000001;
+    internal const uint JobObjectCpuRateControlHardCap = 0x00000004;
 
     // DESKTOP, DISPLAYSETTINGS, EXITWINDOWS, GLOBALATOMS, HANDLES, READCLIPBOARD,
     // SYSTEMPARAMETERS and WRITECLIPBOARD.
@@ -92,6 +97,14 @@ internal static class WindowsNative
         SafeWin32Handle job,
         uint informationClass,
         ref uint information,
+        uint informationLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetInformationJobObject(
+        SafeWin32Handle job,
+        uint informationClass,
+        ref JobObjectCpuRateControlInformation information,
         uint informationLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -245,6 +258,14 @@ internal static class WindowsNative
         internal UIntPtr affinity;
         internal uint priorityClass;
         internal uint schedulingClass;
+    }
+
+    /// <summary>JOBOBJECT_CPU_RATE_CONTROL_INFORMATION with the CpuRate member of its union.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct JobObjectCpuRateControlInformation
+    {
+        internal uint controlFlags;
+        internal uint cpuRate;
     }
 
     [StructLayout(LayoutKind.Sequential)]

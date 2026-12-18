@@ -93,7 +93,9 @@ public sealed class ArenaRuntime : IAsyncDisposable
             {
                 await plugin.StartAsync().ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is FileNotFoundException or IOException or InvalidOperationException)
+            // Whatever one plugin's start fails with (a worker that exits or fails its handshake on purpose included),
+            // the plugins after it still start.
+            catch (Exception ex)
             {
                 Metrics.Lifecycle.Add($"{plugin.Name}: failed to start: {ex.Message}");
                 Console.Error.WriteLine($"[dotarena] plugin '{plugin.Name}' failed to start: {ex.Message}");

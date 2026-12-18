@@ -87,6 +87,11 @@ public sealed class ArenaMetrics
     public void Deny(string plugin, string operation, string message)
     {
         Interlocked.Increment(ref DenialCount);
+        if (Plugins.TryGetValue(plugin, out var counters))
+        {
+            Interlocked.Increment(ref counters.Denials);
+        }
+
         Denials.Add($"{plugin}: {Trim(operation)}: {Trim(message)}");
     }
 
@@ -101,13 +106,16 @@ public sealed class ArenaMetrics
         }
     }
 
-    /// <summary>The first line of <paramref name="message"/>, cut to 240 characters without copying the rest.</summary>
+    /// <summary>
+    /// The first line of <paramref name="message"/>, cut to 240 characters without copying the rest, with control
+    /// characters replaced (see <see cref="PlainText"/>) so it is safe to print.
+    /// </summary>
     public static string Trim(string message)
     {
         var line = (message ?? string.Empty).AsSpan();
         var newline = line.IndexOf('\n');
         line = (newline >= 0 ? line[..newline] : line).Trim();
-        return line.Length <= 240 ? line.ToString() : string.Concat(line[..240], "…");
+        return line.Length <= 240 ? PlainText.Clean(line) : PlainText.Clean(line[..240]) + "…";
     }
 
     private static double Percentile(List<double> sorted, double p)
@@ -138,6 +146,9 @@ public sealed class PluginCounters(string name)
 
     /// <summary>Host time spent serving this plugin's direct world calls (Stopwatch ticks).</summary>
     public long HostCallTicks;
+
+    /// <summary>Calls the host refused (capability or rate limit); the cost guard counts them as failed runs.</summary>
+    public long Denials;
 
     public ConcurrentDictionary<string, long> RpcCalls { get; } = new(StringComparer.Ordinal);
 
@@ -170,10 +181,7 @@ public sealed class BoundedLog(int capacity)
     public void Add(string line)
     {
         line ??= string.Empty;
-        if (line.Length > MaxLineLength)
-        {
-            line = line[..MaxLineLength] + "…";
-        }
+        line = line.Length > MaxLineLength ? PlainText.Clean(line.AsSpan(0, MaxLineLength)) + "…" : PlainText.Clean(line);
 
         lock (_gate)
         {

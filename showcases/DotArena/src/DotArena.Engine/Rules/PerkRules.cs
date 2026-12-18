@@ -49,11 +49,12 @@ public interface IPerkRules
     }
 
     /// <summary>
-    /// Whether perk evaluation may still run this tick. When the host's per-tick perk budget is spent, the engine
-    /// keeps the remaining dots' current stat modifiers (refreshing them on a later tick) and resolves the rest of
-    /// this tick's fights with base rates, instead of stalling the tick.
+    /// Whether <paramref name="perkId"/> may still be evaluated this tick. When the host's per-tick budget for that
+    /// perk's provider is spent, the engine keeps the current stat modifiers of the dots that hold it (refreshing
+    /// them on a later tick) and leaves it out of the rest of this tick's fights, instead of stalling the tick. The
+    /// budget is per provider, so one provider's slow perks never switch off another's.
     /// </summary>
-    bool HasBudget => true;
+    bool HasBudget(string perkId) => true;
 
     ValueTask<StatDelta> EvaluateStatsAsync(StatQuery query, CancellationToken cancellationToken);
 

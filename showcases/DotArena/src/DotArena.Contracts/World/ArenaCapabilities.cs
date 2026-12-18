@@ -21,6 +21,12 @@ public static class ArenaCapabilities
     public const string BotSense = "arena.bot.read.sense";
     public const string BotIntent = "arena.bot.write.intent";
 
+    /// <summary>
+    /// Offer perks to players, contribute their UI panels and install the hooks that compute them. Perk hooks run
+    /// inside the game tick, so only plugins the operator configured as perk providers get this.
+    /// </summary>
+    public const string PerkOffer = "arena.perk.offer";
+
     /// <summary>Per-viewer reads used by plugin-contributed UI kernels.</summary>
     public const string UiScanSummary = "arena.ui.scan.read";
 }

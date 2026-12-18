@@ -57,7 +57,7 @@ public sealed class InstallLimitTests
         var metrics = new ArenaMetrics();
         var limits = new ArenaLimits();
         var wiring = new KernelWiring(server, new EventIndexRegistry(), callback: null, limits.EventPushTimeout);
-        var control = new ArenaControlService(server, server.CreateSession(), new PluginGrants("perks", []), wiring, limits, metrics);
+        var control = new ArenaControlService(server, server.CreateSession(), new PluginGrants("perks", [DotArena.Contracts.ArenaCapabilities.PerkOffer]), wiring, limits, metrics, new KernelOwners());
         return (control, metrics);
     }
 }

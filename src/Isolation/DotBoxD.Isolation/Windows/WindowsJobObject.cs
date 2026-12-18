@@ -5,9 +5,10 @@ using System.Runtime.InteropServices;
 namespace DotBoxD.Isolation;
 
 /// <summary>
-/// Job Object that bounds process count, committed memory, UI access and total CPU time. The
-/// kernel enforces the user-mode limit; a watchdog adds kernel-mode time and terminates the job
-/// once user plus kernel time reaches the limit.
+/// Job Object that bounds process count, committed memory, UI access, scheduling priority, CPU rate
+/// and total CPU time. The kernel enforces the user-mode time limit; a watchdog adds kernel-mode time
+/// and terminates the job once user plus kernel time reaches the limit. Every process in the job runs
+/// at below-normal priority and cannot raise it, so a worker never preempts its host's threads.
 /// </summary>
 internal sealed class WindowsJobObject : IDisposable
 {
@@ -47,8 +48,10 @@ internal sealed class WindowsJobObject : IDisposable
                     limitFlags = WindowsNative.JobObjectLimitKillOnJobClose |
                         WindowsNative.JobObjectLimitActiveProcess |
                         WindowsNative.JobObjectLimitJobMemory |
-                        WindowsNative.JobObjectLimitJobTime,
+                        WindowsNative.JobObjectLimitJobTime |
+                        WindowsNative.JobObjectLimitPriorityClass,
                     activeProcessLimit = (uint)profile.MaxProcesses,
+                    priorityClass = WindowsNative.BelowNormalPriorityClass,
                     perJobUserTimeLimit = profile.EffectiveMaxCpuTime.Ticks
                 },
                 jobMemoryLimit = new UIntPtr((ulong)profile.MaxMemoryBytes)
@@ -60,6 +63,23 @@ internal sealed class WindowsJobObject : IDisposable
                     (uint)Marshal.SizeOf<WindowsNative.JobObjectExtendedLimitInformation>()))
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to configure the worker Job Object.");
+            }
+
+            if (profile.MaxCpus is { } maxCpus)
+            {
+                var rate = new WindowsNative.JobObjectCpuRateControlInformation
+                {
+                    controlFlags = WindowsNative.JobObjectCpuRateControlEnable | WindowsNative.JobObjectCpuRateControlHardCap,
+                    cpuRate = CpuRate(maxCpus, Environment.ProcessorCount)
+                };
+                if (!WindowsNative.SetInformationJobObject(
+                        handle,
+                        WindowsNative.JobObjectCpuRateControlInformationClass,
+                        ref rate,
+                        (uint)Marshal.SizeOf<WindowsNative.JobObjectCpuRateControlInformation>()))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to apply the worker CPU rate limit.");
+                }
             }
 
             var uiRestrictions = WindowsNative.JobObjectUiLimitAll;
@@ -192,8 +212,20 @@ internal sealed class WindowsJobObject : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// The Job Object rate for <paramref name="maxCpus"/> CPUs: hundredths of a percent of all
+    /// <paramref name="processors"/> together, from 1 to 10000.
+    /// </summary>
+    internal static uint CpuRate(double maxCpus, int processors)
+        => (uint)Math.Clamp(Math.Round(maxCpus / Math.Max(1, processors) * 10_000), 1, 10_000);
+
     private static void ValidateLimits(IsolationProfile profile)
     {
+        if (profile.MaxCpus is { } cpus && (!double.IsFinite(cpus) || cpus <= 0 || cpus > 4096))
+        {
+            throw new ArgumentOutOfRangeException(nameof(profile), "MaxCpus must be a positive, finite CPU count.");
+        }
+
         var maxRepresentableMemory = UIntPtr.Size == sizeof(uint) ? uint.MaxValue : ulong.MaxValue;
         if (profile.MaxMemoryBytes < 1 || profile.MaxProcesses < 1 ||
             profile.EffectiveMaxCpuTime <= TimeSpan.Zero ||

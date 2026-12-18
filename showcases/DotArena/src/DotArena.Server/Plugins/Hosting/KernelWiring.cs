@@ -27,8 +27,14 @@ internal sealed class KernelWiring
         nameof(PerkCombatContext)
     ];
 
+    /// <summary>After an unanswered push, how long later pushes to this plugin fail at once instead of waiting.</summary>
+    public static readonly TimeSpan PushCoolDown = TimeSpan.FromSeconds(5);
+
     private readonly PluginServer _server;
     private readonly IPluginEventCallback? _callback;
+    private readonly TimeSpan _pushTimeout;
+    private long _pushesRefusedUntil;
+    private int _pushTimeouts;
     private readonly WireOptions _hookOptions;
     private readonly WireOptions _subscriptionOptions;
 
@@ -36,12 +42,48 @@ internal sealed class KernelWiring
     {
         _server = server;
         _callback = callback;
-        RemoteLocalPush? push = callback is null ? null : callback.OnEventAsync;
+        _pushTimeout = pushTimeout;
+        RemoteLocalPush? push = callback is null ? null : PushAsync;
         // Hooks never get a plugin callback: they run inside the tick, which must not wait on a plugin process.
         _hookOptions = new WireOptions();
         // A plugin that stops reading its connection cannot hold a delivery forever: each push has a deadline, and the
         // framework also caps how many deliveries one subscription may have in flight.
         _subscriptionOptions = new WireOptions { LocalPush = push, LocalPushTimeout = pushTimeout, IndexRegistry = index };
+    }
+
+    /// <summary>How many times this plugin left a pushed event unanswered past the deadline (at most one per cool-down).</summary>
+    public int PushTimeouts => Volatile.Read(ref _pushTimeouts);
+
+    // DotBoxD delivers one event to every plugin's handlers in turn, so the time one plugin takes to accept a push
+    // is time the next plugin waits for the same event. A plugin that lets a push time out is therefore not asked
+    // again for a while (its events are dropped, which only hurts itself), and each such incident is counted so the
+    // supervisor can stop a plugin that keeps doing it.
+    internal async ValueTask PushAsync(string subscriptionId, ReadOnlyMemory<byte> projectedValue, CancellationToken ct)
+    {
+        if (Environment.TickCount64 < Volatile.Read(ref _pushesRefusedUntil))
+        {
+            throw new TimeoutException("The plugin is not accepting pushed events; this one was dropped.");
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(_pushTimeout);
+        try
+        {
+            await _callback!.OnEventAsync(subscriptionId, projectedValue, deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Pushes already in flight time out together; they are one incident.
+            var now = Environment.TickCount64;
+            var until = Volatile.Read(ref _pushesRefusedUntil);
+            if (now >= until && Interlocked.CompareExchange(ref _pushesRefusedUntil, now + (long)PushCoolDown.TotalMilliseconds, until) == until)
+            {
+                Interlocked.Increment(ref _pushTimeouts);
+            }
+
+            throw new TimeoutException(
+                $"The plugin did not accept the push for subscription '{subscriptionId}' within {_pushTimeout.TotalSeconds:0.###} s.");
+        }
     }
 
     public static void RegisterEvents(PluginServer server)

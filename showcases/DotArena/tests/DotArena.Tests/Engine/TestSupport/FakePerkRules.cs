@@ -14,7 +14,12 @@ internal sealed class FakePerkRules : IPerkRules
     /// <summary>Simulates the host's per-tick perk budget being spent.</summary>
     public bool OutOfBudget { get; set; }
 
-    public bool HasBudget => !OutOfBudget;
+    /// <summary>Perks whose provider has used up its own share of the tick.</summary>
+    public HashSet<string> OutOfBudgetPerks { get; } = new(StringComparer.Ordinal);
+
+    public int StatEvaluations { get; private set; }
+
+    public bool HasBudget(string perkId) => !OutOfBudget && !OutOfBudgetPerks.Contains(perkId);
 
     public FakePerkRules Add(
         string id,
@@ -31,6 +36,7 @@ internal sealed class FakePerkRules : IPerkRules
 
     public ValueTask<StatDelta> EvaluateStatsAsync(StatQuery query, CancellationToken cancellationToken)
     {
+        StatEvaluations++;
         var perk = _perks[query.PerkId];
         if (perk.Throws)
         {

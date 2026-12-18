@@ -93,7 +93,7 @@ public sealed class PluginFloodTests
     public async Task Registry_offers_and_world_scans_are_rate_limited_per_plugin()
     {
         var fixture = await ServerFixture.CreateAsync(("a", 100, 100, 100));
-        var registry = Registry(fixture, "perks");
+        var registry = Registry(fixture, "perks", ArenaCapabilities.PerkOffer);
         for (var i = 0; i < ArenaRegistryService.OffersPerSecond; i++)
         {
             await registry.OfferPerksAsync([]);
@@ -102,7 +102,7 @@ public sealed class PluginFloodTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => registry.OfferPerksAsync([]).AsTask());
 
         // Another plugin keeps its own budget.
-        Assert.Equal(0, await Registry(fixture, "other").OfferPerksAsync([]));
+        Assert.Equal(0, await Registry(fixture, "other", ArenaCapabilities.PerkOffer).OfferPerksAsync([]));
 
         var scans = 0;
         while (scans <= ArenaRegistryService.ScansPerSecond * 2)

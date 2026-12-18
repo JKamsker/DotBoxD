@@ -138,7 +138,8 @@ public sealed class OperatorState(ArenaRuntime runtime)
         iterations = r.Iterations,
         roundTrips = r.RoundTrips,
         roundTripsPerPass = r.Iterations == 0 ? 0 : r.RoundTrips / (double)r.Iterations,
-        msPerPass = r.Iterations == 0 ? 0 : r.ElapsedMs / r.Iterations,
+        // JSON cannot carry NaN or infinity; reports are checked when stored, and this keeps the page alive regardless.
+        msPerPass = r.Iterations == 0 || !double.IsFinite(r.ElapsedMs) ? 0 : r.ElapsedMs / r.Iterations,
         selections = r.Selections,
         checksum = r.Checksum.ToString("X16", System.Globalization.CultureInfo.InvariantCulture),
         at

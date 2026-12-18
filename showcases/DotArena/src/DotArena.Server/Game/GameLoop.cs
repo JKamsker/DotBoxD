@@ -40,7 +40,16 @@ public sealed class GameLoop(ArenaRuntime runtime)
                 continue;
             }
 
-            await StepAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await StepAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // Nothing a plugin does is meant to reach here, but the simulation must outlive a mistake about that:
+                // a tick that throws is reported and the next one runs.
+                runtime.Metrics.Fault("game loop", ex.GetType().Name + ": " + ex.Message);
+            }
         }
     }
 
