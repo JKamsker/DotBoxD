@@ -24,5 +24,17 @@ public sealed class CapabilityStorageReconcileExpiryTests : IDisposable
         Assert.True(File.Exists(temporary));
     }
 
+    [Fact]
+    public async Task ReconcileSkipsWritableRootsThatNoLongerExist()
+    {
+        var missing = Path.Combine(_root.FullName, "missing");
+        var context = Context("reconcile.missing", missing);
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        var result = await broker.ReconcileAsync(context);
+
+        Assert.Equal(new CapabilityStorageReconcileResult(0, 0, 0), result);
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }
