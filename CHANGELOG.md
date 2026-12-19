@@ -116,6 +116,209 @@ Services, Kernels, and Pushdown.
   when class-shaped live state is registered instead of cloning the registry on every input build or flush. Registrations
   made during a synchronization become visible on the next pass, callbacks remain outside the registration lock, and
   `AsyncSet` deferred-action lists remain caller-owned.
+- **Generated plugin facade exposes its connection:** `[GeneratePluginServer]` facades now expose
+  `ControlPlane` (the typed control-service proxy) and `Connection` (the `RpcPeerSession` opened by
+  `StartAsync`), so a plugin can call its own control-service methods or further `[RpcService]` contracts
+  the host provides on the same connection. `ControlPlane` and `Connection` are now reserved world member
+  names. `HoldUntilShutdownAsync` re-issues the hold when the connection's request timeout expires while the
+  connection is still up, so it lasts until the host releases it or the connection drops.
+- **Record projections on same-compilation generated registries:** a remote `Select(e => new Record(...))`
+  on a registry generated in the same compilation (for example `server.Subscriptions` of a local
+  `[GeneratePluginServer]`) now lowers. The registry type does not exist yet while the generator runs, so the
+  constructor is chosen by shape (accessible, non-copy, matching arity and argument names) and field types are
+  still checked against the lowered values; a mismatch fails closed with `DBXK111`.
+- **Disposable sub-service handles work with host bindings:** an `[RpcService]` handle interface may extend
+  `IAsyncDisposable`/`IDisposable` so RPC callers can release the host-side instance; `AddBindingsFrom` now
+  skips those lifetime members instead of rejecting the contract. The instance-registry limit error explains
+  how to release handles.
+- **Bounded subscription delivery:** each plugin-owned subscription handler and event-index entry now has at
+  most 64 deliveries in flight. Further events are dropped for that handler only and reported to
+  `onSubscriptionFault` as the new `SubscriptionOverflowException`, so a plugin that stops answering
+  `RunLocal` pushes, or is slower than the publish rate, cannot grow the host's pending work without bound.
+  Host handlers (`InvokeHostHandler`) are unchanged.
+- **Per-kernel execution cost:** `InstalledKernel.Usage` (`KernelExecutionUsage`: executions, failures,
+  cumulative execution time) lets a host attribute sandbox cost to the plugin that installed a kernel and stop
+  one that uses more than its share.
+- **Generated plugin builders connect over any transport:** `[GeneratePluginServer]` builders gain
+  `FromTransport(ITransport)` next to `FromPipeName`, so a plugin can reach its host over, for example, the
+  authenticated standard streams of a DotBoxD.Isolation worker (`WorkerRpcChannel` in a `SingleConnectionTransport`).
+- **Hosts can choose which plugins answer a result hook:** `ResultHookDispatchOptions.KernelFilter` admits
+  installed kernels per dispatch (for example by `InstalledKernel.OwnerId`), so a host whose event concerns an item
+  one plugin owns can ignore every other plugin's hooks, whatever their priority. Host-registered handlers
+  are not affected.
+- **Deep call chains are rejected before analysis:** module validation now measures the static call chain without
+  recursion and rejects chains deeper than 256 functions with `E-CALL-DEPTH`. Before, an untrusted package that
+  chained thousands of tiny functions (well inside the import size limits) overflowed the host's stack while it
+  was being validated, which killed the host process.
+- **Push deadline for remote `RunLocal`:** `WireOptions.LocalPushTimeout` (default 30 s, `Timeout.InfiniteTimeSpan`
+  to disable) cancels a push the plugin does not accept in time and reports it as a `TimeoutException`, so a
+  plugin that stops answering cannot hold a publisher or a delivery slot forever.
+- **Plugin connections cancel abandoned handlers:** the default `PluginConnectionHost` profile now enables
+  inbound request cancellation, so a call the plugin abandons or disconnects from frees its dispatch slot and the
+  connection can drain and dispose the plugin's session.
+- **`PluginSession` ownership checks do not wait for installs:** `Owns` and `TryGetOwned` read a published
+  snapshot instead of taking the install lock, so calls that check ownership no longer block thread-pool threads
+  while another install validates and prepares a package.
+- **Installed kernels own their compiled code:** the host's compiled-code caches are shared LRUs of 64 entries,
+  so with more hot entrypoints across all plugins every run of a binding-calling kernel recompiled, outside its
+  wall-time budget and charged to whichever kernel missed. An installed kernel now pins its compiled executables
+  for its lifetime (released on uninstall/revocation), Compiled- and Auto-mode installs compile every runnable
+  entrypoint during install instead of on the first event, and a compile or verification failure is remembered
+  per pinned entrypoint instead of retried every run. The host's `ExecutionMode` always applies; the manifest's
+  `mode` is informational.
+- **Server-extension arguments are decoded under the kernel's limits:** `InstalledKernel.InvokeServerExtensionRpcAsync`
+  decodes through the new `KernelRpcBinaryCodec.DecodeArguments(payload, ResourceLimits)`, which rejects a payload
+  larger than the kernel's limits could encode and enforces string length, total string bytes, list length, map
+  entries, collection depth, and total elements before allocating each value.
+- **Object-declared MessagePack payloads are rejected from the header:** `object`-typed RPC payloads that are
+  arrays, maps, binary, or extensions fail before they are decoded instead of after materializing the container.
+- **Bounded decoded size per request:** `RpcPeerOptions.MaxInboundDecodedElements` rejects a request whose arguments
+  declare more collection elements than allowed before any argument is decoded (serializers opt in through the new
+  `IPayloadElementBudget`, implemented by `MessagePackRpcSerializer`). One-byte elements previously let an 8 MB
+  frame decode into millions of host objects. The `PluginConnectionHost` profile uses 64K elements.
+- **The decoded-element budget covers responses and stream items:** with `MaxInboundDecodedElements` set, a response
+  to an outbound call that declares too many elements fails that call with `ServiceProtocolException` (counted toward
+  `MaxProtocolErrorsPerSecond`), and an over-budget `IAsyncEnumerable` item faults its stream, asks the sender to
+  stop, and is reported as a protocol error, in both cases before anything is decoded. A plugin can no longer bypass
+  the budget by expanding a reply to a call the host makes into it, or a stream item, instead of a request.
+- **A decoded-element budget can no longer be silently unenforced:** `RpcPeer.Over` throws `ArgumentException` when
+  `MaxInboundDecodedElements` is set but the serializer does not implement `IPayloadElementBudget`, and so does
+  `RpcHost.Listen` for its shared options (a misconfigured host fails at startup instead of failing every accepted
+  connection; options from the per-connection factory are still checked per connection). Before, the limit was
+  skipped without notice. `PluginConnectionHost` now documents that non-null options replace its plugin
+  profile rather than adding to it, so a host passing its own options should derive them from
+  `PluginPeerOptions.CreateDefault()` to keep the untrusted-peer limits.
+- **An authenticated worker channel lends its session to authorization:** over an `IAuthenticatedRpcChannel`, peer
+  options that configure a capability policy, resolver or authorizer without `InboundCapabilitySession` now
+  authorize against the session the channel was authenticated for, instead of denying every call. With no
+  authorization configured, every provided service stays callable; `IAuthenticatedRpcChannel` and
+  `InboundCapabilitySession` now say so explicitly.
+- **Worker capability brokers bound their peer:** `WorkerCapabilities.CreatePeerOptions` adds a decoded-element
+  budget, a protocol-error disconnect and a bounded drain wait to its existing byte, queue and concurrency limits.
+- **Per-session install limits:** `PluginSessionOptions` caps how many kernels one `PluginSession` owns at once
+  (`MaxOwnedKernels`, refused with `DBXK068`) and how many installs it may attempt over its lifetime
+  (`MaxInstallAttempts`, refused with `DBXK069`; failed, cancelled and replacement installs count). A refused install
+  is rejected before the package is validated or compiled. Replacing an id the session already owns does not take a
+  new slot, and uninstalling (or the host removing a kernel) frees one. Set the limits per session with
+  `PluginServer.CreateSession(PluginSessionOptions)`, or for every session created without options (including the
+  ones `PluginConnectionHost` mints per connection) with the new `sessionOptions` argument of `PluginServer.Create`.
+  Both limits are off by default. Before, a host that exposed install over RPC let a plugin install kernels under
+  as many ids as it liked. The session's bookkeeping after each install also no longer copies the whole server
+  registry; it checks only that session's own install ids.
+- **Remote error text is bounded:** the message and type of an error a remote peer reports (a failed call, a failed
+  stream) are cut to 256 characters before they become a `RemoteServiceException`, the same cut this peer applies
+  to the errors it sends. A peer can no longer push megabytes of text into the host's exceptions, logs and traces.
+- **BREAKING - TCP server binds to loopback by default:** `new TcpServerTransport(port)` now listens on
+  `IPAddress.Loopback` (`127.0.0.1`) instead of `IPAddress.Any`. The TCP transport has no authentication and no
+  encryption, so the old default gave anyone who could reach the port cleartext access to every provided service.
+  Servers that must accept remote connections now opt in explicitly with `new TcpServerTransport(IPAddress.Any, port)`
+  (or a specific interface address), and must then authenticate peers and run over a trusted network or a TLS
+  tunnel. The `(IPAddress, int)` and `(string, int)` overloads are unchanged.
+- **Protocol-violation floods disconnect:** `RpcPeerOptions.MaxProtocolErrorsPerSecond` counts malformed or rejected
+  frames, cancels for unknown requests, unsolicited responses, and frames for unknown streams; past the limit the
+  read loop fails and the peer disconnects (raising `Disconnected`). Off by default; 256/s in the plugin profile.
+- **Bounded drain on disconnect:** `RpcPeerOptions.InboundDrainTimeout` bounds how long teardown waits for inbound
+  handlers that ignore cancellation before raising `Disconnected` and abandoning them. It stays infinite by default
+  for compatibility; the `PluginConnectionHost` profile uses 5 s, so a stuck host handler no longer keeps a gone
+  plugin's session and kernels alive or hangs host shutdown.
+- **Inbound stream declarations must match the method:** a request that declares stream handles its target method
+  does not take - any streams for a non-streaming service, an unknown method, or the wrong number or kind of
+  streams - is now answered with a protocol error (counted toward `MaxProtocolErrorsPerSecond`) before any stream
+  receiver is registered or credit granted. A request with streams for a service that does not resolve (unknown, or
+  inbound calls rejected) gets the usual not-found or rejection error without its streams ever being registered,
+  and is not counted as a violation: its streams are tombstoned and their senders sent StreamCancel before the
+  error, so an empty or failing stream argument's terminal frame is consumed silently (stream data sent there was
+  never credited and still counts). Before, every declared stream was registered and credited at accept time, so a
+  plugin could park streams on any call. Generated
+  dispatchers for streaming services implement the new `IInboundStreamMetadataDispatcher`; a hand-written
+  dispatcher can implement it for the same check (without it, streams are still checked when claimed). Requests with
+  streams for a non-streaming service now fail before the handler runs instead of after it.
+- **Worker CPU is capped by the OS:** new `IsolationProfile.MaxCpus` bounds how many CPUs an isolated worker may
+  use at once, whatever it does with its threads: a cgroup `cpu.max` quota on Linux (the delegated parent then needs
+  the cpu controller; a profile with `MaxCpus` and no cgroup fails to launch) and a Job Object hard rate cap on
+  Windows. `LinuxBubblewrapOptions.MaxCpus` remains as the default for profiles that do not set it. The Windows rate is a share of
+  all the machine's processors. **Behavior change:** every Windows worker's Job Object now also fixes its priority
+  class at below normal (skipped where the account may not set it). That is a courtesy, not a bound, since a thread
+  can still raise its own priority inside the class; `MaxCpus` is the bound.
+- **Linux workers cannot use up the host account's per-user kernel quotas:** the syscall filter now denies
+  `inotify_init`/`inotify_init1`, `fanotify_init` and `mq_open`. These objects are charged to the host user, not to
+  the worker's cgroup, so a worker holding a few hundred file watchers left the host user none. **Behavior
+  change:** a sandboxed worker can no longer use `FileSystemWatcher`; the launcher sets
+  `DOTNET_USE_POLLING_FILE_WATCHER=1` (overridable in the launch request) so .NET configuration reload polls.
+  Workers also start with no realtime priority (a realtime thread is not held back by the CPU quota), no POSIX
+  message-queue bytes and at most 1024 pending signals, instead of inheriting the host's limits.
+- **A worker's exit code could be read as 0:** `System.Diagnostics.Process` records "has exited" one statement
+  before it records the exit code, and `WorkerProcess` let several threads ask at once (a caller's wait, the
+  supervisor's own wait, a kill checking `HasExited`). One of them could then read exit code 0 for a worker that
+  failed or was killed, and concurrent waits could hang. `WorkerProcess` now reads the process's state under one
+  lock and its exit code exactly once.
+- **A canceled outbound stream's pump could hang forever:** when the remote side canceled a stream and the call then
+  ended, the stream's state was canceled and its credit semaphore disposed back to back. A pump still on its way out
+  of the credit wait was dropped from the semaphore's waiter list and then waited for a release that could no longer
+  come, so it never sent the terminal frame its receiver was waiting for and was leaked, one task and one stream
+  tombstone per occurrence. It needed a slow or busy machine to show. The semaphore is no longer disposed, and the stream's
+  cancellation source is disposed only once no cancel is still running its callbacks (a source disposed during a
+  cancel drops the callbacks it had not started, which lost the same wake-up another way).
+- **Bounded outbound backlog:** new `RpcPeerOptions.MaxPendingOutboundFrames` limits the frames a peer may have
+  waiting to be written. A remote side that stops reading blocks the write in progress and everything behind it, and
+  frames the peer owes by protocol (stream credit, cancels, responses) are sent whether or not anyone awaits them, so
+  the remote side could grow that backlog without bound. Past the limit the send fails and the connection is closed
+  like a remote close (raising `Disconnected`). `null` (the default) keeps the earlier unbounded behavior;
+  `PluginPeerOptions.CreateDefault()` sets 8192 and now also limits response streams to 16 per connection, and
+  `WorkerCapabilities.CreatePeerOptions()` sets 256 and the narrowest stream limits. The disconnect does not depend on
+  the blocked read returning: the peer runs its teardown itself after closing the channel.
+- **BREAKING - request names are length-limited on the wire:** the MessagePack codec refuses a request whose
+  service name, method name or instance id is longer than 1024 UTF-8 bytes, before decoding it. These routing keys
+  were decoded ahead of every dispatch limit and held while the request was queued, so a peer could spend a whole
+  frame on one of them.
+- **Validation cost follows module size:** a type inferred from nested collection calls is now depth-checked like a
+  declared one (`E-TYPE-UNKNOWN`), validation messages show types cut to 160 characters (new
+  `SandboxType.ToDisplayString`), and `SandboxValidationException.Message` spells out at most 32 diagnostics (all
+  remain in `Diagnostics`). Before, a 30 KB module could make the validator allocate gigabytes of message text. The
+  validator and compiler also check the remaining stack while they recurse and fail the module (`E-IR-DEPTH`)
+  instead of overflowing it: the call-depth and expression-depth limits multiply, which could end the process on a
+  thread with a small stack. Module, function, parameter, local and call names are limited to 256 characters
+  (`E-IR-ID`): they are copied into every path, message and key built from them, so one 64 KB name made the work
+  after validation grow with name length times module size.
+- **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
+  loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
+  host's own loop) before the first deadline check.
+- **`log.*` refuses an over-long message before sanitizing it:** the length limit used to be applied after the
+  whole message had been scanned for secrets, which let a kernel buy an uninterruptible scan of up to 64 K
+  characters for two fuel.
+- **Result hook faults name their kernel:** `ResultHookFault.Kernel` is the installed kernel whose filter or handler
+  faulted, so a host can attribute the fault to the plugin that installed it.
+- **Bounded inbound stream memory:** new `RpcPeerOptions.MaxInboundStreamBufferedBytes` bounds the stream data a
+  peer buffers or has granted credit for. Each credit reserves a maximum-size frame until its chunk arrives; read-ahead
+  credit is granted only within the bound (backpressure, no dropped data), while a reader waiting on an empty stream
+  is still granted one frame, so streams whose sender sits on its credit, or whose data is not read yet, slow others
+  to one chunk at a time but cannot stall them. Hard ceiling: bound + `MaxInboundStreamsPerPeer` × 16 MiB (320 MiB
+  for the plugin profile). With a bound set, a request's streams get no credit until its handler claims them, data
+  sent without credit aborts the stream and counts as a protocol error, and when a request ends everything its
+  streams hold is returned to the bound, even a chunk a handler that read a `Stream` or `Pipe` argument only partly
+  (and never disposed it, as generated dispatchers do not) left behind; such pipes' pumps are woken and fail the pipe
+  (a reader never sees truncated data as a clean end), and a `Stream` handed to work that outlives the call fails
+  its next read instead of being disposed under it. Streams released by a request never pile up in the budget's
+  credit queues. `null` (the default) keeps the earlier per-stream window, which let a plugin pin up to
+  1024 streams × 4 × 16 MiB ≈ 64 GiB of host memory behind slow or queued calls.
+- **Handlers may return before reading a stream argument to the end:** when such a call ends, each stream still
+  open is tombstoned and its sender sent StreamCancel before the response, so data the caller already had credit
+  for and its terminal frame are consumed silently. Before, they arrived as "Unknown stream id" protocol errors,
+  which with `MaxProtocolErrorsPerSecond` could disconnect a well-behaved caller. Tombstones a sender may never
+  clear give way to newer ones and to a stream reusing the id, so they cannot exhaust the tombstone set.
+- **Public plugin peer profile:** `PluginPeerOptions.CreateDefault()` returns the bounded profile
+  `PluginConnectionHost` uses, now with at most 4 inbound streams per request, 16 per connection and 64 MiB of
+  inbound stream memory. The new copy constructor `new RpcPeerOptions(source) { … }` lets a host change one limit
+  without restating the rest, and `RpcMessagePackIpc.Listen(…, PluginPeerOptions.CreateDefault())` is the
+  hand-written equivalent of the host's listener (`Listen`'s own default profile is for trusted clients).
+- **Per-frame read deadline:** besides the idle timeout, each frame read phase (length prefix, body) must finish
+  within four idle timeouts, so a peer that trickles one byte per idle period can no longer hold a frame buffer of
+  up to 16 MiB forever. The idle policy between frames is unchanged.
+- **Live-setting limits:** string live settings longer than the kernel policy's `MaxStringLength` are rejected at
+  install and update time (`DBXK023`), and a manifest may declare at most 64 live settings (new `DBXK025`). Failed
+  fire-and-forget live updates are no longer retained until the next flush.
+- **Cheaper UI commits and instance release:** a UI binding kernel that calls only pure bindings re-runs only when
+  its input slot changes, and releasing a sub-service instance no longer copies every registered instance.
 - **Documentation & repo polish:** new top-level README, `docs/` information architecture
   (getting-started, concepts, security, reference, contributing), `SECURITY.md`, `CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, and GitHub repo metadata files.

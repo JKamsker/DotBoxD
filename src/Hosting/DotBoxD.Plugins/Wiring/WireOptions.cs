@@ -31,6 +31,21 @@ public sealed record WireOptions
     /// <summary>The remote <c>RunLocal</c> push callback; required when a kernel classifies as a projecting terminal.</summary>
     public RemoteLocalPush? LocalPush { get; init; }
 
+    /// <summary>
+    /// How long one <see cref="LocalPush"/> may take before it is cancelled and reported as a <see cref="TimeoutException"/>.
+    /// Defaults to 30 seconds, so a plugin that stops answering cannot hold a hook publisher or a subscription delivery
+    /// slot forever. <see cref="Timeout.InfiniteTimeSpan"/> disables the deadline.
+    /// </summary>
+    public TimeSpan LocalPushTimeout
+    {
+        get => _localPushTimeout;
+        init => _localPushTimeout = value == Timeout.InfiniteTimeSpan || value > TimeSpan.Zero
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "The push timeout must be positive or infinite.");
+    }
+
+    private readonly TimeSpan _localPushTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>The remote <c>RegisterLocal</c> result-request callback; required when a kernel classifies as a projecting-result terminal.</summary>
     public RemoteLocalResultRequest? LocalResult { get; init; }
 

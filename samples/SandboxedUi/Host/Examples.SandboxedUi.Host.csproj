@@ -3,6 +3,7 @@
   <ItemGroup>
     <Compile Include="../Shared/SampleResources.cs" Link="Shared/SampleResources.cs" />
     <Compile Include="../Shared/SampleScoreBinding.cs" Link="SampleScoreBinding.cs" />
+    <Compile Include="../Shared/WorkerOutput.cs" Link="Shared/WorkerOutput.cs" />
     <InternalsVisibleTo Include="DotBoxD.UI.Avalonia.Tests" />
     <PackageReference Include="Avalonia.Headless" />
     <PackageReference Include="Avalonia.Skia" />

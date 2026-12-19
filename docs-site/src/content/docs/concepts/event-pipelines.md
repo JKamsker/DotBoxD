@@ -63,6 +63,11 @@ Reach for **Hooks** when the host is asking *"what should happen?"* and your rea
 event happened and nothing waits on you. The stages and terminals below work on both - except the result
 terminals, which exist only on Hooks.
 
+Subscription delivery is bounded per plugin. Each plugin-owned subscription keeps at most 64 deliveries in
+flight. A plugin that stops answering its `RunLocal` pushes, or that is slower than the publish rate, has
+further events dropped for that subscription only. Each drop is reported to `PluginServer.Create(onSubscriptionFault: ...)`
+as a `SubscriptionOverflowException`, and other subscribers keep receiving the event.
+
 ## The stages
 
 Every pipeline is the same shape; only `On` and the terminal are required:

@@ -19,6 +19,10 @@ public sealed record LinuxBubblewrapOptions
     /// </summary>
     public bool AllowPerProcessLimitsOnly { get; init; }
 
-    /// <summary>Optional CPU bandwidth ceiling in CPUs, for example 0.5 or 2. Requires the cpu controller.</summary>
+    /// <summary>
+    /// CPUs a worker may use, for example 0.5 or 2, when its profile does not set
+    /// <see cref="IsolationProfile.MaxCpus"/> (a profile's own value wins, whichever is larger). Requires the cpu
+    /// controller and a cgroup parent.
+    /// </summary>
     public double? MaxCpus { get; init; }
 }

@@ -25,11 +25,12 @@ public sealed class ManagedStackGuardTests
         bool debugTrace)
     {
         using var host = SandboxTestHost.Create(compiler: true);
-        // Validation (and the compiler's reachable-function walk) recurse along the call chain too and
-        // are not covered by this guard, so prepare on a large stack and only execute on the small one.
+        // Validation recurses into each function's nested expressions, so prepare on a large stack and only execute
+        // on the small one. The chain stays under the validator's static call-depth limit (E-CALL-DEPTH, 256), which
+        // is what keeps a longer chain from overflowing validation itself.
         var plan = RunOnThread(PrepareStackBytes, () => host
             .PrepareAsync(
-                Module(expressionDepth: 120, chainLength: 3_000),
+                Module(expressionDepth: 120, chainLength: 250),
                 SandboxPolicyBuilder.Create()
                     .WithFuel(1_000_000_000)
                     .WithMaxCallDepth(100_000)

@@ -14,13 +14,16 @@ internal sealed class RpcPeerSender : IDisposable
     private readonly Func<bool> _isClosed;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
-    public RpcPeerSender(IRpcChannel channel, Func<bool> isClosed)
+    private readonly SendBacklog? _backlog;
+
+    public RpcPeerSender(IRpcChannel channel, Func<bool> isClosed, int? maxPendingFrames = null, Action? onBacklog = null)
     {
         _channel = channel;
         _valueTaskChannel = channel as IRpcValueTaskChannel;
         _frameChannel = channel as IRpcFrameChannel;
         _validatedSerialFrameChannel = channel as IValidatedSerialFrameChannel;
         _isClosed = isClosed;
+        _backlog = maxPendingFrames is { } limit ? new SendBacklog(limit, onBacklog) : null;
         ValidatedFrameSender = _validatedSerialFrameChannel is null
             ? null
             : new ValidatedOwnedFrameSender(SendFrameValueAsync);
@@ -28,7 +31,67 @@ internal sealed class RpcPeerSender : IDisposable
 
     public ValidatedOwnedFrameSender? ValidatedFrameSender { get; }
 
+    // With a limit configured, every send is counted from the moment it starts until its write finishes. A remote
+    // peer that stops reading parks the write in progress and everything queued behind it; past the limit the send is
+    // refused and the connection is closed, which fails the parked sends and releases their frames. Without a limit
+    // the uncounted path below runs unchanged.
     public Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
+    {
+        if (_backlog is not { } backlog)
+        {
+            return SendCoreAsync(data, ct);
+        }
+
+        if (!backlog.TryEnter())
+        {
+            return Task.FromException(backlog.Refused());
+        }
+
+        Task send;
+        try
+        {
+            send = SendCoreAsync(data, ct);
+        }
+        catch
+        {
+            _backlog!.Exit();
+            throw;
+        }
+
+        if (send.IsCompleted)
+        {
+            _backlog!.Exit();
+            return send;
+        }
+
+        return CountedAsync(send);
+    }
+
+    private async Task CountedAsync(Task send)
+    {
+        try
+        {
+            await send.ConfigureAwait(false);
+        }
+        finally
+        {
+            _backlog!.Exit();
+        }
+    }
+
+    private async ValueTask CountedAsync(ValueTask send)
+    {
+        try
+        {
+            await send.ConfigureAwait(false);
+        }
+        finally
+        {
+            _backlog!.Exit();
+        }
+    }
+
+    private Task SendCoreAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
     {
         var validatedSerialFrameChannel = _validatedSerialFrameChannel;
         if (validatedSerialFrameChannel is null)
@@ -99,6 +162,40 @@ internal sealed class RpcPeerSender : IDisposable
 
     public ValueTask SendFrameValueAsync(PooledBufferWriter frame, CancellationToken ct)
     {
+        if (_backlog is not { } backlog)
+        {
+            return SendFrameCoreAsync(frame, ct);
+        }
+
+        if (!backlog.TryEnter())
+        {
+            frame.Dispose();
+            return new ValueTask(Task.FromException(backlog.Refused()));
+        }
+
+        ValueTask send;
+        try
+        {
+            send = SendFrameCoreAsync(frame, ct);
+        }
+        catch
+        {
+            _backlog!.Exit();
+            throw;
+        }
+
+        if (send.IsCompletedSuccessfully)
+        {
+            send.GetAwaiter().GetResult();
+            _backlog!.Exit();
+            return default;
+        }
+
+        return CountedAsync(send);
+    }
+
+    private ValueTask SendFrameCoreAsync(PooledBufferWriter frame, CancellationToken ct)
+    {
         var validatedSerialFrameChannel = _validatedSerialFrameChannel;
         if (validatedSerialFrameChannel is not null)
         {
@@ -120,7 +217,7 @@ internal sealed class RpcPeerSender : IDisposable
             try
             {
                 MessageFramer.ValidateOutgoingFrame(frame.WrittenSpan);
-                await SendAsync(frame.WrittenMemory, ct).ConfigureAwait(false);
+                await SendCoreAsync(frame.WrittenMemory, ct).ConfigureAwait(false);
             }
             finally
             {

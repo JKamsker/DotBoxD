@@ -23,19 +23,13 @@ public sealed class InstalledKernelAutoNoAuditStateTests
     [Fact]
     public async Task Auto_state_is_seeded_only_after_compiled_success_and_reused_by_later_runs()
     {
-        var compiler = new FailFirstCompiler();
-        using var server = CreateServer(compiler);
+        using var server = CreateServer(new ReflectionEmitSandboxCompiler(new GeneratedAssemblyVerifier()));
         var kernel = await server.InstallAsync(Package());
 
         Assert.Null(PreparedValueState(kernel));
 
         Assert.False(await InvokeAsync(kernel));
         Assert.Equal(ExecutionMode.Interpreted, kernel.LastExecution!.ActualMode);
-        Assert.Null(PreparedValueState(kernel));
-
-        Assert.False(await InvokeAsync(kernel));
-        Assert.Equal(ExecutionMode.Interpreted, kernel.LastExecution!.ActualMode);
-        Assert.Equal(SandboxErrorCode.VerifierFailure, kernel.LastExecution.FallbackReason);
         Assert.Null(PreparedValueState(kernel));
 
         Assert.False(await InvokeAsync(kernel));
@@ -57,26 +51,43 @@ public sealed class InstalledKernelAutoNoAuditStateTests
     }
 
     [Fact]
-    public async Task Revocation_during_first_auto_compile_does_not_seed_state()
+    public async Task A_failed_install_time_compile_is_remembered_and_never_seeds_state()
     {
-        var compiler = new GatedSuccessCompiler();
+        // Installed kernels compile their entrypoints at install and pin the outcome. A rejected compile
+        // falls back to the interpreter on every run instead of recompiling on the event path each time.
+        var compiler = new FailFirstCompiler();
         using var server = CreateServer(compiler);
         var kernel = await server.InstallAsync(Package());
+        var compilesAtInstall = compiler.Calls;
 
         Assert.False(await InvokeAsync(kernel));
-        Assert.Null(PreparedValueState(kernel));
+        Assert.Equal(ExecutionMode.Interpreted, kernel.LastExecution!.ActualMode);
 
-        var pending = InvokeAsync(kernel).AsTask();
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.False(await InvokeAsync(kernel));
+            Assert.Equal(ExecutionMode.Interpreted, kernel.LastExecution!.ActualMode);
+            Assert.Equal(SandboxErrorCode.VerifierFailure, kernel.LastExecution.FallbackReason);
+            Assert.Null(PreparedValueState(kernel));
+        }
+
+        Assert.Equal(compilesAtInstall, compiler.Calls);
+    }
+
+    [Fact]
+    public async Task Revocation_during_install_time_compile_does_not_register_the_kernel()
+    {
+        var compiler = new GatedSuccessCompiler();
+        var server = CreateServer(compiler);
+        var install = server.InstallAsync(Package()).AsTask();
         await compiler.Gate.WaitUntilEnteredAsync();
-        kernel.Revoke();
+        Assert.False(install.IsCompleted);
+
+        server.Dispose();
         compiler.Gate.Release();
 
-        var error = await Assert.ThrowsAsync<SandboxRuntimeException>(async () => await pending);
-        Assert.Equal(SandboxErrorCode.PolicyDenied, error.Error.Code);
-        Assert.True(kernel.IsRevoked);
-        Assert.Null(PreparedValueState(kernel));
-        Assert.False(kernel.LastExecution!.Succeeded);
-        Assert.Equal(SandboxErrorCode.PolicyDenied, kernel.LastExecution.ErrorCode);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => install);
+        Assert.Empty(server.Kernels.Snapshot());
     }
 
     private static PluginServer CreateServer(ISandboxCompiler compiler)
@@ -147,13 +158,15 @@ public sealed class InstalledKernelAutoNoAuditStateTests
         private readonly ReflectionEmitSandboxCompiler _inner = new(new GeneratedAssemblyVerifier());
         private int _calls;
 
+        public int Calls => Volatile.Read(ref _calls);
+
         public ValueTask<CompiledArtifact> CompileAsync(
             ExecutionPlan plan,
             CompileOptions options,
             CancellationToken cancellationToken)
         {
-            _calls++;
-            return _calls == 1
+            var call = Interlocked.Increment(ref _calls);
+            return call == 1
                 ? ValueTask.FromException<CompiledArtifact>(new SandboxRuntimeException(
                     new SandboxError(SandboxErrorCode.VerifierFailure, "first compilation rejected")))
                 : _inner.CompileAsync(plan, options, cancellationToken);

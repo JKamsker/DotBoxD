@@ -1,5 +1,6 @@
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Client;
+using DotBoxD.Services.Peer.Inbound;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Core;
@@ -13,25 +14,36 @@ internal sealed class RpcPeerFrameProcessor
     private readonly RpcPeerInboundDispatcher _inbound;
     private readonly RpcPeerOutboundInvoker _outbound;
     private readonly RpcStreamManager _streams;
-    private readonly Action<int, MessageType, string, Exception?> _protocolError;
+    private readonly RpcPeerProtocolViolationGate _violations;
 
     public RpcPeerFrameProcessor(
         RpcPeerInboundDispatcher inbound,
         RpcPeerOutboundInvoker outbound,
         RpcStreamManager streams,
         Action<int, MessageType, string, Exception?> protocolError)
+        : this(inbound, outbound, streams, new RpcPeerProtocolViolationGate(maxPerSecond: null, protocolError))
+    {
+    }
+
+    public RpcPeerFrameProcessor(
+        RpcPeerInboundDispatcher inbound,
+        RpcPeerOutboundInvoker outbound,
+        RpcStreamManager streams,
+        RpcPeerProtocolViolationGate violations)
     {
         _inbound = inbound;
         _outbound = outbound;
         _streams = streams;
-        _protocolError = protocolError;
+        _violations = violations;
     }
 
     public ValueTask<bool> ShouldDisposeAsync(RpcFrame frame, CancellationToken ct)
     {
+        // Fails the read loop (a remote-close style disconnect) once the peer exceeded its violation budget.
+        _violations.ThrowIfExceeded();
         if (!MessageFrameReader.TryReadFrameHeaderUnchecked(frame.Memory, out var messageId, out var messageType))
         {
-            _protocolError(0, default, "Malformed frame header.", null);
+            _violations.Report(0, default, "Malformed frame header.", null);
             return new ValueTask<bool>(true);
         }
 
@@ -59,7 +71,16 @@ internal sealed class RpcPeerFrameProcessor
         };
 
     private ValueTask<bool> HandleResponse(RpcFrame frame, int messageId)
-        => new(!_outbound.TryCompleteResponse(messageId, frame));
+    {
+        if (_outbound.TryCompleteResponse(messageId, frame))
+        {
+            return new ValueTask<bool>(false);
+        }
+
+        // A late response to a timed-out call is normal; a stream of unsolicited ones is not.
+        _violations.Count();
+        return new ValueTask<bool>(true);
+    }
 
     private async ValueTask<bool> HandleRequestAsync(
         RpcFrame frame,
@@ -74,11 +95,16 @@ internal sealed class RpcPeerFrameProcessor
     {
         if (messageId == 0 || frame.Length != MessageFramer.HeaderSize)
         {
-            _protocolError(messageId, messageType, "Malformed cancel frame.", null);
+            _violations.Report(messageId, messageType, "Malformed cancel frame.", null);
             return new ValueTask<bool>(true);
         }
 
-        _inbound.Cancel(messageId);
+        if (!_inbound.Cancel(messageId))
+        {
+            // Usually a cancel racing completion; a flood of them is a violation.
+            _violations.Count();
+        }
+
         return new ValueTask<bool>(true);
     }
 
@@ -89,7 +115,7 @@ internal sealed class RpcPeerFrameProcessor
     {
         if (!RpcStreamControlFrameReader.TryRead(frame.Memory, MessageType.StreamCancel, out var streamCancelId))
         {
-            _protocolError(messageId, messageType, "Malformed stream cancel frame.", null);
+            _violations.Report(messageId, messageType, "Malformed stream cancel frame.", null);
             return new ValueTask<bool>(true);
         }
 
@@ -104,18 +130,23 @@ internal sealed class RpcPeerFrameProcessor
     {
         if (messageId == 0)
         {
-            _protocolError(messageId, messageType, "Malformed stream item frame.", null);
+            _violations.Report(messageId, messageType, "Malformed stream item frame.", null);
             return new ValueTask<bool>(true);
         }
 
         var itemFrame = frame.DetachPayload();
-        if (_streams.TryAcceptItem(messageId, itemFrame))
+        if (_streams.TryAcceptBudgetedItem(messageId, itemFrame, out var violation))
         {
+            if (violation is not null)
+            {
+                _violations.Report(messageId, messageType, violation, null);
+            }
+
             return new ValueTask<bool>(false);
         }
 
         itemFrame.Dispose();
-        _protocolError(messageId, messageType, "Unknown stream id.", null);
+        _violations.Report(messageId, messageType, "Unknown stream id.", null);
         return new ValueTask<bool>(true);
     }
 
@@ -126,13 +157,13 @@ internal sealed class RpcPeerFrameProcessor
     {
         if (!RpcStreamCompleteFrameReader.TryRead(frame.Memory, out var streamId))
         {
-            _protocolError(messageId, messageType, "Malformed stream complete frame.", null);
+            _violations.Report(messageId, messageType, "Malformed stream complete frame.", null);
             return new ValueTask<bool>(true);
         }
 
         if (!_streams.TryCompleteInbound(streamId))
         {
-            _protocolError(messageId, messageType, "Unknown stream id.", null);
+            _violations.Report(messageId, messageType, "Unknown stream id.", null);
         }
 
         return new ValueTask<bool>(true);
@@ -146,7 +177,7 @@ internal sealed class RpcPeerFrameProcessor
         if (!_streams.TryCompleteInboundError(frame.Memory, out var malformed))
         {
             var message = malformed ? "Malformed stream error frame." : "Unknown stream id.";
-            _protocolError(messageId, messageType, message, null);
+            _violations.Report(messageId, messageType, message, null);
         }
 
         return new ValueTask<bool>(true);
@@ -159,7 +190,7 @@ internal sealed class RpcPeerFrameProcessor
     {
         if (!_streams.TryAddCredit(frame.Memory))
         {
-            _protocolError(messageId, messageType, "Malformed stream credit frame.", null);
+            _violations.Report(messageId, messageType, "Malformed stream credit frame.", null);
         }
 
         return new ValueTask<bool>(true);
@@ -167,7 +198,7 @@ internal sealed class RpcPeerFrameProcessor
 
     private ValueTask<bool> HandleUnknown(int messageId, MessageType messageType)
     {
-        _protocolError(messageId, messageType, "Unknown message type.", null);
+        _violations.Report(messageId, messageType, "Unknown message type.", null);
         return new ValueTask<bool>(true);
     }
 

@@ -313,14 +313,24 @@ directory must offer the memory and pids controllers, hold no processes itself a
 host-writable ancestor with the host's own cgroup, for example a systemd unit with `Delegate=yes`
 whose host process sits in a sibling leaf. Each worker gets a child cgroup with `memory.max` set
 to `MaxMemoryBytes`, `memory.swap.max` set to zero, `memory.oom.group` enabled and `pids.max` set
-to `MaxProcesses`, which counts bubblewrap's monitor and init too. `MaxCpus` optionally sets
-`cpu.max`. Stop and lifetime expiry kill the whole cgroup, which is removed after exit. Launches
+to `MaxProcesses`, which counts bubblewrap's monitor and init too, and every thread: a .NET
+worker needs several dozen. `IsolationProfile.MaxCpus` sets `cpu.max` (the parent must then
+offer the cpu controller); on Windows the same property becomes a Job Object hard rate cap, and
+every Windows worker runs at a fixed below-normal priority class. Without `MaxCpus` a worker
+that spins every thread competes with the host for every core. The syscall filter denies
+inotify, fanotify and POSIX message queues because the kernel charges them to the host user,
+not to the worker's cgroup; workers get `DOTNET_USE_POLLING_FILE_WATCHER=1`. Stop and lifetime expiry kill the whole cgroup, which is removed after exit. Launches
 fail closed when no parent is configured or it is unusable, unless the host sets
 `AllowPerProcessLimitsOnly`. That opt-out leaves tmpfs, shared memory and memfd pages unbounded
 and makes the nproc limit count every task of the host user, so never use it for untrusted
 plugins. The per-process rlimits for address space, tasks, CPU time, descriptors and core
 dumps remain as defense in depth. Set a .NET GC heap limit and leave room for runtime
-reservations. The cgroup does not bound disk usage of writable mounts. Back them with a
+reservations: the address-space limit equals `MaxMemoryBytes`, and glibc reserves 64 MiB of
+address space per malloc arena (eight arenas per core by default), so set `MALLOC_ARENA_MAX`
+to a small number or the runtime cannot start on a many-core host. A .NET worker also reserves
+about half the address-space limit for its GC heap whatever `DOTNET_GCHeapHardLimit` says and
+8 MiB per thread stack; set `DOTNET_GCRegionRange` and `DOTNET_Thread_DefaultStackSize` (both
+hexadecimal) so the worker keeps address space to grow into. The cgroup does not bound disk usage of writable mounts. Back them with a
 filesystem quota or a size-limited mount. The supervisor starts a
 wall-clock deadline at launch, limits authentication to ten seconds and kills the process tree
 on cancellation or stop. A crash ends the session's transport. The host chooses whether to

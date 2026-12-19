@@ -71,6 +71,30 @@ public sealed partial class PluginServer
             terminal = options.ClassifyOverride(terminal);
         }
 
-        return (erased, terminal, new WireCallbacks(options.LocalPush, options.LocalResult));
+        return (erased, terminal, new WireCallbacks(WithTimeout(options.LocalPush, options.LocalPushTimeout), options.LocalResult));
+    }
+
+    // A plugin that never answers its push must not hold the publisher (a hook) or a delivery slot forever.
+    private static Runtime.Hooks.RemoteLocalPush? WithTimeout(Runtime.Hooks.RemoteLocalPush? push, TimeSpan timeout)
+    {
+        if (push is null || timeout == Timeout.InfiniteTimeSpan)
+        {
+            return push;
+        }
+
+        return async (subscriptionId, value, cancellationToken) =>
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout);
+            try
+            {
+                await push(subscriptionId, value, deadline.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    $"The plugin did not accept the push for subscription '{subscriptionId}' within {timeout.TotalSeconds:0.###} s.");
+            }
+        };
     }
 }

@@ -131,9 +131,7 @@ internal sealed partial class RpcPeerOutboundInvoker
 
     private static void ThrowRemoteError(ReceivedResponse received)
     {
-        var error = new RemoteServiceException(
-            received.Response.ErrorMessage ?? "Unknown error",
-            received.Response.ErrorType ?? "Unknown");
+        var error = RpcErrors.FromRemote(received.Response.ErrorMessage, received.Response.ErrorType, "Unknown error");
         received.Dispose();
         throw error;
     }

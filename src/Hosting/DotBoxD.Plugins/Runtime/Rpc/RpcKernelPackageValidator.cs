@@ -196,7 +196,8 @@ internal static class RpcKernelPackageValidator
     private static void ValidateLiveSettings(PluginManifest manifest, List<SandboxDiagnostic> diagnostics)
     {
         var liveSettings = manifest.LiveSettings;
-        if (!PluginManifestElementValidator.ValidateNoNullElements(liveSettings, "liveSettings", diagnostics))
+        if (!PluginManifestElementValidator.ValidateNoNullElements(liveSettings, "liveSettings", diagnostics) ||
+            !PluginPackageValidator.ValidateLiveSettingCount(liveSettings, diagnostics))
         {
             return;
         }

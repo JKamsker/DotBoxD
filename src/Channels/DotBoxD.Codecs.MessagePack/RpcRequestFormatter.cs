@@ -105,7 +105,9 @@ internal sealed class RpcRequestFormatter : IMessagePackFormatter<RpcRequest>
                 case RpcRequestField.InstanceId:
                     ThrowIfDuplicate(_seenInstanceId, nameof(RpcRequest.InstanceId));
                     _seenInstanceId = true;
-                    _request.InstanceId = reader.ReadString();
+                    _request.InstanceId = RpcRequestNameValidation.ReadBounded(ref reader, nameof(RpcRequest.InstanceId)) is { } instanceId
+                        ? RpcRequestNameValidation.Decode(instanceId)
+                        : null;
                     break;
                 case RpcRequestField.Streams:
                     ThrowIfDuplicate(_seenStreams, nameof(RpcRequest.Streams));
@@ -204,14 +206,15 @@ internal sealed class RpcRequestFormatter : IMessagePackFormatter<RpcRequest>
         RpcRequestNameCache requestNames,
         RpcRequestNameKind kind)
     {
-        if (reader.TryReadNil())
+        if (RpcRequestNameValidation.ReadBounded(ref reader, kind == RpcRequestNameKind.Service ? nameof(RpcRequest.ServiceName) : nameof(RpcRequest.MethodName))
+            is not { } utf8)
         {
             return null;
         }
 
-        return reader.TryReadStringSpan(out var utf8)
-            ? requestNames.GetOrAdd(utf8, kind)
-            : requestNames.GetOrAdd(reader.ReadString()!, kind);
+        return utf8.IsSingleSegment
+            ? requestNames.GetOrAdd(utf8.FirstSpan, kind)
+            : requestNames.GetOrAdd(RpcRequestNameValidation.Decode(utf8), kind);
     }
 
     private static RpcRequestField ReadField(ref MessagePackReader reader)

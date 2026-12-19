@@ -151,9 +151,27 @@ try
 }
 finally
 {
-    directory.Delete(recursive: true);
+    DeleteWhenReleased(directory);
 }
 return 0;
+
+// The directory holds the runtime copy the worker ran from. Windows keeps an exited process's image file in use
+// for a moment (its teardown and any antivirus scan finish on their own time), and deleting it then is refused.
+static void DeleteWhenReleased(DirectoryInfo directory)
+{
+    for (var attempt = 0; ; attempt++)
+    {
+        try
+        {
+            directory.Delete(recursive: true);
+            return;
+        }
+        catch (Exception ex) when (attempt < 100 && ex is IOException or UnauthorizedAccessException)
+        {
+            Thread.Sleep(100);
+        }
+    }
+}
 
 static async Task<int> RunWorkerAsync(string sentinel, int port, string endpoint)
 {

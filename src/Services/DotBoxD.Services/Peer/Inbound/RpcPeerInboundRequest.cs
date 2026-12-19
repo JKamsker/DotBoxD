@@ -1,5 +1,6 @@
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Server;
+using DotBoxD.Services.Streaming.Remote;
 using DotBoxD.Services.Transport;
 
 namespace DotBoxD.Services.Peer.Inbound;
@@ -13,7 +14,8 @@ internal readonly struct RpcPeerInboundRequest
         ReadOnlyMemory<byte> body,
         CancellationTokenSource? requestCts,
         IServiceDispatcher? dispatcher,
-        bool requiresStreamingContext)
+        bool requiresStreamingContext,
+        RpcRequestInboundStreams? inboundStreams = null)
     {
         Frame = frame;
         Request = request;
@@ -22,6 +24,7 @@ internal readonly struct RpcPeerInboundRequest
         RequestCts = requestCts;
         Dispatcher = dispatcher;
         RequiresStreamingContext = requiresStreamingContext;
+        InboundStreams = inboundStreams;
     }
 
     public RpcFrame Frame { get; }
@@ -38,6 +41,9 @@ internal readonly struct RpcPeerInboundRequest
 
     public bool RequiresStreamingContext { get; }
 
+    /// <summary>The request's registered inbound streams, retired when the request ends; null when it has none.</summary>
+    public RpcRequestInboundStreams? InboundStreams { get; }
+
     public CancellationToken CancellationToken =>
         RequestCts?.Token ?? CancellationToken.None;
 
@@ -52,5 +58,6 @@ internal readonly struct RpcPeerInboundRequest
             Body,
             RequestCts,
             Dispatcher,
-            RequiresStreamingContext);
+            RequiresStreamingContext,
+            InboundStreams);
 }

@@ -195,6 +195,7 @@ public sealed partial class PluginPackageValidationTests
             d.Message.Contains("exactly one hook subscription", StringComparison.Ordinal));
     }
 
+    // The host chose the interpreter; a manifest declaring Compiled must not make the host compile.
     [Fact]
     public async Task Manifest_compiled_mode_does_not_force_plugin_compiler_dispatch()
     {
@@ -203,7 +204,8 @@ public sealed partial class PluginPackageValidationTests
         var server = DotBoxD.Plugins.PluginServer.Create(
             messages,
             builder => builder.UseCompilerIfAvailable(compiler),
-            PluginAddendumTestPolicies.LongWall());
+            PluginAddendumTestPolicies.LongWall(),
+            executionMode: ExecutionMode.Interpreted);
         var package = FireDamagePluginPackage.Create();
         var compiledManifest = package.Manifest with { Mode = ExecutionMode.Compiled };
         await server.InstallAsync(package with { Manifest = compiledManifest });

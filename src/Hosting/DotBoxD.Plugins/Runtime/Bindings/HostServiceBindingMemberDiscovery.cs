@@ -14,7 +14,8 @@ internal static class HostServiceBindingMemberDiscovery
     public static bool ShouldSkipMethod(MethodInfo method)
         => method.IsSpecialName ||
            method.IsGenericMethodDefinition ||
-           IsControlType(method.DeclaringType);
+           IsControlType(method.DeclaringType) ||
+           IsLifetimeType(method.DeclaringType);
 
     public static bool ShouldSkipProperty(PropertyInfo property)
         => property.GetMethod is null ||
@@ -65,6 +66,12 @@ internal static class HostServiceBindingMemberDiscovery
         => type is Type t &&
            (t == typeof(global::DotBoxD.Abstractions.IExtensibleControl) ||
             t == typeof(global::DotBoxD.Abstractions.IServiceControl));
+
+    // An [RpcService] contract extends IAsyncDisposable/IDisposable so its RPC proxy can release the host-side
+    // instance. Disposal is connection lifetime, not a sandbox operation, so it never becomes a host binding.
+    private static bool IsLifetimeType(MemberInfo? type)
+        => type is Type t &&
+           (t == typeof(IAsyncDisposable) || t == typeof(IDisposable));
 
     private static bool HasDirectRpcServiceAttribute(Type type)
         => type.GetCustomAttributes(inherit: false)

@@ -28,4 +28,11 @@ public sealed record ResultHookFault(Type EventType, Exception Exception)
         get => _exception;
         init => _exception = value ?? throw new ArgumentNullException(nameof(Exception));
     }
+
+    /// <summary>
+    /// The installed kernel whose filter or handler faulted, or <see langword="null"/> when the fault does not
+    /// belong to one (a handler registered directly on the host). A host that runs several plugins uses it to
+    /// attribute the fault: <see cref="DotBoxD.Plugins.Kernel.InstalledKernel.OwnerId"/> is the session that installed the kernel.
+    /// </summary>
+    public DotBoxD.Plugins.Kernel.InstalledKernel? Kernel { get; init; }
 }

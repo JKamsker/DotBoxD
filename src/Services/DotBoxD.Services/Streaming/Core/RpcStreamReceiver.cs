@@ -1,8 +1,8 @@
 using System.Threading.Channels;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
-using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Protocol;
+using DotBoxD.Services.Streaming.Budget;
 using DotBoxD.Services.Streaming.Frames;
 
 namespace DotBoxD.Services.Streaming.Core;
@@ -11,15 +11,18 @@ internal sealed class RpcStreamReceiver
 {
     private readonly Channel<RpcStreamChunk> _chunks;
     private readonly RpcStreamManager _manager;
+    private readonly RpcInboundStreamAccount? _budget;
+    private readonly RpcStreamCreditFlusher _credits;
     private RpcOutboundStreamSet? _outboundStreams;
-    private int _creditFlushScheduled;
+    private Exception? _truncated;
     private int _completed;
-    private int _pendingCreditCount;
 
-    public RpcStreamReceiver(RpcStreamManager manager, RpcStreamHandle handle)
+    public RpcStreamReceiver(RpcStreamManager manager, RpcStreamHandle handle, RpcInboundStreamBudget? budget = null)
     {
         _manager = manager;
         Handle = handle;
+        _budget = budget?.CreateAccount(this);
+        _credits = new RpcStreamCreditFlusher(this, manager);
         _chunks = Channel.CreateBounded<RpcStreamChunk>(
             new BoundedChannelOptions(RpcStreamManager.WindowSize)
             {
@@ -60,17 +63,41 @@ internal sealed class RpcStreamReceiver
             return RpcStreamAcceptResult.Consumed;
         }
 
+        var accountedBytes = 0;
+        if (_budget is { } budget)
+        {
+            accountedBytes = frame.Length;
+            var admission = budget.TryAdmitChunk(accountedBytes);
+            if (admission != RpcStreamChunkAdmission.Admitted)
+            {
+                frame.Dispose();
+                if (admission == RpcStreamChunkAdmission.Released)
+                {
+                    return RpcStreamAcceptResult.Consumed;
+                }
+
+                RejectExceededWindow(RpcStreamManager.StreamCreditExceededMessage);
+                return RpcStreamAcceptResult.CreditExceeded;
+            }
+        }
+
         var chunk = new RpcStreamChunk(
             this,
             frame,
-            frame.Memory.Slice(MessageFramer.HeaderSize));
+            frame.Memory.Slice(MessageFramer.HeaderSize),
+            accountedBytes);
         if (_chunks.Writer.TryWrite(chunk))
         {
             return RpcStreamAcceptResult.Accepted;
         }
 
         chunk.DisposeWithoutCredit();
-        Abort(new InvalidDataException("Stream receiver window was exceeded."));
+        return RejectExceededWindow("Stream receiver window was exceeded.");
+    }
+
+    private RpcStreamAcceptResult RejectExceededWindow(string message)
+    {
+        Abort(new InvalidDataException(message));
         _manager.RemoveCompletedInbound(this);
         return RpcStreamAcceptResult.Rejected;
     }
@@ -79,17 +106,25 @@ internal sealed class RpcStreamReceiver
     {
         try
         {
-            while (await _chunks.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            while (true)
             {
                 if (_chunks.Reader.TryRead(out var chunk))
                 {
                     return chunk;
                 }
+
+                // Under a byte bound, a reader waiting on an empty stream is served credit first.
+                _budget?.Demand();
+                if (!await _chunks.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+                {
+                    break;
+                }
             }
 
             await _chunks.Reader.Completion.ConfigureAwait(false);
             _manager.RemoveCompletedInbound(this);
-            return null;
+            // Data the request's end dropped must not look like the end of the stream.
+            return Volatile.Read(ref _truncated) is { } truncated ? throw truncated : null;
         }
         catch
         {
@@ -117,18 +152,14 @@ internal sealed class RpcStreamReceiver
         }
 
         _manager.DecrementActiveInbound();
-
-        if (streams is not null)
-        {
-            streams.DisposeInBackground();
-        }
-
+        _budget?.Release();
+        streams?.DisposeInBackground();
         return true;
     }
 
     public void Cancel()
     {
-        if (CancelCore())
+        if (CancelCore(error: null))
         {
             _manager.SendCancelInBackground(Handle.StreamId);
         }
@@ -140,25 +171,51 @@ internal sealed class RpcStreamReceiver
         return default;
     }
 
-    internal void Abort(Exception? error = null)
+    /// <summary>Like <see cref="Cancel"/>, but the local reader observes <paramref name="error"/>.</summary>
+    internal void Fault(Exception error)
+    {
+        if (CancelCore(error))
+        {
+            _manager.SendCancelInBackground(Handle.StreamId);
+        }
+    }
+
+    // retire: the request ended, so return every byte held against the budget, even an abandoned reader's chunk.
+    internal void Abort(Exception? error = null, bool retire = false)
     {
         Complete(error);
         DrainChunks();
+        if (retire)
+        {
+            _budget?.Retire();
+        }
     }
 
-    private bool CancelCore()
+    /// <summary>
+    /// Ends the stream because its request ended: like <see cref="Fault"/>, but a stream still open gets a soft
+    /// tombstone, and everything held against the budget is returned. True when the sender must be told to stop.
+    /// </summary>
+    internal bool Retire(Exception error)
     {
-        var sendCancel = TryCompleteForCancel();
+        var sendCancel = CancelCore(error, soft: true);
+        _budget?.Retire();
+        return sendCancel;
+    }
+
+    private bool CancelCore(Exception? error, bool soft = false)
+    {
+        var sendCancel = TryCompleteForCancel(error, soft);
         if (!sendCancel)
         {
             _manager.RemoveCompletedInbound(this);
         }
 
-        DrainChunks();
+        // A retired stream drops chunks its reader never took; a reader that outlives the request sees an error.
+        DrainChunks(soft ? error : null);
         return sendCancel;
     }
 
-    private bool TryCompleteForCancel()
+    private bool TryCompleteForCancel(Exception? error, bool soft)
     {
         RpcOutboundStreamSet? streams;
         lock (_manager.InboundGate)
@@ -171,8 +228,8 @@ internal sealed class RpcStreamReceiver
             Interlocked.Exchange(ref _completed, 1);
             try
             {
-                _manager.RemoveCanceledInbound(Handle.StreamId);
-                _chunks.Writer.TryComplete(new OperationCanceledException());
+                _manager.RemoveCanceledInbound(Handle.StreamId, soft, credited: _budget?.Activated ?? true);
+                _chunks.Writer.TryComplete(error ?? new OperationCanceledException());
             }
             catch (Exception ex)
             {
@@ -184,96 +241,52 @@ internal sealed class RpcStreamReceiver
         }
 
         _manager.DecrementActiveInbound();
-
-        if (streams is not null)
-        {
-            streams.DisposeInBackground();
-        }
-
+        _budget?.Release();
+        streams?.DisposeInBackground();
         return true;
     }
 
-    private void DrainChunks()
+    private void DrainChunks(Exception? truncation = null)
     {
+        if (truncation is not null && _chunks.Reader.Count > 0)
+        {
+            Volatile.Write(ref _truncated, truncation);
+        }
+
         while (_chunks.Reader.TryRead(out var chunk))
         {
             chunk.Dispose();
         }
     }
 
-    public void ReleaseCredit()
+    /// <summary>
+    /// Starts this receiver's credit window. Without a byte bound the window is granted at registration and this
+    /// is a no-op; with one, request streams get credit only once their handler claims them.
+    /// </summary>
+    internal void ActivateCredit() => _budget?.Activate();
+
+    internal void ReleaseChunk(int accountedBytes, bool releaseCredit)
+    {
+        if (_budget is { } budget)
+        {
+            budget.ReleaseChunk(accountedBytes, releaseCredit && Volatile.Read(ref _completed) == 0);
+        }
+        else if (releaseCredit)
+        {
+            ReleaseCredit();
+        }
+    }
+
+    public void ReleaseCredit() => SendGrantedCredit(1);
+
+    /// <summary>Sends credit returned or granted by the byte budget, coalesced with any not yet flushed.</summary>
+    internal void SendGrantedCredit(int count)
     {
         if (Volatile.Read(ref _completed) == 0)
         {
-            AddPendingCredit(1);
-            ScheduleCreditFlush();
+            _credits.Add(count);
         }
     }
 
-    internal void SendCreditBestEffort(int count, CancellationToken ct) =>
-        _ = SendCreditBestEffortAsync(count, ct);
-
-    private async Task SendCreditBestEffortAsync(int count, CancellationToken ct)
-    {
-        try
-        {
-            await _manager.SendCreditAsync(Handle.StreamId, count, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            RpcDiagnostics.Report("Stream credit notification failed", ex);
-            Abort(new ServiceConnectionException("Stream credit notification failed.", ex));
-            _manager.RemoveCompletedInbound(this);
-        }
-    }
-
-    private void AddPendingCredit(int count)
-    {
-        while (true)
-        {
-            var current = Volatile.Read(ref _pendingCreditCount);
-            var next = current > int.MaxValue - count ? int.MaxValue : current + count;
-            if (Interlocked.CompareExchange(ref _pendingCreditCount, next, current) == current)
-            {
-                return;
-            }
-        }
-    }
-
-    private void ScheduleCreditFlush()
-    {
-        if (Interlocked.Exchange(ref _creditFlushScheduled, 1) == 0)
-        {
-            _ = FlushPendingCreditBestEffortAsync();
-        }
-    }
-
-    private async Task FlushPendingCreditBestEffortAsync()
-    {
-        while (true)
-        {
-            var count = Interlocked.Exchange(ref _pendingCreditCount, 0);
-            if (count > 0)
-            {
-                if (Volatile.Read(ref _completed) != 0)
-                {
-                    return;
-                }
-
-                await SendCreditBestEffortAsync(count, CancellationToken.None).ConfigureAwait(false);
-            }
-
-            if (Volatile.Read(ref _pendingCreditCount) != 0)
-            {
-                continue;
-            }
-
-            Interlocked.Exchange(ref _creditFlushScheduled, 0);
-            if (Volatile.Read(ref _pendingCreditCount) == 0 ||
-                Interlocked.Exchange(ref _creditFlushScheduled, 1) != 0)
-            {
-                return;
-            }
-        }
-    }
+    internal void SendCreditBestEffort(int count, CancellationToken ct) => _ = _credits.SendAsync(count, ct);
 }

@@ -102,6 +102,7 @@ using DotBoxD.Services.Generated;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Transports.Tcp;
 
+// TcpServerTransport(port) listens on loopback only; see TcpServerTransport below.
 await using var host = RpcHost
     .Listen(new TcpServerTransport(5000), new MessagePackRpcSerializer())
     .ForEachPeer(peer => peer.ProvideMyService(new MyService()));
@@ -381,11 +382,21 @@ public TcpServerTransport(string address, int port)
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `port` | `int` | Port to listen on |
-| `address` | `IPAddress`/`string` | Interface to bind (default: `IPAddress.Any`) |
+| `port` | `int` | Port to listen on (`0` for an OS-assigned port) |
+| `address` | `IPAddress`/`string` | Interface to bind. The port-only constructor binds to `IPAddress.Loopback` (`127.0.0.1`) only. |
 
 `TcpServerTransport.LocalEndpoint` exposes the bound endpoint after `StartAsync` succeeds,
 including the OS-assigned port when the transport is created with port `0`.
+
+:::caution[No authentication or encryption]
+The TCP transport sends cleartext and does not authenticate peers: anyone who can reach the port can
+call every provided service. Binding beyond loopback is therefore an explicit choice -
+`new TcpServerTransport(IPAddress.Any, port)` (or a specific interface address) - and requires the
+application to authenticate peers and run over a trusted network or a TLS tunnel.
+
+**Breaking change:** `TcpServerTransport(int port)` previously bound to `IPAddress.Any`. Servers that
+must stay reachable from other machines have to pass the address explicitly.
+:::
 
 ---
 

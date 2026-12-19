@@ -28,6 +28,15 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     private readonly Func<Process, WorkerResourceUsage?>? _measureUsage;
 
+    // System.Diagnostics.Process is not safe for concurrent use, and one race matters here: it records "has exited"
+    // one statement before it records the exit code, so a second thread asking in between reads exit code 0 for a
+    // worker that was killed or failed. Every read of the process's state therefore happens under this gate, and
+    // the exit code is read exactly once, by ObserveExitAsync. The Exited handler only sets a signal: it runs under
+    // the Process's own lock, where taking the gate could deadlock against a thread that holds it.
+    private readonly object _processGate = new();
+    private readonly TaskCompletionSource _exitSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Task<int> _exit;
+
     /// <summary>Transfers ownership of a started process with redirected standard streams to the supervisor.</summary>
     public WorkerProcess(Process process, TimeSpan maxLifetime, Func<Process, WorkerResourceUsage?>? measureUsage = null)
         : this(process, maxLifetime, measureUsage, null, null, null, null)
@@ -58,17 +67,38 @@ public sealed class WorkerProcess : IAsyncDisposable
         _terminateTree = terminateTree;
         _onExit = onExit;
         _process = process;
-        if (onExit is not null)
+        _exit = ObserveExitAsync();
+        _process.Exited += (_, _) => _exitSignal.TrySetResult();
+        try
         {
-            _process.Exited += (_, _) => onExit();
             _process.EnableRaisingEvents = true;
+            if (_process.HasExited)
+            {
+                _exitSignal.TrySetResult();
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // The process ended before events could be enabled.
+            _exitSignal.TrySetResult();
         }
         _deadline = new CancellationTokenSource(maxLifetime);
         _timeoutRegistration = _deadline.Token.Register(static worker => ((WorkerProcess)worker!).KillTree(), this);
     }
 
     /// <summary>Returns a live snapshot, or null when the process tree is unavailable or changing.</summary>
-    public WorkerResourceUsage? GetUsage() => Volatile.Read(ref _disposed) == 0 ? _measureUsage?.Invoke(_process) : null;
+    public WorkerResourceUsage? GetUsage()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _measureUsage is null)
+        {
+            return null;
+        }
+
+        lock (_processGate)
+        {
+            return Volatile.Read(ref _disposed) == 0 ? _measureUsage(_process) : null;
+        }
+    }
 
     public int ProcessId => _process.Id;
 
@@ -78,7 +108,21 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public Stream StandardError => _standardError ?? _process.StandardError.BaseStream;
 
-    public bool HasExited => _process.HasExited;
+    public bool HasExited
+    {
+        get
+        {
+            if (_exit.IsCompleted)
+            {
+                return true;
+            }
+
+            lock (_processGate)
+            {
+                return _process.HasExited;
+            }
+        }
+    }
 
     public async ValueTask<int> WaitForExitAsync(CancellationToken cancellationToken = default)
     {
@@ -86,14 +130,22 @@ public sealed class WorkerProcess : IAsyncDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _deadline.Token);
         try
         {
-            await _process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            _onExit?.Invoke();
-            return _getExitCode?.Invoke() ?? _process.ExitCode;
+            return await _exit.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             KillTree();
             throw;
+        }
+    }
+
+    private async Task<int> ObserveExitAsync()
+    {
+        await _exitSignal.Task.ConfigureAwait(false);
+        _onExit?.Invoke();
+        lock (_processGate)
+        {
+            return _getExitCode?.Invoke() ?? _process.ExitCode;
         }
     }
 
@@ -177,12 +229,13 @@ public sealed class WorkerProcess : IAsyncDisposable
 
         try
         {
-            if (!_process.HasExited)
+            // Kill does not disturb the exit state other threads read (it never updates it), so it needs no gate.
+            if (!_exit.IsCompleted)
             {
                 _process.Kill(entireProcessTree: true);
             }
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
         {
             // The worker exited or was disposed concurrently.
         }
@@ -202,16 +255,23 @@ public sealed class WorkerProcess : IAsyncDisposable
         {
             KillTree();
             // A process stuck in uninterruptible kernel state must not hang host shutdown.
-            using var exitWait = new CancellationTokenSource(DisposeExitTimeout);
-            await _process.WaitForExitAsync(exitWait.Token).ConfigureAwait(false);
+            await _exit.WaitAsync(DisposeExitTimeout).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or InvalidOperationException)
         {
             // Release the handles anyway. The kill was already delivered.
         }
         finally
         {
-            _process.Dispose();
+            lock (_processGate)
+            {
+                _process.Dispose();
+            }
+
+            // Nobody can learn the exit code of a worker that never exited; end any wait still pending on it.
+            _exitSignal.TrySetCanceled();
+            _ = _exit.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             _standardInput?.Dispose();
             _standardOutput?.Dispose();
             _standardError?.Dispose();

@@ -137,7 +137,8 @@ internal static class MessageStreamFramer
             var remaining = buffer.Slice(totalRead);
             var read = readTimeout is null
                 ? await stream.ReadAsync(remaining, ct).ConfigureAwait(false)
-                : await readTimeout.ReadAsync(stream, remaining, ct, idleTimeout).ConfigureAwait(false);
+                : await readTimeout.ReadAsync(stream, remaining, ct, idleTimeout, continuePhase: totalRead > 0)
+                    .ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (read == 0)
             {

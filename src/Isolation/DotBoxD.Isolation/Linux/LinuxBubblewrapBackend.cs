@@ -56,6 +56,13 @@ public sealed class LinuxBubblewrapBackend : IWorkerIsolationBackend
                 "Per-process limits alone leave shared memory and the process count unbounded.");
         }
 
+        if (_options.CgroupParentPath is null && (profile.MaxCpus ?? _options.MaxCpus) is not null)
+        {
+            throw new WorkerIsolationUnavailableException(
+                "A CPU limit (IsolationProfile.MaxCpus or LinuxBubblewrapOptions.MaxCpus) needs a delegated cgroup v2 " +
+                "parent (LinuxBubblewrapOptions.CgroupParentPath); per-process limits cannot bound a worker's CPU rate.");
+        }
+
         ValidateRequest(request, profile);
         using var mounts = LinuxMountPlan.Open(profile);
         var cgroup = _options.CgroupParentPath is null ? null : LinuxCgroup.Create(_options, profile);

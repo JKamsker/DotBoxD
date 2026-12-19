@@ -132,7 +132,7 @@ internal sealed class CollectionMapCallAnalyzer(
             return actual;
         }
 
-        diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected Map<K,V>, got {actual}", Span: span));
+        diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected Map<K,V>, got {actual.ToDisplayString()}", Span: span));
         return null;
     }
 
@@ -155,14 +155,14 @@ internal sealed class CollectionMapCallAnalyzer(
             return;
         }
 
-        diagnostics.Add(new SandboxDiagnostic("E-TYPE-MAP-KEY", $"map key type '{keyType}' is not supported", Span: span));
+        diagnostics.Add(new SandboxDiagnostic("E-TYPE-MAP-KEY", $"map key type '{keyType.ToDisplayString()}' is not supported", Span: span));
     }
 
     private void CheckKnownType(SandboxType type, SourceSpan span)
     {
         if (!type.IsKnown(declaredOpaqueIdTypes))
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type}'", Span: span));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{type.ToDisplayString()}'", Span: span));
         }
     }
 
@@ -170,7 +170,7 @@ internal sealed class CollectionMapCallAnalyzer(
     {
         if (actual != expected)
         {
-            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected}, got {actual}", Span: span));
+            diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected.ToDisplayString()}, got {actual.ToDisplayString()}", Span: span));
         }
     }
 

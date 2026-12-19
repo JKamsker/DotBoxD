@@ -2,9 +2,14 @@ using System.Net;
 using System.Net.Sockets;
 using DotBoxD.Services.Transport;
 namespace DotBoxD.Transports.Tcp;
-/// <summary>
-/// TCP server transport implementation.
-/// </summary>
+/// <summary>TCP server transport implementation.</summary>
+/// <remarks>
+/// The TCP transport has <b>no authentication and no encryption</b>: any peer that can reach the port gets
+/// cleartext access to every service the host provides. The port-only constructor therefore binds to
+/// <see cref="IPAddress.Loopback"/>. Binding to another interface (e.g. <see cref="IPAddress.Any"/>) is an
+/// explicit choice via <see cref="TcpServerTransport(IPAddress, int)"/>, and then the application must
+/// authenticate peers and run the connection over a trusted network or a TLS tunnel.
+/// </remarks>
 public sealed class TcpServerTransport : IServerTransport
 {
     private readonly IPAddress _address;
@@ -16,29 +21,26 @@ public sealed class TcpServerTransport : IServerTransport
     private int _disposed;
     private int _started;
     private int _freshAcceptStartsForTest;
-    public TcpServerTransport(int port) : this(IPAddress.Any, port) { }
+    /// <summary>
+    /// Listens on the IPv4 loopback interface (<c>127.0.0.1</c>) only. To accept remote connections, pass an
+    /// explicit address to <see cref="TcpServerTransport(IPAddress, int)"/> (see the type remarks).
+    /// </summary>
+    public TcpServerTransport(int port) : this(IPAddress.Loopback, port) { }
+    /// <summary>
+    /// Listens on <paramref name="address"/>. A non-loopback address (e.g. <see cref="IPAddress.Any"/>) exposes
+    /// every provided service to the network unauthenticated and unencrypted (see the type remarks).
+    /// </summary>
     public TcpServerTransport(IPAddress address, int port)
     {
         _address = address ?? throw new ArgumentNullException(nameof(address));
-        _port = EnsurePort(port);
+        _port = TcpListenEndpoint.EnsurePort(port);
     }
+    /// <summary>Listens on the IP literal <paramref name="address"/>; see <see cref="TcpServerTransport(IPAddress, int)"/>.</summary>
     public TcpServerTransport(string address, int port)
     {
-        _address = ParseAddress(address);
-        _port = EnsurePort(port);
+        _address = TcpListenEndpoint.ParseAddress(address);
+        _port = TcpListenEndpoint.EnsurePort(port);
     }
-    private static IPAddress ParseAddress(string address)
-    {
-        if (address == null)
-        {
-            throw new ArgumentNullException(nameof(address));
-        }
-
-        return IPAddress.TryParse(address, out var parsed)
-            ? parsed
-            : throw new ArgumentException("Address must be a valid IP address.", nameof(address));
-    }
-    private static int EnsurePort(int port) => (uint)port <= 65535 ? port : throw new ArgumentOutOfRangeException(nameof(port));
     /// <summary>
     /// Gets the bound endpoint after <see cref="StartAsync"/> succeeds.
     /// </summary>

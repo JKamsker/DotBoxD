@@ -1,14 +1,18 @@
+using System.Diagnostics;
+
 namespace DotBoxD.Services.Protocol;
 
 internal sealed class FrameReadTimeoutSource : IDisposable
 {
     public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MinimumArm = TimeSpan.FromMilliseconds(1);
 
     private CancellationTokenSource? _source;
     private CancellationToken _ownerToken;
     private bool _ownerTokenCanCancel;
     private bool _disposed;
     private int _timeoutArmed;
+    private long _phaseDeadline = long.MaxValue;
 
     public static TimeSpan Resolve(TimeSpan? timeout, string parameterName) =>
         Validate(timeout ?? DefaultIdleTimeout, parameterName);
@@ -30,13 +34,25 @@ internal sealed class FrameReadTimeoutSource : IDisposable
             "Frame read idle timeout must be positive (at most int.MaxValue ms) or Timeout.InfiniteTimeSpan.");
     }
 
-    public async ValueTask<int> ReadAsync(
+    public ValueTask<int> ReadAsync(
         Stream stream,
         Memory<byte> buffer,
         CancellationToken ownerToken,
         TimeSpan timeout)
+        => ReadAsync(stream, buffer, ownerToken, timeout, continuePhase: false);
+
+    /// <summary>
+    /// Reads once under the idle timeout. <paramref name="continuePhase"/> keeps the current phase's total
+    /// deadline (see <see cref="FrameDeadlineMultiplier"/>) instead of starting a new phase.
+    /// </summary>
+    public async ValueTask<int> ReadAsync(
+        Stream stream,
+        Memory<byte> buffer,
+        CancellationToken ownerToken,
+        TimeSpan timeout,
+        bool continuePhase)
     {
-        var readToken = Start(ownerToken, timeout);
+        var readToken = continuePhase && _ownerToken.Equals(ownerToken) ? Rearm(timeout) : Start(ownerToken, timeout);
         try
         {
             var bytesRead = await stream.ReadAsync(buffer, readToken).ConfigureAwait(false);
@@ -57,7 +73,21 @@ internal sealed class FrameReadTimeoutSource : IDisposable
         }
     }
 
+    // The idle timeout restarts after every chunk, so a sender trickling one byte per idle period could hold a
+    // frame buffer (up to the maximum frame size) open forever. Each read phase (length prefix, frame body)
+    // therefore also has a total deadline of this many idle timeouts; rearming after progress never extends it.
+    internal const int FrameDeadlineMultiplier = 4;
+
+    // Starts a read phase: arms the idle timeout and fixes the phase's total deadline.
     public CancellationToken Start(CancellationToken ownerToken, TimeSpan timeout)
+    {
+        _phaseDeadline = timeout == Timeout.InfiniteTimeSpan
+            ? long.MaxValue
+            : Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * FrameDeadlineMultiplier * Stopwatch.Frequency);
+        return Arm(ownerToken, timeout);
+    }
+
+    private CancellationToken Arm(CancellationToken ownerToken, TimeSpan timeout)
     {
         var source = EnsureSource(ownerToken);
 
@@ -78,7 +108,19 @@ internal sealed class FrameReadTimeoutSource : IDisposable
 
     // Start establishes the frame owner. Reusing it here keeps ReadExactAsync's state machine to one
     // token while still returning a replacement token if the cached source had to be recreated.
-    public CancellationToken Rearm(TimeSpan timeout) => Start(_ownerToken, timeout);
+    public CancellationToken Rearm(TimeSpan timeout) => Arm(_ownerToken, WithinPhaseDeadline(timeout));
+
+    private TimeSpan WithinPhaseDeadline(TimeSpan timeout)
+    {
+        var deadline = _phaseDeadline;
+        if (timeout == Timeout.InfiniteTimeSpan || deadline == long.MaxValue)
+        {
+            return timeout;
+        }
+
+        var remaining = TimeSpan.FromSeconds((deadline - Stopwatch.GetTimestamp()) / (double)Stopwatch.Frequency);
+        return remaining <= MinimumArm ? MinimumArm : remaining < timeout ? remaining : timeout;
+    }
 
     public bool IsTimeoutCancellation(CancellationToken ownerToken)
     {
@@ -91,7 +133,8 @@ internal sealed class FrameReadTimeoutSource : IDisposable
     public bool IsCurrentOwnerTimeoutCancellation() => IsTimeoutCancellation(_ownerToken);
 
     public static IOException CreateTimeoutException(TimeSpan timeout) =>
-        new($"Inbound frame read stalled for longer than {timeout} with no data (possible slow-loris peer).");
+        new($"Inbound frame read stalled for longer than {timeout} with no data, or exceeded its total read deadline " +
+            "(possible slow-loris peer).");
 
     public void CancelPendingTimeout()
     {

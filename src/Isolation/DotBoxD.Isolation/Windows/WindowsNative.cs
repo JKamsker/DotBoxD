@@ -30,6 +30,8 @@ internal static class WindowsNative
     internal const uint JobObjectLimitActiveProcess = 0x00000008;
     internal const uint JobObjectLimitJobMemory = 0x00000200;
     internal const uint JobObjectLimitJobTime = 0x00000004;
+    internal const uint JobObjectLimitPriorityClass = 0x00000020;
+    internal const uint BelowNormalPriorityClass = 0x00004000;
 
     // DESKTOP, DISPLAYSETTINGS, EXITWINDOWS, GLOBALATOMS, HANDLES, READCLIPBOARD,
     // SYSTEMPARAMETERS and WRITECLIPBOARD.

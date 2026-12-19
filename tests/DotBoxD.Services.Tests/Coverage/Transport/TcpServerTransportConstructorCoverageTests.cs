@@ -9,13 +9,14 @@ public sealed class TcpServerTransportConstructorCoverageTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task Constructor_PortOnly_BindsOnAnyAddress()
+    public async Task Constructor_PortOnly_BindsToLoopbackOnly()
     {
         await using var server = new TcpServerTransport(0);
         await server.StartAsync().WaitAsync(Timeout);
 
         Assert.NotNull(server.LocalEndpoint);
         Assert.True(server.LocalEndpoint!.Port > 0);
+        Assert.Equal(IPAddress.Loopback, server.LocalEndpoint.Address);
     }
 
     [Fact]

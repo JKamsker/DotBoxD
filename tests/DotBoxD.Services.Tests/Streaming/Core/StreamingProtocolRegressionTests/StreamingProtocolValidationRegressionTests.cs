@@ -78,6 +78,7 @@ public sealed class StreamingProtocolValidationRegressionTests
             },
             (id, type, message, _) => protocolErrors.Add($"{id}:{type}:{message}"),
             dispatchError: static (_, _) => { });
+        inbound.AddDispatcher(new StreamingSvcDispatcher());
         using var frame = MessageFramer.FrameMessage(
             serializer,
             11,

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The authoritative DotArena simulation. Deliberately free of DotBoxD and networking: the host adapts
+       plugin hooks onto IPerkRules, so the rules stay unit-testable and replayable on their own. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotArena.Tests" />
+  </ItemGroup>
+
+</Project>

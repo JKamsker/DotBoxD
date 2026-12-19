@@ -93,11 +93,21 @@ internal static class DangerousReferenceDetector
             return;
         }
 
+        if (value.Length > MaxIdentifierLength)
+        {
+            diagnostics.Add(new SandboxDiagnostic(
+                "E-IR-ID", $"IR identifiers and call names must not be longer than {MaxIdentifierLength} characters", Span: span));
+            return;
+        }
+
         if (IsDangerousReference(value))
         {
             diagnostics.Add(new SandboxDiagnostic("E-IR-CLR-REF", $"forbidden CLR reference '{value}'", Span: span));
         }
     }
+
+    /// <summary>Longest module, function, parameter, local or call name a module may use.</summary>
+    internal const int MaxIdentifierLength = 256;
 
     private static bool ContainsControlCharacter(string value)
     {

@@ -1,4 +1,5 @@
 using DotBoxD.Plugins.Kernel;
+using DotBoxD.Plugins.Runtime;
 
 namespace DotBoxD.Plugins.Indexing;
 
@@ -44,5 +45,9 @@ public sealed partial class EventIndexRegistry
     internal sealed record EventIndexEntry<TEvent>(
         EventIndexMatcher<TEvent> Matcher,
         InstalledKernel Kernel,
-        bool FullyCovered);
+        bool FullyCovered)
+    {
+        // Bounds this plugin kernel's in-flight dispatches; see SubscriptionDeliveryLane.
+        public SubscriptionDeliveryLane Lane { get; } = new();
+    }
 }

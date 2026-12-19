@@ -16,23 +16,31 @@ public sealed class SubscriptionPipelineAllocationTests
         server.Subscriptions.On<Ping>();
         var value = new Ping(42);
 
-        for (var i = 0; i < WarmupIterations; i++)
-        {
-            server.Subscriptions.Publish(value);
-        }
+        PublishMany(server, value, WarmupIterations);
 
+        // Measured per call, publishing allocates nothing. What the window can still catch is the runtime tiering up
+        // the code it runs, which allocates on this thread: the callees are promoted in the background shortly after
+        // warm-up (slower while earlier tests keep the JIT busy), so the window waits for that to finish.
+        Thread.Sleep(TimeSpan.FromSeconds(1));
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
 
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < MeasuredIterations; i++)
-        {
-            server.Subscriptions.Publish(value);
-        }
+        PublishMany(server, value, MeasuredIterations);
 
         var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         Assert.Equal(0, allocated);
+    }
+
+    // Optimized up front, so the measured loop is not itself swapped to optimized code mid-run (on-stack replacement).
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private static void PublishMany(PluginServer server, Ping value, int iterations)
+    {
+        for (var i = 0; i < iterations; i++)
+        {
+            server.Subscriptions.Publish(value);
+        }
     }
 
     private readonly record struct Ping(int Value);

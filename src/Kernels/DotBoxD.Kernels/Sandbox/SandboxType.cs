@@ -228,4 +228,58 @@ public sealed record SandboxType(string Name, IReadOnlyList<SandboxType> Argumen
         return builder.ToString();
     }
 
+    /// <summary>
+    /// The type as text for a message, cut after <paramref name="maxLength"/> characters. Unlike
+    /// <see cref="ToString"/> it never builds more than it returns, so reporting a very large or very deeply
+    /// nested type costs the same as reporting a small one.
+    /// </summary>
+    public string ToDisplayString(int maxLength = 160)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength);
+        var builder = new StringBuilder();
+        AppendDisplay(builder, maxLength, depth: 0);
+        if (builder.Length > maxLength)
+        {
+            // Never cut between the two halves of a surrogate pair: a lone half is not valid text.
+            builder.Length = char.IsHighSurrogate(builder[maxLength - 1]) ? maxLength - 1 : maxLength;
+            builder.Append('…');
+        }
+
+        return builder.ToString();
+    }
+
+    private void AppendDisplay(StringBuilder builder, int maxLength, int depth)
+    {
+        const int MaxDisplayDepth = 32;
+        if (builder.Length > maxLength)
+        {
+            return;
+        }
+
+        if (depth > MaxDisplayDepth)
+        {
+            builder.Append('…');
+            return;
+        }
+
+        builder.Append(Name.AsSpan(0, Math.Min(Name.Length, maxLength + 1)));
+        if (Arguments.Count == 0)
+        {
+            return;
+        }
+
+        builder.Append('<');
+        for (var i = 0; i < Arguments.Count && builder.Length <= maxLength; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            Arguments[i].AppendDisplay(builder, maxLength, depth + 1);
+        }
+
+        builder.Append('>');
+    }
+
 }

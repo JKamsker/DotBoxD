@@ -67,7 +67,7 @@ public interface IInstanceRegistry
 
 `InstanceId` is `Guid.NewGuid().ToString("N")` - opaque and unforgeable enough; not a security boundary on its own (combined with per-connection scope, an attacker on a different connection cannot reach another connection's instances).
 
-**Lifetime.** Default behavior: instances live until the connection closes. A future "explicit release" message type (`MessageType.ReleaseInstance = 0x05`) can be sent by the client when its `SubServiceProxy` is disposed; if not sent (proxy was GC'd without dispose), the instance lingers until disconnect. Reference counting is rejected as out-of-scope - it requires coordinating proxy finalizers across the wire and inviting double-release races.
+**Lifetime.** Default behavior: instances live until the connection closes, and each connection holds at most 1 024 of them. Early release is opt-in per contract: when a sub-service interface extends `IAsyncDisposable` (or `IDisposable`), the generated proxy's `DisposeAsync`/`Dispose` is an ordinary instance call that the dispatcher answers by releasing the instance from the registry (and disposing it). No extra message type is needed. A proxy that is never disposed, or whose interface is not disposable, lingers until disconnect. A contract that hands out many short-lived handles should therefore extend `IAsyncDisposable`. Reference counting is rejected as out-of-scope - it requires coordinating proxy finalizers across the wire and inviting double-release races.
 
 **Where it lives.** One `IInstanceRegistry` per peer (i.e. per duplex `IRpcChannel`). `RpcPeerInboundDispatcher` owns an `InstanceRegistry`, threads it into request processing, and calls `ReleaseAll()` during `StopAsync` when the peer tears down.
 
@@ -208,7 +208,7 @@ The one subtlety: detecting `[RpcService]` on a return type symbol requires walk
 
 - Collections of sub-services (`Task<IList<ISubService>>`, dictionaries, arrays). Emit DBXS004 and refuse.
 - Sub-service interfaces as **parameter** types (bidirectional / callback). Emit DBXS005 and refuse - requires a server-initiated dispatch path that does not exist.
-- Reference counting or distributed GC of instances. Lifetime is "until connection closes" plus the optional explicit-release message.
+- Reference counting or distributed GC of instances. Lifetime is "until connection closes" plus the opt-in release through a disposable sub-service interface.
 - Cross-connection instance sharing. An `InstanceId` from connection A is invisible to connection B by design.
 - Authentication / authorization scoping on sub-service handles. Out of scope; carrier-level auth still applies to the connection.
 - Sub-services returning sub-services arbitrarily deep - supported in principle by recursion of the rules above; no special test plan, just recursion.

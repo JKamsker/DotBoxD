@@ -86,6 +86,9 @@ working together, clone the repo and run the maintained end-to-end sample:
 dotnet run -c Release --project samples/GameServer/Examples.GameServer.Server/Examples.GameServer.Server.csproj
 ```
 
+For an interactive demo, [DotArena](showcases/DotArena/README.md) is a small multiplayer arena game whose perks
+and bots are DotBoxD plugins, with an operator panel that compares per-entity RPC, batched RPC and pushdown live.
+
 ## Three interaction modes
 
 Every plugin interaction is one of three shapes. What differs is where the author's logic runs and
@@ -188,6 +191,7 @@ three trust postures, and the capabilities/bindings model.
 | Filter host events with runtime expressions or saved queries | [Dynamic event queries](docs/design/event-query-vs-pipeline/README.md) |
 | Contribute plugin UI through validated data and kernels | [Sandboxed UI components and runtime](docs/sandboxed-ui.md) · [Avalonia process sample](samples/SandboxedUi/README.md) · [Blazor renderer and host](docs/sandboxed-blazor.md) |
 | See everything working together | [GameServer walkthrough](https://dotboxd.kamsker.at/examples/gameserver-walkthrough/) |
+| Play with it: a multiplayer game whose perks and bots are sandboxed plugins | [DotArena showcase](showcases/DotArena/README.md) |
 | Review the security model | [Sandbox caveats](https://dotboxd.kamsker.at/security/sandbox-caveats/) |
 
 Features that older, removed samples used to demonstrate are tracked in

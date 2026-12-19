@@ -1,0 +1,9 @@
+<Project>
+  <Import Project="..\Directory.Build.props" />
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- Showcase projects sit at different depths; reference framework projects through this root. -->
+    <DotBoxDRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/</DotBoxDRepoRoot>
+  </PropertyGroup>
+</Project>
