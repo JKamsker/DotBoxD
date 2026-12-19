@@ -32,5 +32,28 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
         Assert.False(File.Exists(temporary));
     }
 
+    [Fact]
+    public async Task WildcardFileGrantUsesTheGrantedRootForQuota()
+    {
+        var identity = new PluginIdentity("quota-wildcard", "1");
+        var policy = new CapabilityPolicy(
+            identity,
+            1,
+            [new SharedCapabilityRequest("file.write")],
+            [new SharedCapabilityGrant("file.*", _root.FullName + "/*", ["write"])]);
+        var context = new CapabilityBrokerContext(
+            new CapabilitySession(identity, 1),
+            policy,
+            new CapabilityResourceLimits(MaxStoredFiles: 1));
+        var firstDirectory = Directory.CreateDirectory(Path.Combine(_root.FullName, "one"));
+        var secondDirectory = Directory.CreateDirectory(Path.Combine(_root.FullName, "two"));
+
+        using var broker = new CapabilityStorageBroker(null, null, new CapabilityStorageRootRegistry());
+        await broker.WriteAsync(context, Path.Combine(firstDirectory.FullName, "first.txt"), "a"u8.ToArray(), default);
+
+        await Assert.ThrowsAsync<CapabilityStorageException>(() =>
+            broker.WriteAsync(context, Path.Combine(secondDirectory.FullName, "second.txt"), "b"u8.ToArray(), default).AsTask());
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }

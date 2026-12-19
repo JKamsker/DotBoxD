@@ -1,4 +1,5 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
@@ -61,7 +62,7 @@ internal static class CapabilityStorageQuota
         foreach (var grant in context.Policy.Grants)
         {
             var resource = CapabilityResourcePaths.Normalize(grant.Resource);
-            if (!string.Equals(grant.Id, "file.write", StringComparison.Ordinal) ||
+            if (!CapabilityPattern.Matches(grant.Id, "file.write") ||
                 !resource.EndsWith("/*", StringComparison.Ordinal) ||
                 !grant.IsActive(now) ||
                 !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
