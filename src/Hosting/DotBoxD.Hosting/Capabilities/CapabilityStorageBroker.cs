@@ -77,11 +77,18 @@ public sealed class CapabilityStorageBroker : IDisposable
             }
 
             var canonical = CapabilityStorageRoots.Claim(_roots, context, root);
-            var writeLock = WriteLocks.GetOrAdd(canonical, static _ => new SemaphoreSlim(1, 1));
+            var lockPath = CapabilityStorageQuota.GetReconciliationLockScope(context.Policy, root);
+            var lockCanonical = CapabilityStorageRoots.Canonicalize(lockPath);
+            var writeLock = WriteLocks.GetOrAdd(lockCanonical, static _ => new SemaphoreSlim(1, 1));
             await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using var scope = PinnedDirectory.Pin(root);
+                using var lockScope = PinnedDirectory.Pin(lockPath);
+                EnsureSameRoot(lockScope, lockCanonical);
+                using var cleanupScope = string.Equals(canonical, lockCanonical, CapabilityResourcePaths.PathComparison)
+                    ? null
+                    : PinnedDirectory.Pin(root);
+                var scope = cleanupScope ?? lockScope;
                 EnsureSameRoot(scope, canonical);
                 var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
                 result = new CapabilityStorageReconcileResult(
@@ -168,8 +175,17 @@ public sealed class CapabilityStorageBroker : IDisposable
         {
             // Expiry and revocation are checked again after the lock wait, immediately before use.
             resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
-            using var scope = PinnedDirectory.Pin(scopePath);
-            EnsureSameRoot(scope, scopeKey);
+            using var lockScope = PinnedDirectory.Pin(scopePath);
+            EnsureSameRoot(lockScope, scopeKey);
+            var (accountingPath, accountingIsGrant) = CapabilityStorageQuota.GetAccountingScope(context, resolved);
+            var accountingKey = accountingIsGrant
+                ? CapabilityStorageRoots.Claim(_roots, context, accountingPath)
+                : CapabilityStorageRoots.Canonicalize(accountingPath);
+            using var accountingScope = string.Equals(accountingKey, scopeKey, CapabilityResourcePaths.PathComparison)
+                ? null
+                : PinnedDirectory.Pin(accountingPath);
+            var scope = accountingScope ?? lockScope;
+            EnsureSameRoot(scope, accountingKey);
             using var directory = PinnedDirectory.Pin(resolved.Directory);
             CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot ?? (scopeIsGrant ? scopeKey : null), write: true);
             if (!CapabilityStorageRootRegistry.IsWithinOrEqual(directory.CanonicalPath, scopeKey))
