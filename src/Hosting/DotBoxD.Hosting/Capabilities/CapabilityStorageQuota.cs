@@ -58,13 +58,11 @@ internal static class CapabilityStorageQuota
         var isDirectoryGrant = false;
         // A narrower grant must not create another quota or writer lock inside a granted root.
         var selectedLength = int.MaxValue;
-        var now = DateTimeOffset.UtcNow;
         foreach (var grant in context.Policy.Grants)
         {
             var resource = CapabilityResourcePaths.Normalize(grant.Resource);
             if (!CapabilityPattern.Matches(grant.Id, "file.write") ||
                 !resource.EndsWith("/*", StringComparison.Ordinal) ||
-                !grant.IsActive(now) ||
                 !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
                 !CapabilityResourcePaths.Matches(grant.Resource, path.FullPath) ||
                 !CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory))
@@ -72,6 +70,8 @@ internal static class CapabilityStorageQuota
                 continue;
             }
 
+            // Keep the scope and writer lock stable if a broader grant expires while a write is in
+            // flight. Authorization is still checked separately immediately before the file is used.
             if (directory.Length < selectedLength)
             {
                 scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));

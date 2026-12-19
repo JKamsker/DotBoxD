@@ -70,8 +70,10 @@ internal static class CapabilityStorageRoots
     /// <summary>Collects the outermost writable directory grant roots of a policy.</summary>
     public static IReadOnlyList<string> GetWritableRoots(CapabilityPolicy policy)
     {
+        var now = DateTimeOffset.UtcNow;
         var roots = policy.Grants
             .Where(grant => CapabilityPattern.Matches(grant.Id, "file.write") &&
+                grant.IsActive(now) &&
                 CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal) &&
                 (grant.Actions.Contains("write") || grant.Actions.Contains("*")))
             .Select(grant => CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) ? directory : null)

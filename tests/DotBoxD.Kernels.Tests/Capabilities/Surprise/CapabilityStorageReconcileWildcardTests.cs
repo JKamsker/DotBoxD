@@ -55,5 +55,47 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
             broker.WriteAsync(context, Path.Combine(secondDirectory.FullName, "second.txt"), "b"u8.ToArray(), default).AsTask());
     }
 
+    [Fact]
+    public void ExpiredWildcardGrantStillDefinesTheQuotaScope()
+    {
+        var identity = new PluginIdentity("quota-expired-wildcard", "1");
+        var nested = Directory.CreateDirectory(Path.Combine(_root.FullName, "nested"));
+        var policy = new CapabilityPolicy(
+            identity,
+            1,
+            [new SharedCapabilityRequest("file.write")],
+            [
+                new SharedCapabilityGrant("file.*", _root.FullName + "/*", ["write"], DateTimeOffset.UnixEpoch),
+                new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
+            ]);
+        var context = new CapabilityBrokerContext(new CapabilitySession(identity, 1), policy, new CapabilityResourceLimits());
+        var path = new CapabilityStoragePath(
+            Path.Combine(nested.FullName, "file.txt"), nested.FullName, "file.txt", nested.FullName, IsDirectoryGrant: true);
+
+        var (scope, isDirectoryGrant) = CapabilityStorageQuota.GetQuotaScope(context, path);
+
+        Assert.Equal(Path.TrimEndingDirectorySeparator(_root.FullName), scope);
+        Assert.True(isDirectoryGrant);
+    }
+
+    [Fact]
+    public void ReconcileExcludesExpiredWildcardGrantRoots()
+    {
+        var identity = new PluginIdentity("reconcile-expired-wildcard", "1");
+        var nested = Directory.CreateDirectory(Path.Combine(_root.FullName, "nested"));
+        var policy = new CapabilityPolicy(
+            identity,
+            1,
+            [new SharedCapabilityRequest("file.write")],
+            [
+                new SharedCapabilityGrant("file.*", _root.FullName + "/*", ["write"], DateTimeOffset.UnixEpoch),
+                new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
+            ]);
+
+        var roots = CapabilityStorageRoots.GetWritableRoots(policy);
+
+        Assert.Equal([Path.TrimEndingDirectorySeparator(nested.FullName)], roots);
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }
