@@ -77,9 +77,17 @@ public sealed class WorkerSupervisor
                 await previous.DisposeAsync().ConfigureAwait(false);
             }
         }
-        catch
+        catch (Exception startupFailure)
         {
-            await process.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception cleanupFailure) when (startupFailure is OperationCanceledException canceled)
+            {
+                throw new OperationCanceledException(canceled.Message, cleanupFailure, canceled.CancellationToken);
+            }
+
             throw;
         }
 
