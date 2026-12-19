@@ -247,6 +247,11 @@ Services, Kernels, and Pushdown.
   `DOTNET_USE_POLLING_FILE_WATCHER=1` (overridable in the launch request) so .NET configuration reload polls.
   Workers also start with no realtime priority (a realtime thread is not held back by the CPU quota), no POSIX
   message-queue bytes and at most 1024 pending signals, instead of inheriting the host's limits.
+- **A worker's exit code could be read as 0:** `System.Diagnostics.Process` records "has exited" one statement
+  before it records the exit code, and `WorkerProcess` let several threads ask at once (a caller's wait, the
+  supervisor's own wait, a kill checking `HasExited`). One of them could then read exit code 0 for a worker that
+  failed or was killed, and concurrent waits could hang. `WorkerProcess` now reads the process's state under one
+  lock and its exit code exactly once.
 - **A canceled outbound stream's pump could hang forever:** when the remote side canceled a stream and the call then
   ended, the stream's state was canceled and its credit semaphore disposed back to back. A pump still on its way out
   of the credit wait was dropped from the semaphore's waiter list and then waited for a release that could no longer
