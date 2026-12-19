@@ -97,5 +97,49 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
         Assert.Equal([Path.TrimEndingDirectorySeparator(nested.FullName)], roots);
     }
 
+    [Fact]
+    public async Task ExpiredParentTemporaryDoesNotConsumeActiveNestedQuota()
+    {
+        var identity = new PluginIdentity("quota-expired-parent", "1");
+        var nested = Directory.CreateDirectory(Path.Combine(_root.FullName, "nested"));
+        var policy = new CapabilityPolicy(
+            identity,
+            1,
+            [new SharedCapabilityRequest("file.write")],
+            [
+                new SharedCapabilityGrant("file.*", _root.FullName + "/*", ["write"], DateTimeOffset.UnixEpoch),
+                new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
+            ]);
+        var context = new CapabilityBrokerContext(
+            new CapabilitySession(identity, 1),
+            policy,
+            new CapabilityResourceLimits(MaxStoredFiles: 1));
+        await File.WriteAllBytesAsync(Path.Combine(_root.FullName, CapabilityStoragePathResolver.TemporaryPrefix + "crash"), [1]);
+
+        using var broker = new CapabilityStorageBroker(null, null, new CapabilityStorageRootRegistry());
+        await broker.WriteAsync(context, Path.Combine(nested.FullName, "file.txt"), "a"u8.ToArray(), default);
+
+        Assert.True(File.Exists(Path.Combine(_root.FullName, CapabilityStoragePathResolver.TemporaryPrefix + "crash")));
+    }
+
+    [Fact]
+    public void ReconciliationUsesExpiredParentForItsStableLock()
+    {
+        var identity = new PluginIdentity("reconcile-lock", "1");
+        var nested = Directory.CreateDirectory(Path.Combine(_root.FullName, "nested"));
+        var policy = new CapabilityPolicy(
+            identity,
+            1,
+            [new SharedCapabilityRequest("file.write")],
+            [
+                new SharedCapabilityGrant("file.*", _root.FullName + "/*", ["write"], DateTimeOffset.UnixEpoch),
+                new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
+            ]);
+
+        var lockScope = CapabilityStorageQuota.GetReconciliationLockScope(policy, nested.FullName);
+
+        Assert.Equal(Path.TrimEndingDirectorySeparator(_root.FullName), lockScope);
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }

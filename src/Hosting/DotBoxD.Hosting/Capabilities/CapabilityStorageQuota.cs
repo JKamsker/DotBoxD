@@ -83,6 +83,63 @@ internal static class CapabilityStorageQuota
         return (scope, isDirectoryGrant);
     }
 
+    /// <summary>Returns the active grant scope used for quota accounting.</summary>
+    internal static (string Scope, bool IsDirectoryGrant) GetAccountingScope(
+        CapabilityBrokerContext context, CapabilityStoragePath path)
+    {
+        var scope = path.Directory;
+        var isDirectoryGrant = false;
+        var selectedLength = int.MaxValue;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var grant in context.Policy.Grants)
+        {
+            var resource = CapabilityResourcePaths.Normalize(grant.Resource);
+            if (!grant.IsActive(now) ||
+                !CapabilityPattern.Matches(grant.Id, "file.write") ||
+                !resource.EndsWith("/*", StringComparison.Ordinal) ||
+                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
+                !CapabilityResourcePaths.Matches(grant.Resource, path.FullPath) ||
+                !CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory))
+            {
+                continue;
+            }
+
+            if (directory.Length < selectedLength)
+            {
+                scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+                selectedLength = directory.Length;
+                isDirectoryGrant = true;
+            }
+        }
+
+        return (scope, isDirectoryGrant);
+    }
+
+    /// <summary>Returns the stable lock root covering an active reconciliation root.</summary>
+    internal static string GetReconciliationLockScope(CapabilityPolicy policy, string activeRoot)
+    {
+        var scope = activeRoot;
+        foreach (var grant in policy.Grants)
+        {
+            var resource = CapabilityResourcePaths.Normalize(grant.Resource);
+            if (!CapabilityPattern.Matches(grant.Id, "file.write") ||
+                !resource.EndsWith("/*", StringComparison.Ordinal) ||
+                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
+                !CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) ||
+                !CapabilityStorageRootRegistry.IsWithinOrEqual(activeRoot, directory))
+            {
+                continue;
+            }
+
+            if (directory.Length < scope.Length)
+            {
+                scope = directory;
+            }
+        }
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(scope));
+    }
+
     /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
     internal static (long Bytes, int Files, int Removed) Measure(
         PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
