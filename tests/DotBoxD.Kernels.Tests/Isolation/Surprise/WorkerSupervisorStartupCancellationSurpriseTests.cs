@@ -22,7 +22,8 @@ public sealed class WorkerSupervisorStartupCancellationSurpriseTests
                 supervisor.StartAsync(request, profile, callerCancellation.Token).AsTask());
 
             Assert.NotNull(backend.LaunchedProcess);
-            Assert.Throws<ObjectDisposedException>(() => _ = backend.LaunchedProcess!.HasExited);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+                backend.LaunchedProcess!.WaitForExitAsync().AsTask());
             Assert.Null(supervisor.GetUsage(identity.Id));
         }
         finally
