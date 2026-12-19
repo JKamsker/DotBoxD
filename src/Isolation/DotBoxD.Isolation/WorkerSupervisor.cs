@@ -45,6 +45,8 @@ public sealed class WorkerSupervisor
         var process = await _backend.LaunchAsync(request, profile, startup.Token).ConfigureAwait(false);
         try
         {
+            startup.Token.ThrowIfCancellationRequested();
+
             if (profile.RequireAuthenticatedIpc || request.Session is not null)
             {
                 await process.AuthenticateAsync(
