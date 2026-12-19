@@ -33,7 +33,6 @@ public sealed class PluginServerGeneratePluginServerAttributeIdentitySurpriseTes
                 using System.Threading;
                 using System.Threading.Tasks;
                 using DotBoxD.Abstractions;
-                using DotBoxD.Plugins;
                 using DotBoxD.Services.Attributes;
 
                 namespace Sample.Game
@@ -73,7 +72,7 @@ public sealed class PluginServerGeneratePluginServerAttributeIdentitySurpriseTes
                 {
                     [ForeignMarker::DotBoxD.Abstractions.GeneratePluginServer(
                         Context = typeof(ForeignMarker::DotBoxD.Abstractions.ForeignContext))]
-                    [global::DotBoxD.Abstractions.GeneratePluginServer(Context = typeof(RealContext))]
+                    [GeneratePluginServer(Context = typeof(RealContext))]
                     public partial class RemotePluginServer : Sample.Game.IGameWorld;
 
                     public sealed partial class RealContext;
