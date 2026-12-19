@@ -78,7 +78,14 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public Stream StandardError => _standardError ?? _process.StandardError.BaseStream;
 
-    public bool HasExited => _process.HasExited;
+    public bool HasExited
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _process.HasExited;
+        }
+    }
 
     public async ValueTask<int> WaitForExitAsync(CancellationToken cancellationToken = default)
     {
