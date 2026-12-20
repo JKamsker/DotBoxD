@@ -133,7 +133,7 @@ internal static partial class HostServiceBindingFactory
     }
 
     private static SandboxValue MarshalReturn(object? payload, Type? payloadType)
-        => payloadType is null ? SandboxValue.Unit : KernelRpcMarshaller.ToSandboxValue(payload, payloadType);
+        => payloadType is null ? SandboxValue.Unit : KernelRpcMarshaller.OutboundConverterFor(payloadType)(payload);
 
     private static object?[] ConvertArguments(
         Type[] parameterTypes,

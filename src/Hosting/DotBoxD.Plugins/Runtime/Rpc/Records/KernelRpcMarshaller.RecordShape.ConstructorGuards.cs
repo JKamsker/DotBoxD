@@ -20,6 +20,12 @@ public static partial class KernelRpcMarshaller
                 "or a public constructor matching its public fields.");
         }
 
+        // Both outbound guards (this one and RejectUnreconstructibleOutboundValue) depend only on the type.
+        // When neither can throw, a compiled outbound converter may skip them for every instance.
+        public bool OutboundGuardsAlwaysPass()
+            => (_constructor is not null || HasPublicParameterlessConstructor() || HasConstructorParameterMappedToField()) &&
+               (_recordFactory is not null || !HasReadOnlyField());
+
         private bool HasPublicParameterlessConstructor()
             => _type.IsValueType || _type.GetConstructor(Type.EmptyTypes) is not null;
 
