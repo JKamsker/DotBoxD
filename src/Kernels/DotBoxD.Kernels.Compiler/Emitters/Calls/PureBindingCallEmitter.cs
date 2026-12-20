@@ -158,8 +158,8 @@ internal static class PureBindingCallEmitter
         }
 
         il.Emit(OpCodes.Ldarg_0);
-        EmitSandboxType(il, mapType.Arguments[0]);
-        EmitSandboxType(il, mapType.Arguments[1]);
+        CompiledTypeEmitter.EmitMetered(il, mapType.Arguments[0]);
+        CompiledTypeEmitter.EmitMetered(il, mapType.Arguments[1]);
         il.Emit(OpCodes.Call, Runtime(nameof(Kernels.Runtime.CompiledRuntime.MapEmpty)));
     }
 
@@ -170,8 +170,10 @@ internal static class PureBindingCallEmitter
             throw Unsupported("list.empty requires genericType");
         }
 
+        // Metered: a wide record item type (one TypeScalar per field) would otherwise run past the verifier's
+        // instruction budget between fuel charges and send the whole kernel back to the interpreter.
         il.Emit(OpCodes.Ldarg_0);
-        EmitSandboxType(il, itemType);
+        CompiledTypeEmitter.EmitMetered(il, itemType);
         il.Emit(OpCodes.Call, Runtime(nameof(Kernels.Runtime.CompiledRuntime.ListEmpty)));
     }
 

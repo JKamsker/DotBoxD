@@ -131,6 +131,29 @@ public sealed class CompiledListCollectionTests
         Assert.Equal("ok", Assert.IsType<StringValue>(record.Fields[1]).Value);
     }
 
+    // A wide record item type used to emit one unmetered TypeScalar per field, which the generated-assembly
+    // verifier rejected, silently sending every call back to the interpreter.
+    [Theory]
+    [InlineData("list.empty", "List", "")]
+    [InlineData("map.empty", "Map", "\"String\", ")]
+    public async Task Compiled_empty_collection_of_wide_record_stays_compiled(
+        string call,
+        string collection,
+        string keyType)
+    {
+        var record = $$"""{ "name": "Record", "arguments": [{{string.Join(", ", Enumerable.Repeat("\"I32\"", 16))}}] }""";
+        var collectionType = $$"""{ "name": "{{collection}}", "arguments": [{{keyType}}{{record}}] }""";
+        var genericType = collection == "List" ? record : collectionType;
+        var result = await ExecuteReturnAsync(
+            $$"""{ "call": "{{call}}", "genericType": {{genericType}}, "args": [] }""",
+            collectionType,
+            SandboxPolicyBuilder.Create().Build(),
+            new SandboxExecutionOptions { Mode = ExecutionMode.Compiled, AllowFallbackToInterpreter = false });
+
+        Assert.True(result.Succeeded, result.Error?.SafeMessage);
+        Assert.Equal(ExecutionMode.Compiled, result.ActualMode);
+    }
+
     private static async Task<SandboxExecutionResult> ExecuteListAsync(
         string expression,
         SandboxExecutionOptions options)
