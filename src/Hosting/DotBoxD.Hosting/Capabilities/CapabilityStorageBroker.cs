@@ -69,14 +69,12 @@ public sealed class CapabilityStorageBroker : IDisposable
     {
         ArgumentNullException.ThrowIfNull(context);
         var result = new CapabilityStorageReconcileResult(0, 0, 0);
-        foreach (var root in CapabilityStorageRoots.GetWritableRoots(context.Policy))
+        var roots = CapabilityStorageRoots.GetWritableRoots(context.Policy)
+            .Where(Directory.Exists)
+            .Select(root => (Root: root, Canonical: CapabilityStorageRoots.Claim(_roots, context, root)))
+            .ToArray();
+        foreach (var (root, canonical) in roots)
         {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
-
-            var canonical = CapabilityStorageRoots.Claim(_roots, context, root);
             var writeLock = WriteLocks.GetOrAdd(canonical, static _ => new SemaphoreSlim(1, 1));
             await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
