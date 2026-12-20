@@ -100,6 +100,11 @@ public sealed class LinuxBubblewrapBackend : IWorkerIsolationBackend
             throw new ArgumentOutOfRangeException(nameof(profile), "Worker limits must be positive.");
         }
 
+        if (profile.MaxScratchBytes < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(profile), "MaxScratchBytes must be zero or positive.");
+        }
+
         if (profile.EffectiveMaxCpuTime <= TimeSpan.Zero ||
             profile.EffectiveMaxCpuTime.TotalSeconds > uint.MaxValue ||
             request.EnvironmentVariables.ContainsKey("DOTBOXD_WORKER_AUTH"))

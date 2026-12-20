@@ -10,12 +10,8 @@ namespace DotBoxD.Isolation;
 [SupportedOSPlatform("windows")]
 internal static class WindowsDacl
 {
-    internal const int ReadAndExecute = 0x001200A9;
-    internal const int Modify = 0x001301BF;
-    private const int GenericRead = unchecked((int)0x80000000);
-    private const int GenericWrite = 0x40000000;
-    private const int GenericExecute = 0x20000000;
-    private const int GenericAll = 0x10000000;
+    internal const int ReadAndExecute = WindowsFileRights.ReadAndExecute;
+    internal const int Modify = WindowsFileRights.Modify;
 
     /// <summary>ALL APPLICATION PACKAGES: every standard AppContainer, but not LPAC tokens.</summary>
     internal static readonly SecurityIdentifier AllApplicationPackages = new("S-1-15-2-1");
@@ -128,7 +124,7 @@ internal static class WindowsDacl
                 continue;
             }
 
-            var mask = MapGeneric(ace.AccessMask);
+            var mask = WindowsFileRights.MapGeneric(ace.AccessMask);
             if (ace.AceQualifier == AceQualifier.AccessDenied && (mask & accessMask) != 0)
             {
                 return false;
@@ -141,18 +137,5 @@ internal static class WindowsDacl
         }
 
         return (allowed & accessMask) == accessMask;
-    }
-
-    private static int MapGeneric(int mask)
-    {
-        if ((mask & GenericAll) != 0)
-            mask |= 0x001F01FF;
-        if ((mask & GenericRead) != 0)
-            mask |= 0x00120089;
-        if ((mask & GenericWrite) != 0)
-            mask |= 0x00120116;
-        if ((mask & GenericExecute) != 0)
-            mask |= 0x001200A0;
-        return mask;
     }
 }

@@ -117,10 +117,11 @@ internal static class LinuxWorkerCommand
             }
         }
 
-        yield return "--size";
-        yield return "16777216";
-        yield return "--tmpfs";
-        yield return "/tmp";
+        foreach (var argument in ScratchArguments(profile.MaxScratchBytes, Environment.SystemPageSize))
+        {
+            yield return argument;
+        }
+
         foreach (var (descriptor, mount) in descriptors.Mounts)
         {
             yield return mount.Writable ? "--bind-fd" : "--ro-bind-fd";
@@ -153,6 +154,15 @@ internal static class LinuxWorkerCommand
             yield return argument;
         }
     }
+
+    /// <summary>
+    /// The worker's <c>/tmp</c>: a tmpfs of <see cref="IsolationProfile.MaxScratchBytes"/> (charged to the worker's
+    /// memory cgroup), or an empty read-only one when the cap leaves nothing writable.
+    /// </summary>
+    internal static IReadOnlyList<string> ScratchArguments(long? maxScratchBytes, int pageSize)
+        => ScratchLimit.LinuxTmpfsBytes(maxScratchBytes, pageSize) is { } bytes
+            ? ["--size", bytes.ToString(CultureInfo.InvariantCulture), "--tmpfs", "/tmp"]
+            : ["--tmpfs", "/tmp", "--remount-ro", "/tmp"];
 }
 
 /// <summary>Descriptor numbers handed to bubblewrap. Everything else is closed before it runs.</summary>

@@ -34,6 +34,14 @@ public sealed class WorkerContainmentTests
     }
 
     [Fact]
+    public void Isolated_workers_get_no_writable_storage_by_default()
+    {
+        // IsolationProfile.MaxScratchBytes = 0: a read-only /tmp on Linux and a read-only AppContainer data folder on
+        // Windows, so a worker cannot fill the host's disk. The smoke run proves the workers start that way.
+        Assert.Equal(0, new DotArena.Server.Plugins.Hosting.ArenaLimits().WorkerScratchBytes);
+    }
+
+    [Fact]
     public void Plugin_connections_keep_dotboxds_untrusted_peer_limits()
     {
         // Passing options replaces DotBoxD's plugin profile, so the host derives its options from that profile.

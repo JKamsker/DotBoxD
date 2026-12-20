@@ -316,7 +316,8 @@ to `MaxMemoryBytes`, `memory.swap.max` set to zero, `memory.oom.group` enabled a
 to `MaxProcesses`, which counts bubblewrap's monitor and init too, and every thread: a .NET
 worker needs several dozen. `IsolationProfile.MaxCpus` sets `cpu.max` (the parent must then
 offer the cpu controller); on Windows the same property becomes a Job Object hard rate cap, and
-every Windows worker runs at a fixed below-normal priority class. Without `MaxCpus` a worker
+every Windows worker runs at a fixed below-normal priority class (where the host account may not set a job's
+priority class, the job gets every other limit without it). Without `MaxCpus` a worker
 that spins every thread competes with the host for every core. The syscall filter denies
 inotify, fanotify and POSIX message queues because the kernel charges them to the host user,
 not to the worker's cgroup; workers get `DOTNET_USE_POLLING_FILE_WATCHER=1`. Stop and lifetime expiry kill the whole cgroup, which is removed after exit. Launches
@@ -331,7 +332,14 @@ to a small number or the runtime cannot start on a many-core host. A .NET worker
 about half the address-space limit for its GC heap whatever `DOTNET_GCHeapHardLimit` says and
 8 MiB per thread stack; set `DOTNET_GCRegionRange` and `DOTNET_Thread_DefaultStackSize` (both
 hexadecimal) so the worker keeps address space to grow into. The cgroup does not bound disk usage of writable mounts. Back them with a
-filesystem quota or a size-limited mount. The supervisor starts a
+filesystem quota or a size-limited mount. The worker's own `/tmp` is a tmpfs of `IsolationProfile.MaxScratchBytes`
+(16 MiB when unset, an empty read-only one when 0) and counts toward its memory limit. On Windows the same
+property covers the AppContainer's data folder, the worker's `TEMP`, which Windows creates with full control for the
+package SID: 0 rewrites the DACL of every entry in the profile's package folder so AppContainer SIDs get read and
+execute only, before the worker starts. A positive cap is refused: a file's creator gets whatever access it asks
+for, including DELETE, so a worker could delete a file it holds open with POSIX semantics and keep growing it where
+no measurement of the folder sees it, and NTFS quotas (per owner SID) and size-limited volumes (administrator only)
+do not fit. Unset leaves that folder writable and unbounded. The supervisor starts a
 wall-clock deadline at launch, limits authentication to ten seconds and kills the process tree
 on cancellation or stop. A crash ends the session's transport. The host chooses whether to
 restart, with a new authenticator and lease. Use `StopAsync` or `StopAllAsync` for shutdown.

@@ -37,6 +37,7 @@ public IReadOnlyList<string> ReadPaths => AllowedReadPaths
 public IReadOnlyList<string> WritePaths => AllowedWritePaths
 public LinuxBubblewrapBackend()
 public LinuxBubblewrapBackend(LinuxBubblewrapOptions options)
+public long? MaxScratchBytes { get; init; }
 public sealed class LinuxBubblewrapBackend : IWorkerIsolationBackend
 public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
 public sealed class WorkerAuthenticationException(string message)

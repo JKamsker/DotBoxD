@@ -250,6 +250,14 @@ Services, Kernels, and Pushdown.
   all the machine's processors. **Behavior change:** every Windows worker's Job Object now also fixes its priority
   class at below normal (skipped where the account may not set it). That is a courtesy, not a bound, since a thread
   can still raise its own priority inside the class; `MaxCpus` is the bound.
+- **A worker's own storage can be capped:** new `IsolationProfile.MaxScratchBytes` bounds what an isolated worker
+  can store besides its granted write paths. On Linux it sizes the worker's `/tmp` tmpfs (rounded down to whole
+  pages, still charged to the memory cgroup); 0 gives an empty read-only `/tmp`, and leaving it unset keeps 16 MiB.
+  On Windows it covers the AppContainer's data folder (the worker's `TEMP`, `LOCALAPPDATA` and `APPDATA`), which
+  Windows gives the worker full control of and which nothing bounded before: 0 makes the folder read-only to the
+  worker before it starts, and a positive cap is refused (`IsSupported` is false and the launch throws
+  `WorkerIsolationUnavailableException`), because a host without administrator rights has no way to bound a folder
+  that a hostile worker cannot evade. A cap that cannot be applied fails the launch; unset keeps today's behavior.
 - **Linux workers cannot use up the host account's per-user kernel quotas:** the syscall filter now denies
   `inotify_init`/`inotify_init1`, `fanotify_init` and `mq_open`. These objects are charged to the host user, not to
   the worker's cgroup, so a worker holding a few hundred file watchers left the host user none. **Behavior

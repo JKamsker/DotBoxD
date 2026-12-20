@@ -10,4 +10,7 @@
     <ProjectReference Include="..\..\Capabilities\DotBoxD.Capabilities\DotBoxD.Capabilities.csproj" />
     <ProjectReference Include="../../Services/DotBoxD.Services/DotBoxD.Services.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotBoxD.Kernels.Tests" />
+  </ItemGroup>
 </Project>

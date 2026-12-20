@@ -64,6 +64,8 @@ internal static class Probe
                     return descendant is null ? 1 : 0;
                 case ["crash-host", var stateDirectory, var writable]:
                     return await CrashHost.RunAsync(stateDirectory, writable);
+                case ["fill", var where, var megabytes]:
+                    return Scratch.Fill(where, int.Parse(megabytes, System.Globalization.CultureInfo.InvariantCulture));
                 case ["share", var path, var sid]:
                     return Share(path, new SecurityIdentifier(sid));
                 default:

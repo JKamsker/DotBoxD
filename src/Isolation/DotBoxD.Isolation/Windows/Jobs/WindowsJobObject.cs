@@ -8,9 +8,11 @@ namespace DotBoxD.Isolation;
 /// Job Object that bounds process count, committed memory, UI access, CPU rate and total CPU time. The
 /// kernel enforces the user-mode time limit; a watchdog adds kernel-mode time and terminates the job
 /// once user plus kernel time reaches the limit. Every process in the job also runs in the
-/// below-normal priority class and cannot change it. That keeps an idle or ordinary worker out of the
-/// host's way but is not a bound: a thread may still raise its own priority inside the class, so
-/// only <see cref="IsolationProfile.MaxCpus"/> limits what a hostile worker can take.
+/// below-normal priority class and cannot change it, unless the host account may not set a job's
+/// priority class; the job then gets every other limit without it (<see cref="WindowsJobLimits.Apply"/>).
+/// The class keeps an idle or ordinary worker out of the host's way but is not a bound: a thread may
+/// still raise its own priority inside the class, so only <see cref="IsolationProfile.MaxCpus"/>
+/// limits what a hostile worker can take.
 /// </summary>
 internal sealed class WindowsJobObject : IDisposable
 {
@@ -30,10 +32,20 @@ internal sealed class WindowsJobObject : IDisposable
         _watchdog = new Timer(static state => ((WindowsJobObject)state!).EnforceCpuLimit(), this, interval, interval);
     }
 
-    public static WindowsJobObject Create(IsolationProfile profile)
+    public static WindowsJobObject Create(IsolationProfile profile) => Create(profile, static job => job);
+
+    /// <summary>
+    /// Creates the job, configuring it through <paramref name="intercept"/>'s wrapper around the native calls (tests
+    /// use it to simulate refusals). Nothing is assigned to the job until it is fully configured: a failure closes
+    /// it, which destroys it.
+    /// </summary>
+    internal static WindowsJobObject Create(
+        IsolationProfile profile, Func<IWindowsJobConfigurator, IWindowsJobConfigurator> intercept)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(intercept);
         ValidateLimits(profile);
+        var limits = WindowsJobLimits.For(profile, SystemProcessorCount());
         var handle = WindowsNative.CreateJobObjectW(IntPtr.Zero, null);
         if (handle.IsInvalid)
         {
@@ -43,61 +55,8 @@ internal sealed class WindowsJobObject : IDisposable
 
         try
         {
-            var information = new WindowsNative.JobObjectExtendedLimitInformation
-            {
-                basicLimitInformation = new WindowsNative.JobObjectBasicLimitInformation
-                {
-                    limitFlags = WindowsNative.JobObjectLimitKillOnJobClose |
-                        WindowsNative.JobObjectLimitActiveProcess |
-                        WindowsNative.JobObjectLimitJobMemory |
-                        WindowsNative.JobObjectLimitJobTime |
-                        WindowsNative.JobObjectLimitPriorityClass,
-                    activeProcessLimit = (uint)profile.MaxProcesses,
-                    priorityClass = WindowsNative.BelowNormalPriorityClass,
-                    perJobUserTimeLimit = profile.EffectiveMaxCpuTime.Ticks
-                },
-                jobMemoryLimit = new UIntPtr((ulong)profile.MaxMemoryBytes)
-            };
-            if (!SetLimits(handle, ref information))
-            {
-                var error = Marshal.GetLastWin32Error();
-                if (error != ErrorPrivilegeNotHeld)
-                {
-                    throw new Win32Exception(error, "Unable to configure the worker Job Object.");
-                }
-
-                // The priority class is a courtesy, not a boundary (see the class summary). Where the account may
-                // not set it, the worker still gets every limit that is one.
-                information.basicLimitInformation.limitFlags &= ~WindowsNative.JobObjectLimitPriorityClass;
-                information.basicLimitInformation.priorityClass = 0;
-                if (!SetLimits(handle, ref information))
-                {
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to configure the worker Job Object.");
-                }
-            }
-
-            if (profile.MaxCpus is { } maxCpus)
-            {
-                var rate = new CpuRateControlInformation
-                {
-                    controlFlags = CpuRateControlEnable | CpuRateControlHardCap,
-                    cpuRate = CpuRate(maxCpus, SystemProcessorCount())
-                };
-                if (!SetInformationJobObject(
-                        handle, CpuRateControlInformationClass, ref rate, (uint)Marshal.SizeOf<CpuRateControlInformation>()))
-                {
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to apply the worker CPU rate limit.");
-                }
-            }
-
-            var uiRestrictions = WindowsNative.JobObjectUiLimitAll;
-            if (!WindowsNative.SetInformationJobObject(
-                    handle, WindowsNative.JobObjectBasicUiRestrictionsClass, ref uiRestrictions, sizeof(uint)))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to apply the worker UI restrictions.");
-            }
-
-            return new WindowsJobObject(handle, profile.EffectiveMaxCpuTime);
+            var priorityClass = limits.Apply(intercept(new NativeConfigurator(handle)));
+            return new WindowsJobObject(handle, profile.EffectiveMaxCpuTime) { PriorityClassApplied = priorityClass };
         }
         catch
         {
@@ -105,6 +64,9 @@ internal sealed class WindowsJobObject : IDisposable
             throw;
         }
     }
+
+    /// <summary>False when the account could not set the below-normal priority class and the job runs without it.</summary>
+    internal bool PriorityClassApplied { get; private init; }
 
     public IntPtr Handle => _handle.DangerousGetHandle();
 
@@ -220,22 +182,7 @@ internal sealed class WindowsJobObject : IDisposable
         return false;
     }
 
-    /// <summary>
-    /// The Job Object rate for <paramref name="maxCpus"/> CPUs: hundredths of a percent of all
-    /// <paramref name="processors"/> together, from 1 to 10000.
-    /// </summary>
-    internal static uint CpuRate(double maxCpus, int processors)
-        => (uint)Math.Clamp(Math.Round(maxCpus / Math.Max(1, processors) * 10_000), 1, 10_000);
-
-    private const int ErrorPrivilegeNotHeld = 1314;
     private const ushort AllProcessorGroups = 0xFFFF;
-
-    private static bool SetLimits(WindowsNative.SafeWin32Handle handle, ref WindowsNative.JobObjectExtendedLimitInformation information)
-        => WindowsNative.SetInformationJobObject(
-            handle,
-            WindowsNative.JobObjectExtendedLimitInformationClass,
-            ref information,
-            (uint)Marshal.SizeOf<WindowsNative.JobObjectExtendedLimitInformation>());
 
     // The rate is a share of the whole machine. Environment.ProcessorCount is what this process may use (its
     // affinity, its own job's cap, DOTNET_PROCESSOR_COUNT), which can be far fewer and would make the cap too loose.
@@ -261,6 +208,57 @@ internal sealed class WindowsJobObject : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetInformationJobObject(
         WindowsNative.SafeWin32Handle job, uint informationClass, ref CpuRateControlInformation information, uint informationLength);
+
+    /// <summary>The real SetInformationJobObject calls on one job handle.</summary>
+    private sealed class NativeConfigurator(WindowsNative.SafeWin32Handle handle) : IWindowsJobConfigurator
+    {
+        public int SetExtendedLimits(WindowsJobExtendedLimits limits)
+        {
+            var information = new WindowsNative.JobObjectExtendedLimitInformation
+            {
+                basicLimitInformation = new WindowsNative.JobObjectBasicLimitInformation
+                {
+                    limitFlags = limits.LimitFlags,
+                    activeProcessLimit = limits.ActiveProcessLimit,
+                    priorityClass = limits.PriorityClass,
+                    perJobUserTimeLimit = limits.PerJobUserTimeLimit
+                },
+                jobMemoryLimit = new UIntPtr(limits.JobMemoryLimit)
+            };
+            return Result(WindowsNative.SetInformationJobObject(
+                handle,
+                WindowsNative.JobObjectExtendedLimitInformationClass,
+                ref information,
+                (uint)Marshal.SizeOf<WindowsNative.JobObjectExtendedLimitInformation>()));
+        }
+
+        public int SetCpuRate(uint rate)
+        {
+            var information = new CpuRateControlInformation
+            {
+                controlFlags = CpuRateControlEnable | CpuRateControlHardCap,
+                cpuRate = rate
+            };
+            return Result(SetInformationJobObject(
+                handle, CpuRateControlInformationClass, ref information, (uint)Marshal.SizeOf<CpuRateControlInformation>()));
+        }
+
+        public int SetUiRestrictions(uint restrictions)
+            => Result(WindowsNative.SetInformationJobObject(
+                handle, WindowsNative.JobObjectBasicUiRestrictionsClass, ref restrictions, sizeof(uint)));
+
+        // A failed call always reports an error; ERROR_GEN_FAILURE stands in if it did not, so failure is never 0.
+        private static int Result(bool succeeded)
+        {
+            if (succeeded)
+            {
+                return 0;
+            }
+
+            var error = Marshal.GetLastWin32Error();
+            return error != 0 ? error : 31;
+        }
+    }
 
     private static void ValidateLimits(IsolationProfile profile)
     {

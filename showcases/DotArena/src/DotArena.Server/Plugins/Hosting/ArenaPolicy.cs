@@ -99,6 +99,13 @@ public sealed record ArenaLimits
     public double WorkerMaxCpus { get; init; } = 1;
 
     /// <summary>
+    /// Bytes one isolated worker may store (<c>IsolationProfile.MaxScratchBytes</c>). A plugin worker needs no disk:
+    /// with 0 its <c>/tmp</c> on Linux and its AppContainer data folder (its <c>TEMP</c>) on Windows are read-only to it.
+    /// Windows accepts only 0; a positive value sizes the tmpfs on Linux and makes Windows launches fail.
+    /// </summary>
+    public long WorkerScratchBytes { get; init; }
+
+    /// <summary>
     /// Frames per second the host reads from a worker; past it the host waits before reading on, so the worker is
     /// slowed down. Live play sends under 50; the deliberately chatty per-entity comparison mode sends thousands.
     /// Every frame costs the host a decode and a dispatch, so this bounds what a flood of cheap calls can cost.

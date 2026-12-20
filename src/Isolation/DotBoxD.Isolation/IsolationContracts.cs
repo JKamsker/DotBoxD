@@ -36,6 +36,19 @@ public sealed record IsolationProfile(
     /// </summary>
     public double? MaxCpus { get; init; }
 
+    /// <summary>
+    /// Bytes the worker may store in the sandbox's own scratch space, which is all the writable storage it has
+    /// besides <see cref="AllowedWritePaths"/> (those are the host's to bound). On Linux that is <c>/tmp</c>, a
+    /// tmpfs of this size (rounded down to whole pages, read-only and empty when that leaves nothing) that also
+    /// counts toward <see cref="MaxMemoryBytes"/>. On Windows it is the AppContainer's data folder (the worker's
+    /// <c>TEMP</c>, <c>LOCALAPPDATA</c> and <c>APPDATA</c>): 0 takes away the worker's write access to it, and a
+    /// positive cap is refused, because Windows gives a host without administrator rights no way to bound a
+    /// folder's size that a hostile worker cannot evade. A launch fails if the cap cannot be applied.
+    /// <see langword="null"/> keeps each backend's default: a 16 MiB tmpfs on Linux and a writable, unbounded
+    /// folder on Windows.
+    /// </summary>
+    public long? MaxScratchBytes { get; init; }
+
     public TimeSpan EffectiveMaxLifetime => MaxLifetime ?? TimeSpan.FromMinutes(5);
 
     private static IReadOnlyList<string> SnapshotPaths(IReadOnlyList<string>? paths)

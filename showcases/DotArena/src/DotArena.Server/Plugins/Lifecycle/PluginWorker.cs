@@ -13,8 +13,8 @@ namespace DotArena.Server.Plugins.Lifecycle;
 /// output, opened only after the worker proves the per-launch secret the host put in its environment, so no other
 /// process can connect in its place (there is no named pipe to find or race for).
 /// An isolated worker runs in DotBoxD.Isolation's OS sandbox (a Less Privileged AppContainer in a Job Object on
-/// Windows, bubblewrap in a cgroup on Linux): no network, only the runtime and its own directory, no child
-/// processes, memory and CPU rate capped by the OS. A plain worker is an ordinary child process whose memory the supervisor
+/// Windows, bubblewrap in a cgroup on Linux): no network, only the runtime and its own directory, nowhere to write,
+/// no child processes, memory and CPU rate capped by the OS. A plain worker is an ordinary child process whose memory the supervisor
 /// samples instead.
 /// </summary>
 internal sealed class PluginWorker : IAsyncDisposable
@@ -60,7 +60,8 @@ internal sealed class PluginWorker : IAsyncDisposable
                 MaxLifetime: WorkerLifetime)
             {
                 MaxCpuTime = WorkerLifetime,
-                MaxCpus = limits.WorkerMaxCpus
+                MaxCpus = limits.WorkerMaxCpus,
+                MaxScratchBytes = limits.WorkerScratchBytes
             };
             var request = new WorkerLaunchRequest(
                 session.Identity,

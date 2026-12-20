@@ -108,7 +108,8 @@ internal static class WindowsWorkers
         int maxProcesses = 1,
         TimeSpan? maxCpuTime = null,
         long maxMemoryBytes = 512L * 1024 * 1024,
-        double? maxCpus = null)
+        double? maxCpus = null,
+        long? maxScratchBytes = null)
     {
         var profile = new IsolationProfile("windows-adversarial",
             AllowedReadPaths: readPaths,
@@ -119,7 +120,8 @@ internal static class WindowsWorkers
         {
             RequireAuthenticatedIpc = false,
             MaxCpuTime = maxCpuTime ?? TimeSpan.FromMinutes(1),
-            MaxCpus = maxCpus
+            MaxCpus = maxCpus,
+            MaxScratchBytes = maxScratchBytes
         };
         return new WindowsAppContainerBackend(options ?? new WindowsAppContainerOptions()).LaunchAsync(
             new WorkerLaunchRequest(new PluginIdentity(Guid.NewGuid().ToString("N"), "1"), executable, arguments),
@@ -141,10 +143,12 @@ internal static class WindowsWorkers
         WindowsAppContainerOptions? options = null,
         int maxProcesses = 1,
         TimeSpan? maxCpuTime = null,
-        long maxMemoryBytes = 512L * 1024 * 1024)
+        long maxMemoryBytes = 512L * 1024 * 1024,
+        long? maxScratchBytes = null)
     {
         await using var worker = await LaunchAsync(
-            executable, arguments, readPaths, writePaths, options, maxProcesses, maxCpuTime, maxMemoryBytes);
+            executable, arguments, readPaths, writePaths, options, maxProcesses, maxCpuTime, maxMemoryBytes,
+            maxScratchBytes: maxScratchBytes);
         using var output = new StreamReader(worker.StandardOutput);
         var text = output.ReadToEndAsync();
         var drain = worker.StandardError.CopyToAsync(Stream.Null);
