@@ -108,6 +108,12 @@ public sealed record SandboxAuditEvent(
             return null;
         }
 
+        // Already immutable and null-free: adopt it rather than copying it into a second dictionary.
+        if (fields is BindingAuditFieldMap)
+        {
+            return fields;
+        }
+
         // Validate the owned dictionary rather than enumerating the external source again.
         var snapshot = new Dictionary<string, string>(fields, StringComparer.Ordinal);
         foreach (var field in snapshot)

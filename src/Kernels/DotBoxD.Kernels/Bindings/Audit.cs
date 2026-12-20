@@ -219,7 +219,7 @@ public sealed class InMemoryAuditSink : IAuditSink
            CapabilityMatches(auditEvent, descriptor) &&
            EffectMatches(auditEvent, descriptor) &&
            !string.IsNullOrWhiteSpace(auditEvent.ResourceId) &&
-           HasRequiredFields(auditEvent, moduleHash, policyHash) &&
+           BindingAuditFieldMap.HasRequiredFields(auditEvent.Fields, moduleHash, policyHash) &&
            ResultMatches(auditEvent, success, expectedErrorCode);
 
     private List<SandboxAuditEvent> GetOrCreateEvents()
@@ -274,26 +274,4 @@ public sealed class InMemoryAuditSink : IAuditSink
         => success
             ? auditEvent.ErrorCode is null
             : auditEvent.ErrorCode is not null && auditEvent.ErrorCode == expectedErrorCode;
-
-    private static bool HasRequiredFields(SandboxAuditEvent auditEvent, string moduleHash, string policyHash)
-    {
-        if (auditEvent.Fields is null ||
-            !auditEvent.Fields.TryGetValue("resourceKind", out var resourceKind) ||
-            string.IsNullOrWhiteSpace(resourceKind) ||
-            !auditEvent.Fields.TryGetValue("durationMs", out var durationMs) ||
-            !auditEvent.Fields.TryGetValue("moduleHash", out var auditModuleHash) ||
-            !StringComparer.Ordinal.Equals(auditModuleHash, moduleHash) ||
-            !auditEvent.Fields.TryGetValue("policyHash", out var auditPolicyHash) ||
-            !StringComparer.Ordinal.Equals(auditPolicyHash, policyHash))
-        {
-            return false;
-        }
-
-        return double.TryParse(
-                durationMs,
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var parsed) &&
-            parsed >= 0;
-    }
 }
