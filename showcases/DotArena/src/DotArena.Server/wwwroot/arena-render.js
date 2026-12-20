@@ -39,6 +39,7 @@
     let cssW = 0, cssH = 0, dpr = 1, scale = 1, camX = 0, camY = 0;
     let screen = [];            // [{id, sx, sy}] of drawn dots, used for picking
     let self = null;            // {sx, sy} of own dot on screen
+    const overlays = [];        // client plugins' draw callbacks, see arena.js
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -246,8 +247,20 @@
         drawSelf(me, x, y, now, Math.max(0, me.cd - elapsed));
       }
       drawEffects(now);
+      drawOverlays(pos, now);
       if (me && !me.a) drawDeadOverlay(Math.max(0, me.rs - elapsed));
       S.drawPos = pos;
+    }
+
+    // Plugin overlays get the interpolated world positions of this display frame and a world-to-screen mapping.
+    function drawOverlays(pos, now) {
+      if (!overlays.length) return;
+      const view = { pos, now, theme: C, dotRadius: DOT_R, toScreen: (x, y) => ({ x: sx(x), y: sy(y) }) };
+      for (const fn of overlays) {
+        ctx.save();
+        try { fn(ctx, view); } catch (err) { console.error('[dotarena] client plugin overlay failed', err); }
+        ctx.restore();
+      }
     }
 
     // Nearest drawn dot within maxDist CSS px of (x, y), or null.
@@ -268,7 +281,7 @@
       if (mq.addEventListener) mq.addEventListener('change', onTheme); else if (mq.addListener) mq.addListener(onTheme);
     }
     resize();
-    return { draw, pick, resize, selfScreen: () => self };
+    return { draw, pick, resize, selfScreen: () => self, addOverlay: (fn) => { overlays.push(fn); } };
   }
 
   window.DotArenaRender = { create };

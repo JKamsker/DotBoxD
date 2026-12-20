@@ -31,6 +31,10 @@ comparison.
 - Everyone looks the same. Your own power is the only number you see.
 - Power grows passively by **+2/s**.
 - Click a dot inside your attack range to attack it. Every attack starts a **3 s** cooldown, shown as a ring.
+- Or press **1–9**: each dot that enters your attack range takes the lowest free number and keeps it until it
+  leaves the range or dies. This is a browser-side client plugin (`wwwroot/arena-hotkeys.js`). It registers with
+  `window.DotArenaPlugins.push(fn)` and uses the small API `arena.js` exposes (`attack`, `onFrame`, `onDraw`,
+  `toast`). It sees only what the frame already carries, and the server checks every attack as usual.
 - Combat between attacker power **A** and defender power **D**:
 
 | Outcome | Attacker | Defender |

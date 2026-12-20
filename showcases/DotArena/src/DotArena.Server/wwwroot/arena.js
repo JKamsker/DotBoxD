@@ -27,6 +27,7 @@
     };
     const ui = { connected: false, closed: false, perks: null, wanted: null, wantedAt: 0, perkSig: '', lastFrameAt: 0 };
     const render = window.DotArenaRender.create(canvas, S);
+    const frameHandlers = []; // client plugins' onFrame callbacks, see the end of boot()
 
     const el = (tag, cls, text) => {
       const e = document.createElement(tag);
@@ -258,6 +259,7 @@
       updateHud(now);
       renderPerks(false);
       updateMove();
+      frameHandlers.forEach((fn) => guard(fn));
     }
 
     function onEffect(fx, now, dots) {
@@ -309,12 +311,15 @@
     window.addEventListener('keyup', (e) => { if (held.delete(e.code)) updateMove(); });
     window.addEventListener('blur', () => { held.clear(); touchDir = null; updateMove(); });
 
-    function attackAt(x, y, tolerance) {
-      const id = render.pick(x, y, tolerance);
-      if (!id || !S.cur || !S.cur.me) return;
-      if (!S.cur.me.a) { toast('You are dead — wait for respawn', 'bad'); return; }
+    // Sends an attack on dot `id`. The server still checks range, cooldown and liveness.
+    function attack(id) {
+      if (!id || !S.cur || !S.cur.me) return false;
+      if (!S.cur.me.a) { toast('You are dead — wait for respawn', 'bad'); return false; }
       send({ t: 'attack', id, seq: ++seq });
+      return true;
     }
+
+    function attackAt(x, y, tolerance) { attack(render.pick(x, y, tolerance)); }
 
     const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     let touch = null, mouse = null;
@@ -368,6 +373,25 @@
       updateHud(now);
       requestAnimationFrame(loop);
     }
+
+    // ---- client plugins ----
+    // A client plugin is a script that calls window.DotArenaPlugins.push(fn); fn(api) runs once the client is up,
+    // whichever script loads first. Plugins see only what this page already has: the frames the server sends.
+    // A plugin that throws is logged and skipped; it never stops the game client.
+    function guard(fn, ...args) {
+      try { fn(...args); } catch (err) { console.error('[dotarena] client plugin failed', err); }
+    }
+    const api = {
+      state: S,                                   // read-only: latest frame (S.cur), world size, own id
+      attack,                                     // (id) => whether a request was sent
+      toast,                                      // (text, 'good' | 'warn' | 'bad')
+      onFrame: (fn) => { frameHandlers.push(fn); },  // after every server frame
+      onDraw: (fn) => render.addOverlay(fn),      // (ctx, view) after the dots are drawn, every display frame
+      ignoresKey: (e) => typing(e.target) || e.ctrlKey || e.metaKey || e.altKey
+    };
+    const pending = window.DotArenaPlugins;
+    window.DotArenaPlugins = { push: (...fns) => fns.forEach((fn) => guard(fn, api)) };
+    if (Array.isArray(pending)) pending.forEach((fn) => guard(fn, api));
 
     updateBanner();
     connect();
