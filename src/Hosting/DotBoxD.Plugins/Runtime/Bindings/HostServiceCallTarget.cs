@@ -18,6 +18,7 @@ internal sealed class HostServiceCallTarget
 
     public HostServiceCallTarget(MethodInfo method)
     {
+        _method = method;
         ReturnType = method.ReturnType;
         ParameterTypes = method.GetParameters()
             .Select(static parameter => parameter.ParameterType)
