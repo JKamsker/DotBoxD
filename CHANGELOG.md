@@ -285,6 +285,23 @@ Services, Kernels, and Pushdown.
   `PluginPeerOptions.CreateDefault()` sets 8192 and now also limits response streams to 16 per connection, and
   `WorkerCapabilities.CreatePeerOptions()` sets 256 and the narrowest stream limits. The disconnect does not depend on
   the blocked read returning: the peer runs its teardown itself after closing the channel.
+- **A read loop parked on the inbound byte budget leaves it on teardown:** with `MaxInboundBytes` reached, the read
+  loop waits for handlers to release bytes before it queues the next request. A teardown that does not cancel the read
+  loop (dropping a remote that stopped reading) did not end that wait, so the loop and the frame it held stayed parked
+  until the handlers finished, which for a handler that ignores cancellation was never. Stopping the inbound queue now
+  closes the byte budget, ending the wait the way completing the queue already ended a wait for a queue slot.
+- **Behavior change - the request timeout covers the request write:** `RpcPeerOptions.RequestTimeout` used to start
+  once the request was written, so a call whose write was blocked (queued behind other sends, or to a remote that
+  stopped reading) waited forever. The timeout now covers the whole call, write and response, and the response wait
+  gets only what is left. A write the timeout outlasts is not interrupted (a frame cut off midway would corrupt the
+  connection); the call fails with `ServiceTimeoutException` and a cancel frame is queued behind the write in case it
+  still goes out. Calls with `Timeout.InfiniteTimeSpan` (the plugin profile's default) are unchanged.
+- **Credit and cancel frames for unknown streams count as protocol errors:** these frames name the receiving side's
+  outbound streams, and ones naming no stream were accepted silently, so a remote could send them without limit. A
+  well-behaved remote can still send a few for a stream that just ended (credit it returned before it saw the end, at
+  most one frame per slot of the 4-chunk credit window, and one cancel), so each outbound stream that ends forgives 5
+  such frames, banked up to 5120; past that allowance each one is reported as an "Unknown stream id" protocol error
+  and counts toward `MaxProtocolErrorsPerSecond`. A flood is thus bounded by the streams the remote really ran.
 - **BREAKING - request names are length-limited on the wire:** the MessagePack codec refuses a request whose
   service name, method name or instance id is longer than 1024 UTF-8 bytes, before decoding it. These routing keys
   were decoded ahead of every dispatch limit and held while the request was queued, so a peer could spend a whole

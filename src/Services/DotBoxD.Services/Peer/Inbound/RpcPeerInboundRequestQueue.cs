@@ -87,17 +87,24 @@ internal sealed class RpcPeerInboundRequestQueue
             return InboundEnqueueResult.Dropped;
         }
 
+        bool admitted;
         try
         {
             // Wait for byte-budget headroom before committing the frame to the queue, so peak
             // in-flight inbound memory stays bounded regardless of how many large frames a peer sends.
-            await _byteBudget.AdmitAsync(bytes, ct).ConfigureAwait(false);
+            // StopAsync closes the budget, which ends this wait as completing the channel ends WriteAsync's.
+            admitted = await _byteBudget.AdmitAsync(bytes, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // No ReleaseBytes here: AdmitBytesAsync admits atomically — it increments _inFlightBytes only
-            // immediately before returning, with no await in between — and its sole throw point is the
-            // wait that runs *before* admitting. A cancelled admit therefore reserved nothing to release.
+            admitted = false;
+        }
+
+        if (!admitted)
+        {
+            // No ReleaseBytes here: AdmitAsync admits atomically — it increments _inFlightBytes only
+            // immediately before returning true, with no await in between — and both of its non-admitting
+            // exits (cancellation, a closed budget) run *before* admitting, so they reserved nothing to release.
             _release(inbound);
             return InboundEnqueueResult.ShuttingDown;
         }
@@ -142,6 +149,7 @@ internal sealed class RpcPeerInboundRequestQueue
     {
         _cts?.Cancel();
         _queue.Writer.TryComplete();
+        _byteBudget.Close();
 
         if (_dispatchWorker is not null)
         {
