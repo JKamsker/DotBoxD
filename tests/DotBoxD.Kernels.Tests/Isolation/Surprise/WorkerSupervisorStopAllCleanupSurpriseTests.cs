@@ -47,13 +47,17 @@ public sealed class WorkerSupervisorStopAllCleanupSurpriseTests
 
     private static WorkerProcess CreateWorker(TrackingResource resources)
     {
-        var process = Process.Start(new ProcessStartInfo
+        var isWindows = OperatingSystem.IsWindows();
+        var startInfo = new ProcessStartInfo
         {
-            FileName = "/bin/sh",
-            ArgumentList = { "-c", "sleep 30" },
+            FileName = isWindows ? "cmd.exe" : "/bin/sh",
             UseShellExecute = false,
             CreateNoWindow = true
-        })!;
+        };
+        startInfo.ArgumentList.Add(isWindows ? "/c" : "-c");
+        startInfo.ArgumentList.Add(isWindows ? "ping 127.0.0.1 -n 31 > nul" : "sleep 30");
+
+        var process = Process.Start(startInfo)!;
 
         var constructor = typeof(WorkerProcess).GetConstructor(
             BindingFlags.Instance | BindingFlags.NonPublic,
