@@ -34,6 +34,10 @@
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- Solution builds normally drop Configuration for project references the solution does not
+         list. A smaller solution such as showcases/DotArena/DotArena.slnx would then build the
+         framework in Debug under `-c Release`, and its timings would measure unoptimized code. -->
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
   </PropertyGroup>
 
   <ItemGroup>
