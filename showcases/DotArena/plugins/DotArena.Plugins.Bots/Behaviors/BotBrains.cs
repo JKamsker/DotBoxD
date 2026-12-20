@@ -51,14 +51,21 @@ public static class BotBrains
         return Wander(s.BotId, rng);
     }
 
-    /// <summary>Opportunist: react to combat sightings pushed from the host and pounce on the survivor.</summary>
+    /// <summary>
+    /// Opportunist: react to combat sightings pushed from the host and pounce on the survivor. A sighting is where
+    /// the fight was, up to a few seconds ago, so the bot heads there but strikes only once this round's sensing
+    /// confirms the survivor is alive and in range where it is now (it is this round's target or nearest dot).
+    /// </summary>
     private static BotIntent OpportunistDecide(BotSelection s, SightingBoard sightings, Random rng)
     {
-        if (sightings.Closest(s.SelfX, s.SelfY, maxDistance: 700) is { } sighting)
+        if (sightings.Closest(s.SelfX, s.SelfY, maxDistance: 700, excludeId: s.BotId) is { } sighting)
         {
-            var dist = BotTargeting.DistSq(s.SelfX, s.SelfY, sighting.X, sighting.Y);
-            var attack = s.CooldownReady && dist <= s.AttackRange * s.AttackRange ? sighting.DotId : "";
-            return Toward(s.BotId, s.SelfX, s.SelfY, sighting.X, sighting.Y, attack);
+            var (x, y, confirmed) = sighting.DotId == s.TargetId ? (s.TargetX, s.TargetY, true)
+                : sighting.DotId == s.NearestId ? (s.NearestX, s.NearestY, true)
+                : (sighting.X, sighting.Y, false);
+            var inRange = BotTargeting.DistSq(s.SelfX, s.SelfY, x, y) <= s.AttackRange * s.AttackRange;
+            var attack = confirmed && inRange && s.CooldownReady ? sighting.DotId : "";
+            return Toward(s.BotId, s.SelfX, s.SelfY, x, y, attack);
         }
 
         return CowardDecide(s, rng);

@@ -25,7 +25,12 @@ public sealed class SightingBoard
         }
     }
 
-    public WeakenedSighting? Closest(int x, int y, int maxDistance)
+    /// <summary>
+    /// The fresh sighting closest to (<paramref name="x"/>, <paramref name="y"/>) within
+    /// <paramref name="maxDistance"/>, skipping <paramref name="excludeId"/>: a bot that survived a fight is sighted
+    /// too, and must not pounce on itself.
+    /// </summary>
+    public WeakenedSighting? Closest(int x, int y, int maxDistance, string? excludeId = null)
     {
         lock (_gate)
         {
@@ -37,6 +42,11 @@ public sealed class SightingBoard
                 if (now - entry.At > FreshMilliseconds)
                 {
                     _recent.Remove(id);
+                    continue;
+                }
+
+                if (string.Equals(id, excludeId, StringComparison.Ordinal))
+                {
                     continue;
                 }
 
