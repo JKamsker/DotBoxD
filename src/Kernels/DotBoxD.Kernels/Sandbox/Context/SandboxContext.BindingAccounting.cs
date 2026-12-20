@@ -83,7 +83,7 @@ public sealed partial class SandboxContext : IDisposable
             return;
         }
 
-        Audit.Write(CreateRequiredBindingFailureAudit(descriptor, errorCode));
+        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode));
     }
 
     internal void EnsureRequiredBindingFailureAudit(

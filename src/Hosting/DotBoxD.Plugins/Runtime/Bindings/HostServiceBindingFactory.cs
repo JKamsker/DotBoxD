@@ -141,7 +141,8 @@ internal static partial class HostServiceBindingFactory
     {
         context.Checkpoint();
         var resourceId = firstArgument is string id ? $"entity:{id}" : bindingId;
-        context.Audit.Write(new SandboxAuditEvent(
+        // The event is created for this one write, so the in-memory sink can number it without copying it.
+        OwnedAuditWrites.Write(context.Audit, new SandboxAuditEvent(
             context.RunId,
             "BindingCall",
             startedAt,

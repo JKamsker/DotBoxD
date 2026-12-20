@@ -51,7 +51,10 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
     public long EventsWritten => _destination.EventsWritten;
 
     public void Write(SandboxAuditEvent auditEvent)
-        => _destination.WriteBindingInvocation(this, auditEvent);
+        => _destination.WriteBindingInvocation(this, auditEvent, owned: false);
+
+    internal void WriteOwned(SandboxAuditEvent auditEvent)
+        => _destination.WriteBindingInvocation(this, auditEvent, owned: true);
 
     public bool HasBindingAuditSince(
         BindingDescriptor descriptor,

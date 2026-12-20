@@ -28,6 +28,7 @@ public sealed record SandboxAuditEvent(
     private SandboxErrorCode? _errorCode = RequireTerminalState(Success, ErrorCode, nameof(ErrorCode));
     private long? _bytes = RequireNonNegative(Bytes, nameof(Bytes));
     private IReadOnlyDictionary<string, string>? _fields = CopyFields(Fields);
+    private long _sequenceNumber = SequenceNumber;
 
     public SandboxRunId RunId { get => _runId; init => _runId = value ?? throw new ArgumentNullException(nameof(RunId)); }
     public string Kind { get => _kind; init => _kind = RequireKind(value); }
@@ -54,6 +55,13 @@ public sealed record SandboxAuditEvent(
 
     public long? Bytes { get => _bytes; init => _bytes = RequireNonNegative(value, nameof(Bytes)); }
     public IReadOnlyDictionary<string, string>? Fields { get => _fields; init => _fields = CopyFields(value); }
+    public long SequenceNumber { get => _sequenceNumber; init => _sequenceNumber = value; }
+
+    /// <summary>
+    /// Numbers an event the in-memory sink owns: one framework code created for a single append and that nobody
+    /// else has seen yet. Events from public callers are copied instead, so their instances never change.
+    /// </summary>
+    internal void AssignOwnedSequenceNumber(long sequenceNumber) => _sequenceNumber = sequenceNumber;
 
     private static string RequireKind(string kind)
     {
