@@ -1,4 +1,5 @@
 using DotBoxD.Plugins.Analyzer.Analysis.HookChains;
+using DotBoxD.Plugins.Analyzer.Analysis.InvokeAsync;
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -20,6 +21,11 @@ internal static class MergeableIrMarkedCallReader
 
         MergeableIrMarkedMethodDetector.ThrowIfUnsupportedExtensionReceiver(method, model.Compilation);
         if (MergeableIrMarkedMethodDetector.IsExtensionReceiver(method) || method.IsStatic)
+        {
+            return null;
+        }
+
+        if (InvokeAsyncServerSurface.IsDotBoxDInvokeAsync(method, model.Compilation))
         {
             return null;
         }
