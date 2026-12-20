@@ -170,9 +170,22 @@ public sealed class WorkerSupervisor
             _workers.Clear();
         }
 
+        Exception? firstFailure = null;
         foreach (var process in processes)
         {
-            await process.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                firstFailure ??= exception;
+            }
+        }
+
+        if (firstFailure is not null)
+        {
+            throw firstFailure;
         }
     }
 
