@@ -103,6 +103,9 @@ public sealed partial class InstalledKernel
     /// </summary>
     public object? OwnerId => _ownerId;
 
+    /// <summary>The installing session's <see cref="PluginSession.KernelIdNamespace"/>; <see langword="null"/> is the shared namespace.</summary>
+    public string? KernelIdNamespace => (_ownerId as PluginSession)?.KernelIdNamespace;
+
     internal void RegisterStateSynchronizer(Type stateType, Action synchronize)
         => _liveStateSync.Register(stateType, synchronize);
 

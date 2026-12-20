@@ -118,6 +118,17 @@ public sealed record ArenaLimits
     public int MaxInstallAttemptsPerSession { get; init; } = 32;
 
     /// <summary>
+    /// DotBoxD's own session limits, a backstop to <c>ArenaControlService</c>'s checks, in the given kernel id namespace
+    /// (the plugin's name for a plugin session).
+    /// </summary>
+    public DotBoxD.Plugins.PluginSessionOptions SessionOptions(string? kernelIdNamespace) => new()
+    {
+        MaxOwnedKernels = MaxKernelsPerSession,
+        MaxInstallAttempts = MaxInstallAttemptsPerSession,
+        KernelIdNamespace = kernelIdNamespace
+    };
+
+    /// <summary>
     /// Largest package JSON the host will parse. The real plugins' packages are 2-7 KB; a limit sized to need keeps
     /// validation and compilation of a hostile package cheap.
     /// </summary>

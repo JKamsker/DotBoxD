@@ -34,17 +34,20 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     private PluginSession? _session;
     private PluginServer? _server;
     private Func<RpcPeer, PluginSession, TConnection>? _configure;
+    private PluginSessionOptions? _sessionOptions;
     private int _accepted;
     private int _sessionDisposed;
 
     private PluginConnectionHost(
         string pipeName,
         PluginServer server,
-        Func<RpcPeer, PluginSession, TConnection> configure)
+        Func<RpcPeer, PluginSession, TConnection> configure,
+        PluginSessionOptions? sessionOptions)
     {
         PipeName = pipeName;
         _server = server;
         _configure = configure;
+        _sessionOptions = sessionOptions;
     }
 
     /// <summary>The named pipe the plugin peer dials, or empty when started over a non-pipe transport.</summary>
@@ -78,7 +81,32 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
             server,
             pipeName,
             configure,
-            configurePeer => RpcMessagePackIpc.ListenNamedPipe(pipeName, configurePeer, options ?? PluginPeerOptions.CreateDefault()));
+            configurePeer => RpcMessagePackIpc.ListenNamedPipe(pipeName, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions: null);
+    }
+
+    /// <summary>
+    /// Starts listening on <paramref name="pipeName"/> like
+    /// <see cref="StartAsync(PluginServer, string, Func{RpcPeer, PluginSession, TConnection}, RpcPeerOptions?)"/>, but
+    /// mints the peer's session with <paramref name="sessionOptions"/> (<see cref="PluginServer.CreateSession(PluginSessionOptions)"/>)
+    /// instead of the server's defaults: for example to give this plugin its own
+    /// <see cref="PluginSessionOptions.KernelIdNamespace"/>. The options replace the server's default session options.
+    /// </summary>
+    public static Task<PluginConnectionHost<TConnection>> StartAsync(
+        PluginServer server,
+        string pipeName,
+        PluginSessionOptions sessionOptions,
+        Func<RpcPeer, PluginSession, TConnection> configure,
+        RpcPeerOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pipeName);
+        ArgumentNullException.ThrowIfNull(sessionOptions);
+        return StartCoreAsync(
+            server,
+            pipeName,
+            configure,
+            configurePeer => RpcMessagePackIpc.ListenNamedPipe(pipeName, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions);
     }
 
     /// <summary>
@@ -100,24 +128,49 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
             server,
             pipeName: string.Empty,
             configure,
-            configurePeer => RpcMessagePackIpc.Listen(transport, configurePeer, options ?? PluginPeerOptions.CreateDefault()));
+            configurePeer => RpcMessagePackIpc.Listen(transport, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions: null);
+    }
+
+    /// <summary>
+    /// Starts listening over <paramref name="transport"/> like
+    /// <see cref="StartAsync(PluginServer, IServerTransport, Func{RpcPeer, PluginSession, TConnection}, RpcPeerOptions?)"/>,
+    /// but mints the peer's session with <paramref name="sessionOptions"/> instead of the server's defaults: for example
+    /// to give this plugin its own <see cref="PluginSessionOptions.KernelIdNamespace"/>.
+    /// </summary>
+    public static Task<PluginConnectionHost<TConnection>> StartAsync(
+        PluginServer server,
+        IServerTransport transport,
+        PluginSessionOptions sessionOptions,
+        Func<RpcPeer, PluginSession, TConnection> configure,
+        RpcPeerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(sessionOptions);
+        return StartCoreAsync(
+            server,
+            pipeName: string.Empty,
+            configure,
+            configurePeer => RpcMessagePackIpc.Listen(transport, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions);
     }
 
     private static async Task<PluginConnectionHost<TConnection>> StartCoreAsync(
         PluginServer server,
         string pipeName,
         Func<RpcPeer, PluginSession, TConnection> configure,
-        Func<Action<RpcPeer>, RpcHost> listen)
+        Func<Action<RpcPeer>, RpcHost> listen,
+        PluginSessionOptions? sessionOptions)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(configure);
 
-        using (server.CreateSession())
+        using (sessionOptions is null ? server.CreateSession() : server.CreateSession(sessionOptions))
         {
             // Validate the server before starting transport; the real per-peer session is still minted on accept.
         }
 
-        var self = new PluginConnectionHost<TConnection>(pipeName, server, configure);
+        var self = new PluginConnectionHost<TConnection>(pipeName, server, configure, sessionOptions);
         self._host = listen(self.ConfigurePeer);
         try
         {
@@ -160,7 +213,8 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
         var configure = Interlocked.Exchange(ref _configure, null)!;
         try
         {
-            var session = server.CreateSession();
+            var sessionOptions = Interlocked.Exchange(ref _sessionOptions, null);
+            var session = sessionOptions is null ? server.CreateSession() : server.CreateSession(sessionOptions);
             _session = session;
             peer.Disconnected += (_, _) =>
             {

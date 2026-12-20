@@ -28,6 +28,7 @@ public bool Register<TEvent>( IPluginEventAdapter<TEvent> adapter, InstalledKern
 public bool ResultLocalTerminal { get; init; }
 public bool Succeeded { get; init; }
 public bool TryGet(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
+public bool TryGet(string? kernelIdNamespace, string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
 public bool TryGetOwned(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
 public bool TryGetProjectedPayloadDecoder<TProjected>( out Func<ReadOnlyMemory<byte>, TProjected>? decoder)
 public bool TryResolveErased(string eventName, out IErasedPluginEventAdapter adapter)
@@ -39,6 +40,7 @@ public class HookStage<TEvent, TCurrent, TContext>
 public class ServerExtensionProxy : DispatchProxy
 public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEvent>
 public class SubscriptionStage<TEvent, TCurrent, TContext>
+public const int MaxKernelIdNamespaceLength = 256
 public const string CapabilityId = "host.message.write"
 public const string SendAction = "send"
 public const string SendBindingId = "host.message.send"
@@ -165,6 +167,7 @@ public IDisposable RegisterResult<TContext, TResult>( string subscriptionId, Fun
 public IDisposable RegisterResult<TContext, TResult>( string subscriptionId, Func<TContext, HookContext, TResult> handler) where TResult : struct, IHookResult
 public IEnumerator<InstalledKernel> GetEnumerator() => Snapshot().GetEnumerator()
 public InstalledKernel Get(string pluginId)
+public InstalledKernel Get(string? kernelIdNamespace, string pluginId)
 public InstalledKernel Kernel { get; }
 public int DegreeOfParallelism => _kernels.Length
 public int Int32Value { get; }
@@ -638,6 +641,9 @@ public string? ArtifactHash { get; init; }
 public string? CacheKey { get; init; }
 public string? CallbackSubscriptionId => LocalTerminalIdentity.CallbackSubscriptionId(this)
 public string? CallbackSubscriptionId => Package.CallbackSubscriptionId
+public string? KernelIdNamespace { get; }
+public string? KernelIdNamespace { get; init; }
+public string? KernelIdNamespace => (_ownerId as PluginSession)?.KernelIdNamespace
 public string? MaterializationStatus { get; init; }
 public string? ProjectedType { get; init; }
 public string? ResultType { get; init; }

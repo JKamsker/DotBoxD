@@ -149,6 +149,9 @@ public sealed partial class PluginSupervisor(PluginHostContext host, PluginDefin
                 counters,
                 host.Limits,
                 reason => host.Metrics.Fault(Name, reason)),
+            // The plugin's configured name is its kernel id namespace: another plugin can never take, replace or block
+            // the ids this one installs, even before it first starts.
+            host.Limits.SessionOptions(Name),
             (peer, session) =>
             {
                 host.Owners.Register(session, Name);
@@ -156,7 +159,7 @@ public sealed partial class PluginSupervisor(PluginHostContext host, PluginDefin
                 var wiring = new KernelWiring(
                     host.Server, host.Index, peer.GetPluginEventCallback(), host.Limits.EventPushTimeout,
                     waited => Interlocked.Add(ref counters.HostCallTicks, waited));
-                var control = new ArenaControlService(host.Server, session, Grants, wiring, host.Limits, host.Metrics, host.Owners);
+                var control = new ArenaControlService(host.Server, session, Grants, wiring, host.Limits, host.Metrics);
                 _wiring = wiring;
                 peer.ProvideArenaPluginControlService(control);
                 peer.ProvideArenaWorld(new ArenaWorldAccess(host.Services, () => Grants, countRpc: true));

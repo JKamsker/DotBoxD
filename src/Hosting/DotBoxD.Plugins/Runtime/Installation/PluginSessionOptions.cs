@@ -1,7 +1,7 @@
 namespace DotBoxD.Plugins;
 
 /// <summary>
-/// Install limits for one <see cref="PluginSession"/>. Pass it to
+/// Install limits and the kernel id namespace for one <see cref="PluginSession"/>. Pass it to
 /// <see cref="PluginServer.CreateSession(PluginSessionOptions)"/> for one session, or as the <c>sessionOptions</c>
 /// argument of <c>PluginServer.Create</c> to make it the default for every session the server creates without
 /// explicit options, including sessions minted by helpers such as <c>PluginConnectionHost</c>. Every limit is
@@ -14,8 +14,12 @@ namespace DotBoxD.Plugins;
 /// </remarks>
 public sealed class PluginSessionOptions
 {
+    /// <summary>The longest <see cref="KernelIdNamespace"/> accepted.</summary>
+    public const int MaxKernelIdNamespaceLength = 256;
+
     private readonly int? _maxOwnedKernels;
     private readonly int? _maxInstallAttempts;
+    private readonly string? _kernelIdNamespace;
 
     /// <summary>
     /// Most kernels the session may own at once, or <see langword="null"/> for no limit. An install that would add a
@@ -46,7 +50,35 @@ public sealed class PluginSessionOptions
         init => _maxInstallAttempts = RequireNonNegative(value, nameof(MaxInstallAttempts));
     }
 
+    /// <summary>
+    /// The kernel id namespace of the session, or <see langword="null"/> (the default) for the namespace shared with
+    /// kernels installed directly on the server and with every session that has none. A plugin id names one kernel
+    /// per namespace: a session can neither see, replace nor block a kernel in another namespace, and its own lookups
+    /// (<see cref="PluginSession.TryGetOwned"/>, <see cref="PluginSession.UpdateSettingsAsync"/>,
+    /// <see cref="PluginSession.Uninstall"/>) resolve ids within it. Give each plugin identity its own namespace, chosen
+    /// by the host (for example the plugin's configured name), so a plugin cannot take the ids of a plugin that has not
+    /// installed yet. Host code reaches a namespaced kernel with <see cref="KernelRegistry.TryGet(string?, string, out DotBoxD.Plugins.Kernel.InstalledKernel)"/>.
+    /// Setting it on the server's default options puts every session in one namespace, which isolates nothing.
+    /// </summary>
+    public string? KernelIdNamespace
+    {
+        get => _kernelIdNamespace;
+        init => _kernelIdNamespace = RequireNamespace(value);
+    }
+
     internal bool HasLimits => _maxOwnedKernels is not null || _maxInstallAttempts is not null;
+
+    private static string? RequireNamespace(string? value)
+    {
+        if (value is not null && (value.Length is 0 or > MaxKernelIdNamespaceLength || value.Any(char.IsControl)))
+        {
+            throw new ArgumentException(
+                $"A kernel id namespace must be 1 to {MaxKernelIdNamespaceLength} characters without control characters, or null.",
+                nameof(KernelIdNamespace));
+        }
+
+        return value;
+    }
 
     private static int? RequireNonNegative(int? value, string paramName)
     {

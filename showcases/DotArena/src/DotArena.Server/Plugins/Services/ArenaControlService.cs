@@ -20,8 +20,7 @@ internal sealed class ArenaControlService(
     PluginGrants grants,
     KernelWiring wiring,
     ArenaLimits limits,
-    ArenaMetrics metrics,
-    KernelOwners owners) : IArenaPluginControlService
+    ArenaMetrics metrics) : IArenaPluginControlService
 {
     private readonly TaskCompletionSource _shutdown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly PluginCounters _counters = metrics.For(grants.PluginName);
@@ -237,12 +236,6 @@ internal sealed class ArenaControlService(
                 _kernels.Add(kernel);
             }
         }
-
-        // Only a kernel that was actually installed makes its id this plugin's: a refused package claims nothing.
-        if (kernel is not null)
-        {
-            owners.TryClaimId(kernel.Manifest.PluginId, grants.PluginName);
-        }
     }
 
     // Parses the package and rejects shapes no real plugin needs before validation and compilation spend time on it.
@@ -255,9 +248,7 @@ internal sealed class ArenaControlService(
                 ? $"package declares more than {limits.MaxLiveSettingsPerPackage} live settings"
                 : package.Manifest.PluginId is not { Length: > 0 and <= 128 }
                     ? "its kernel id is empty or longer than 128 characters"
-                    : !owners.MayInstall(package.Manifest.PluginId, grants.PluginName)
-                        ? "its kernel id is not available to this plugin"
-                        : null;
+                    : null;
         if (rejection is not null)
         {
             metrics.Deny(grants.PluginName, "install " + kind, rejection);

@@ -4,6 +4,9 @@ using DotArena.Server.Operator;
 using DotArena.Server.Plugins.Hosting;
 using DotArena.Server.Plugins.Services;
 using DotArena.Server.Plugins.State;
+using DotBoxD.Kernels;
+using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Plugins;
 using DotBoxD.Plugins.Indexing;
 
@@ -90,28 +93,30 @@ public sealed class HostHardeningTests
         Assert.DoesNotContain(log.Snapshot(), line => line.Any(c => char.IsControl(c) || c == '\u202E'));
     }
 
-    // DotBoxD refuses a kernel id another live session holds. Without a lasting owner, a plugin could install under
-    // another plugin's ids while that plugin restarts, and every install of its next start would fail.
+    // Each plugin's session gets its own kernel id namespace, its configured name, so a plugin that starts first cannot
+    // take the ids of one that has not installed yet: both sessions install the same id without meeting.
     [Fact]
-    public void A_kernel_id_belongs_to_the_plugin_that_first_installed_it()
+    public async Task Each_plugin_installs_in_its_own_kernel_id_namespace()
     {
+        var limits = new ArenaLimits();
+        using var server = PluginServer.Create(sessionOptions: limits.SessionOptions(kernelIdNamespace: null));
         var owners = new KernelOwners();
+        using var squatter = server.CreateSession(limits.SessionOptions("bots"));
+        using var owner = server.CreateSession(limits.SessionOptions("perks"));
+        owners.Register(squatter, "bots");
+        owners.Register(owner, "perks");
+        var package = ExtensionPackage();
 
-        // Asking whether an id is available claims nothing: only an install that succeeded does.
-        Assert.True(owners.MayInstall("perks.armor", "bots"));
-        Assert.True(owners.TryClaimId("perks.armor", "perks"));
-        Assert.False(owners.MayInstall("perks.armor", "bots"));
-        Assert.True(owners.MayInstall("perks.armor", "perks"));
-        Assert.True(owners.TryClaimId("perks.armor", "perks"));
-        Assert.False(owners.TryClaimId("perks.armor", "bots"));
-        for (var i = 0; i < KernelOwners.MaxKernelIdsPerPlugin; i++)
-        {
-            owners.TryClaimId("spam-" + i, "bots");
-        }
+        var taken = await squatter.InstallServerExtensionAsync(package);
+        var installed = await owner.InstallServerExtensionAsync(package);
 
-        Assert.False(owners.TryClaimId("one-more", "bots"));
-        Assert.False(owners.MayInstall("one-more", "bots"));
-        Assert.True(owners.TryClaimId("perks.speed", "perks"));
+        Assert.Equal(limits.MaxKernelsPerSession, limits.SessionOptions("perks").MaxOwnedKernels);
+        Assert.Equal(limits.MaxInstallAttemptsPerSession, limits.SessionOptions("perks").MaxInstallAttempts);
+        Assert.False(taken.IsRevoked);
+        Assert.Equal("perks", owners.NameOf(installed));
+        Assert.True(owner.TryGetOwned(package.Manifest.PluginId, out var mine));
+        Assert.Same(installed, mine);
+        Assert.Same(taken, server.Kernels.Get("bots", package.Manifest.PluginId));
     }
 
     // Cleanup removes what a plugin registered while its connection is still being torn down, so a call that is
@@ -174,6 +179,20 @@ public sealed class HostHardeningTests
         // The four pushes waited at the same time: the plugin is charged for that time once, not four times.
         Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(0, Interlocked.Read(ref waited)), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(150));
         Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(started), TimeSpan.Zero, TimeSpan.FromMilliseconds(40));
+    }
+
+    // A one-function server extension, the smallest package a session can install without registered events.
+    private static PluginPackage ExtensionPackage()
+    {
+        var span = new SourceSpan(1, 1);
+        var function = new SandboxFunction(
+            "Echo", IsEntrypoint: true, [new Parameter("x", SandboxType.I32)], SandboxType.I32,
+            [new ReturnStatement(new VariableExpression("x", span), span)]);
+        var module = new SandboxModule(
+            "echo", SemVersion.One, SemVersion.One, [], [function],
+            new Dictionary<string, string> { ["pluginId"] = "echo", ["kernel"] = "EchoKernel" });
+        var manifest = new PluginManifest("echo", "IEcho", ExecutionMode.Auto, ["Cpu"], [], []) { RpcEntrypoint = "Echo" };
+        return PluginPackage.Create(manifest, module, new KernelEntrypoints("Echo", "Echo"));
     }
 
     private static ArenaRegistryService Registry(ServerFixture fixture, string plugin, params string[] capabilities)

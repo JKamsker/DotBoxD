@@ -277,7 +277,7 @@ can only degrade its own features, and one that keeps overusing the host is stop
 | Taking over another plugin's perk or bot behavior while that plugin restarts or races it at startup | A perk id or behavior name belongs to one plugin for the host's lifetime (`Plugins/State/NameClaims.cs`). It is never released when the plugin stops, crashes or is quarantined, and the built-in ids are reserved in configuration (`DotArena:Plugins[].Perks` / `Behaviors`) before any plugin connects. Without this, the newcomer would inherit the operator's approval, the players who equipped the perk, its UI panel and the bots spawned for the behavior. |
 | A perk hook that waits on the plugin process (`RegisterLocal` / `RunLocal` on a hook) | Rejected at install. Hooks must be fully sandboxed because the tick must never wait for a plugin. |
 | An expensive subscription filter, or a plugin that never answers its `RunLocal` pushes | 50 k fuel and 50 ms per filter run. Each push times out after 2 s. DotBoxD delivers one event to every plugin's handlers in turn, so after a push times out the host does not wait for that plugin again for 5 s (its events are dropped, `Plugins/Hosting/KernelWiring.cs`), and three such incidents quarantine it. The time a plugin takes to answer pushes also counts as host time for its cost guard, so one that answers every push just inside the deadline is stopped within seconds. DotBoxD also keeps at most 64 deliveries in flight per subscription and drops the rest for that plugin only (`SubscriptionOverflowException`). |
-| Installing kernels under another plugin's kernel ids while it is stopped or restarting, so its next start fails | A kernel id belongs to the first plugin that successfully installs a kernel under it, for the host's lifetime (`Plugins/Hosting/KernelOwners.cs`), at most 64 ids per plugin. A plugin that has installed its kernels once keeps its ids across its own restarts. See the known limits for a plugin that gets there first. |
+| Installing kernels under another plugin's kernel ids, so its installs fail (whether it is running, restarting or not started yet) | Each plugin's session gets its own kernel id namespace, its configured name (DotBoxD's `PluginSessionOptions.KernelIdNamespace`). A kernel id names one kernel per namespace, so another plugin's kernels never meet this plugin's ids, whichever plugin installs first. Plugin names must be unique; the host refuses to start otherwise. |
 | Heavy pushdown calls in parallel | 5 M fuel and 2 s per run, arguments of at most 64 KB checked before decoding. At most 2 runs per plugin at once, at most 8 concurrent requests and 8 MB of buffered requests per connection. |
 | Calling often instead of calling heavily | A cost guard (`Plugins/Lifecycle/PluginCostGuard.cs`) sums, every second, the sandbox time and failed runs of the plugin's kernels (`InstalledKernel.Usage`), the host time of its installs, and the host time spent serving its direct world calls. After 3 seconds in a row over 500 ms or 100 failures, or more than 3 s in any 10 s (so resting a second between bursts does not reset anything), the plugin is stopped and shown as **Quarantined**. Calls that fail, or that the host refused (no capability, over a rate limit), count as failed runs, so a plugin cannot keep the host busy for free with calls that only fail. Only the bot plugin answering an operator-requested comparison is exempt, and only during that comparison's own pause. |
 | Installing many kernels or huge packages | Limits sized to what the real plugins need: at most 12 kernels and 8 hooks per session, 32 install attempts counting failed ones, 32 K characters and 32 functions per package (the real packages are 2-7 KB with 1-2 functions). |
@@ -324,11 +324,6 @@ Known remaining limits:
 - The page sets no Content-Security-Policy. Plugin text reaches the browser only as text nodes and fixed
   attributes, so there is no known injection path for a policy to stop, but the operator token (kept in
   `sessionStorage`) shares the page's origin with plugin panels.
-- Kernel ids are first come, first served. Plugins start one after another, so a hostile plugin that starts
-  earlier can install valid kernels under the ids of a plugin that has not installed its own yet in this host
-  lifetime, and that plugin's installs are then refused until the host restarts. Protecting a plugin against the
-  ones started before it needs per-plugin id namespaces in DotBoxD's kernel registry, which it does not have yet.
-
 - RPC arguments are still decoded before the host's capability checks run. DotBoxD's element budget (64K per
   request on plugin connections) and the host's read pacing bound what that decode can cost.
 - The same element budget now also covers a plugin's answers to calls the host makes into it and each item of a
@@ -393,6 +388,9 @@ plain framework API:
   compiled code outside the shared cache; the host's execution mode always wins over the package's.
 - **Live settings could hold arbitrary data.** String values are capped by the policy's `MaxStringLength`, and a
   package declares at most 64 live settings.
+- **Kernel ids were one namespace for every plugin.** A plugin that started first could install under another
+  plugin's ids and block its installs. `PluginSessionOptions.KernelIdNamespace` gives each session its own namespace;
+  DotArena uses the plugin's name.
 
 Not included: a recorded GIF or video, and a Linux CI run of the end-to-end smoke (unit tests run on both
 OSes).

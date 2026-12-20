@@ -205,6 +205,16 @@ Services, Kernels, and Pushdown.
   Both limits are off by default. Before, a host that exposed install over RPC let a plugin install kernels under
   as many ids as it liked. The session's bookkeeping after each install also no longer copies the whole server
   registry; it checks only that session's own install ids.
+- **Per-plugin kernel id namespaces:** `PluginSessionOptions.KernelIdNamespace` gives a session its own kernel id
+  namespace, chosen by the host. A plugin id names one kernel per namespace, so sessions in different namespaces
+  install the same ids without meeting, and a plugin that installs first can no longer take (and block) the ids of a
+  plugin that has not installed yet. A session's own lookups (`TryGetOwned`, `UpdateSettingsAsync`, `Uninstall`)
+  resolve ids within its namespace; host code reaches a namespaced kernel with the new
+  `KernelRegistry.Get(namespace, id)` / `TryGet(namespace, id, out kernel)` and reads `InstalledKernel.KernelIdNamespace`.
+  `KernelRegistry.Get(id)` / `TryGet(id)` still resolve the shared (`null`) namespace first and otherwise only an id
+  that a single namespace holds. Within one namespace an id another session holds is still refused (`DBXK060`).
+  `PluginConnectionHost.StartAsync` gains overloads that take the `PluginSessionOptions` for the connection's session.
+  Off by default: without a namespace every session shares one, as before.
 - **Remote error text is bounded:** the message and type of an error a remote peer reports (a failed call, a failed
   stream) are cut to 256 characters before they become a `RemoteServiceException`, the same cut this peer applies
   to the errors it sends. A peer can no longer push megabytes of text into the host's exceptions, logs and traces.

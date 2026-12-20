@@ -93,7 +93,7 @@ public sealed partial class PluginServer
             RemoveKernelReferences(replaced);
         }
 
-        ClearServerExtensionRegistrations(package.Manifest.PluginId);
+        ClearServerExtensionRegistrations(kernel);
         ThrowIfDisposedAfterRegistration(kernel);
         return kernel;
     }
@@ -179,7 +179,7 @@ public sealed partial class PluginServer
         }
 
         RemoveKernelReferences(removed);
-        ClearServerExtensionRegistrations(removed.Manifest.PluginId);
+        ClearServerExtensionRegistrations(removed);
     }
 
     /// <summary>
@@ -223,7 +223,7 @@ public sealed partial class PluginServer
     private void DetachReplacedKernel(InstalledKernel replaced)
     {
         RemoveKernelReferences(replaced);
-        ClearServerExtensionRegistrations(replaced.Manifest.PluginId);
+        ClearServerExtensionRegistrations(replaced);
     }
 
     // Dispose flips _disposed under _lifecycleGate before snapshotting the registry, so a kernel registered before

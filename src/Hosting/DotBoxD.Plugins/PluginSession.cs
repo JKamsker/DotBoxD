@@ -31,7 +31,15 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
         _server = server;
         CapabilitySession = capabilitySession;
         _limiter = options is { HasLimits: true } ? new PluginSessionInstallLimiter(options) : null;
+        KernelIdNamespace = options?.KernelIdNamespace;
     }
+
+    /// <summary>
+    /// The kernel id namespace the host gave this session (<see cref="PluginSessionOptions.KernelIdNamespace"/>), or
+    /// <see langword="null"/> for the shared namespace. Every plugin id this session installs, reads, updates or
+    /// uninstalls is resolved within it.
+    /// </summary>
+    public string? KernelIdNamespace { get; }
 
     /// <summary>
     /// Host-owned capability session bound by <see cref="PluginServer.CreateSession(DotBoxD.Capabilities.CapabilitySession)"/>,
@@ -65,7 +73,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
         try
         {
             ThrowIfDisposed();
-            if (!_server.Kernels.TryGet(pluginId, out var ownedKernel) ||
+            if (!_server.Kernels.TryGet(KernelIdNamespace, pluginId, out var ownedKernel) ||
                 !ReferenceEquals(ownedKernel.OwnerId, this) ||
                 !_ownedInstallIds.Contains(ownedKernel.InstallId))
             {
@@ -103,7 +111,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(pluginId);
         _server.ThrowIfDisposed();
         if (Volatile.Read(ref _disposed) == 0 &&
-            _server.Kernels.TryGet(pluginId, out var owned) &&
+            _server.Kernels.TryGet(KernelIdNamespace, pluginId, out var owned) &&
             ReferenceEquals(owned.OwnerId, this) &&
             Volatile.Read(ref _ownedSnapshot).Contains(owned.InstallId))
         {
@@ -123,7 +131,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
         try
         {
             ThrowIfDisposed();
-            if (!_server.Kernels.TryGet(pluginId, out var kernel) ||
+            if (!_server.Kernels.TryGet(KernelIdNamespace, pluginId, out var kernel) ||
                 !ReferenceEquals(kernel.OwnerId, this) ||
                 !_ownedInstallIds.Remove(kernel.InstallId))
             {
@@ -192,7 +200,7 @@ public sealed partial class PluginSession : IDisposable, IAsyncDisposable
                manifest.Subscriptions is { } subscriptions &&
                !subscriptions.Any(static subscription => subscription is null) &&
                !LocalTerminalIdentity.IsLocalTerminal(manifest) &&
-               _server.Kernels.TryGetCurrent(pluginId, out var current) &&
+               _server.Kernels.TryGetCurrent(KernelIdNamespace, pluginId, out var current) &&
                ReferenceEquals(current.OwnerId, this) &&
                _ownedInstallIds.Contains(current.InstallId);
     }

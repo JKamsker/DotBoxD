@@ -21,12 +21,19 @@ public sealed class ArenaRuntime : IAsyncDisposable
     public ArenaRuntime(ArenaConfig config, DotArenaOptions options)
     {
         Options = options;
-        // First, before anything that needs disposing: a machine without the required sandbox fails here.
+        var plugins = options.EffectivePlugins();
+        // A plugin's name is its identity: its grants, its reserved perks and behaviors, and its kernel id namespace.
+        if (plugins.Any(p => p.Name is not { Length: > 0 and <= 64 }) ||
+            plugins.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != plugins.Count)
+        {
+            throw new InvalidOperationException("Every configured plugin needs a unique name of 1 to 64 characters.");
+        }
+
+        // Before anything that needs disposing: a machine without the required sandbox fails here.
         Isolation = WorkerIsolation.Create(options.WorkerIsolation);
         Metrics = new ArenaMetrics();
         Gate = new SimulationGate();
         Hints = new ScanHints();
-        var plugins = options.EffectivePlugins();
         Perks = new PerkCatalog(options.ApprovedPerks, plugins.SelectMany(p => p.Perks.Select(id => KeyValuePair.Create(id, p.Name))));
         Panels = new UiPanelRegistry(Perks);
         Limits = new ArenaLimits();
@@ -52,11 +59,7 @@ public sealed class ArenaRuntime : IAsyncDisposable
                 (f.Kernel is { } kernel && Owners.NameOf(kernel) is { } owner ? owner : "host") + " result hook " + f.EventType.Name,
                 f.Exception.Message),
             // ArenaControlService enforces these first with its own messages; the framework limits are the backstop.
-            sessionOptions: new PluginSessionOptions
-            {
-                MaxOwnedKernels = Limits.MaxKernelsPerSession,
-                MaxInstallAttempts = Limits.MaxInstallAttemptsPerSession
-            });
+            sessionOptions: Limits.SessionOptions(kernelIdNamespace: null));
         KernelWiring.RegisterEvents(Server);
         perkRules.Attach(Server, Owners);
 
