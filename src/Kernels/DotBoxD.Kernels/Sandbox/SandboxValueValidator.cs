@@ -38,6 +38,11 @@ public static class SandboxValueValidator
             throw Error(errorCode, message);
         }
 
+        if (SandboxFlatValueValidator.TryRequire(value, expectedType, errorCode, message))
+        {
+            return;
+        }
+
         var state = SandboxTraversalState<Frame>.Rent();
         var active = state.Active;
         var stack = state.Stack;
