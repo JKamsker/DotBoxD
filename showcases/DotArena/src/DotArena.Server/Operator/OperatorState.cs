@@ -47,7 +47,8 @@ public sealed class OperatorState(ArenaRuntime runtime)
                 ticks = runtime.Metrics.Ticks(TimeSpan.FromSeconds(10)),
                 targetTickRate = runtime.World.Config.TickRate,
                 rates,
-                totals = new { attacks, kills, rejections = m.Rejections, clientFrames = m.ClientFrames, clientBytes = m.ClientBytes },
+                totals = new { attacks, kills, rejections = m.Rejections.Total, clientFrames = m.ClientFrames, clientBytes = m.ClientBytes },
+                rejections = m.Rejections.Snapshot(),
                 perkHooks = new
                 {
                     statCalls = m.PerkStatCalls,

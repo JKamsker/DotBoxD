@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using DotArena.Contracts.Events;
+using DotArena.Server.Operator;
 
 namespace DotArena.Server.Game;
 
@@ -90,8 +91,8 @@ public sealed class GameLoop(ArenaRuntime runtime)
                     var spawn = new DotSpawnedEvent(spawned.DotId, spawned.X, spawned.Y, result.Tick);
                     runtime.Server.Subscriptions.Publish(spawn, ct);
                     break;
-                case AttackRejected:
-                    Interlocked.Increment(ref metrics.Rejections);
+                case AttackRejected rejected:
+                    metrics.Rejections.Record(RejectingActor(rejected.ActorId), rejected.Reason);
                     break;
                 case PerkFault fault:
                     Interlocked.Increment(ref metrics.PerkFaults);
@@ -100,5 +101,16 @@ public sealed class GameLoop(ArenaRuntime runtime)
                     break;
             }
         }
+    }
+
+    private string RejectingActor(string actorId)
+    {
+        if (!runtime.World.Snapshot.TryGet(actorId, out var actor))
+        {
+            return RejectionCounts.ActorLabel(null, null);
+        }
+
+        var behavior = actor.Kind == DotKind.PluginBot ? runtime.Bots.BehaviorOf(actorId) : null;
+        return RejectionCounts.ActorLabel(actor.Kind, behavior);
     }
 }

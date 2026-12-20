@@ -198,7 +198,8 @@
       ['Max', fix(t.maxMs, 2) + ' ms']
     ])]);
 
-    setChildren(body('rates'), JSON.stringify([r, tot]), () => [
+    const rej = s.rejections || {};
+    setChildren(body('rates'), JSON.stringify([r, tot, rej]), () => [
       kv([
         ['Attacks', fix(r.attacksPerSec, 1) + ' /s'],
         ['Kills', fix(r.killsPerSec, 1) + ' /s'],
@@ -208,7 +209,9 @@
       kv([
         ['Attacks', int(tot.attacks)], ['Kills', int(tot.kills)], ['Rejected attacks', int(tot.rejections)],
         ['Client frames sent', int(tot.clientFrames)], ['Client bytes sent', bytes(tot.clientBytes)]
-      ])
+      ]),
+      el('h3', null, 'Rejected attacks by actor and reason'),
+      rejectionTable(rej)
     ]);
 
     setChildren(body('hooks'), JSON.stringify(ph), () => [kv([
@@ -234,6 +237,18 @@
     renderComparison(s.comparison);
     renderLog(list('lifecycle'), s.lifecycle, 'no events yet');
     renderLog(list('pluginLog'), s.pluginLog, 'no plugin output yet');
+  }
+
+  // Rows: actor kind (bots split by behavior). Columns: only the reasons that occurred.
+  function rejectionTable(rej) {
+    const reasons = Array.isArray(rej.reasons) ? rej.reasons : [], rows = Array.isArray(rej.byActor) ? rej.byActor : [];
+    if (!rows.length) return el('p', 'empty', 'No rejected attacks yet.');
+    const reasonLabel = (s) => String(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+    const head = ['Actor', 'Total'].concat(reasons.map(reasonLabel));
+    const numeric = head.map((_, i) => i > 0);
+    const wrap = el('div', 'table-wrap');
+    wrap.append(table(head, rows.map((a) => [a.actor, int(a.total)].concat((a.counts || []).map(int))), numeric));
+    return wrap;
   }
 
   function renderLog(ul, lines, emptyText) {

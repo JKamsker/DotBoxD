@@ -113,6 +113,15 @@ public sealed partial class BotDirector(
         }
     }
 
+    /// <summary>The behavior a bot was spawned for, or null if <paramref name="botId"/> is not a current bot.</summary>
+    public string? BehaviorOf(string botId)
+    {
+        lock (_gate)
+        {
+            return _bots.TryGetValue(botId, out var bot) ? bot.Behavior : null;
+        }
+    }
+
     public bool Owns(string owner, string botId)
     {
         lock (_gate)

@@ -24,7 +24,7 @@ public sealed class ArenaMetrics
 
     public long Attacks;
     public long Kills;
-    public long Rejections;
+    public RejectionCounts Rejections { get; } = new();
     public long PerkStatCalls;
     public long PerkCombatCalls;
     public long PerkHookTicks;
