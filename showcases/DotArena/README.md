@@ -308,7 +308,7 @@ server hold:
 | Opening many WebSockets or Blazor circuits | At most 512 long-lived connections in total and 16 per address (`MaxConnections`, `MaxConnectionsPerAddress`); more get 429. |
 | Never reading frames | The 4-frame queue drops the oldest frame; a player whose queue stays full for 30 frames (3 s) is disconnected. |
 | Opening the plugin panel many times from one page | One live panel (and its sandbox) per player; other circuits for the same token show "open in another tab". |
-| Bad messages, floods, script in names | Messages over 1 KB close the socket, inputs are limited to 60 per second, names are cut to 16 letters and digits, and every client renders text with `textContent` or canvas `fillText`, never as HTML. |
+| Bad messages, floods, script in names | Messages over 1 KB close the socket, inputs are limited to 60 per second, names are cut to 16 letters and digits, and every client renders text with `textContent` or canvas `fillText`, never as HTML; the Content-Security-Policy would refuse inline script even if some did. |
 
 The operator API is guarded by the admin token in the `X-Admin-Token` header. The default URL is plain HTTP on
 `localhost`, so the token never leaves the machine. The API answers 403 to any request that is neither HTTPS nor
@@ -321,9 +321,14 @@ Known remaining limits:
   the Job Object bounds memory, CPU and processes, not bytes on disk. The folder is removed when the worker exits
   and profiles a crashed host left behind are removed at the next start, but a hostile worker can fill the system
   drive while it runs. On Linux a worker's writable space is a 16 MB tmpfs charged to its memory limit.
-- The page sets no Content-Security-Policy. Plugin text reaches the browser only as text nodes and fixed
-  attributes, so there is no known injection path for a policy to stop, but the operator token (kept in
-  `sessionStorage`) shares the page's origin with plugin panels.
+- Every response carries a Content-Security-Policy (`Web/SecurityHeaders.cs`): scripts, styles, images and
+  connections only from the server's own origin; no inline script, event handler attribute or `<style>` element; no
+  `eval`, plugins, framing (`frame-ancestors 'none'`, plus `X-Frame-Options: DENY`) or form posts; `nosniff` and
+  `no-referrer`. The one inline allowance is `style` attributes (`style-src-attr 'unsafe-inline'`): DotBoxD's Blazor
+  renderer lays out the plugin panel with them, using only host-chosen tokens such as `display:flex` and checked
+  numbers, never plugin CSS. The operator token (kept in `sessionStorage`) still shares the page's origin with plugin
+  panels: the policy limits what an injection could do there, it does not separate the two.
+  `Server/Web/SecurityHeadersTests.cs` checks the headers and that the served pages have no inline script or handler.
 - RPC arguments are still decoded before the host's capability checks run. DotBoxD's element budget (64K per
   request on plugin connections) and the host's read pacing bound what that decode can cost.
 - The same element budget now also covers a plugin's answers to calls the host makes into it and each item of a
