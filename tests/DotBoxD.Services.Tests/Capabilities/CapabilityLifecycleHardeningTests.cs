@@ -96,6 +96,29 @@ public sealed class CapabilityLifecycleHardeningTests
     }
 
     [Fact]
+    public void FailedReplacementLeavesTheCurrentPolicyAndItsSessionsUsable()
+    {
+        using var store = new CapabilityPolicyStore();
+        var current = store.Publish(Identity, [new("read")], [new("read")]);
+        using var existingLease = store.OpenSession(Identity);
+
+        var exception = Assert.Throws<ArgumentException>(() =>
+            store.Publish(Identity, new CapabilityRequest[] { null! }, [new("read")]));
+
+        Assert.Equal("requested", exception.ParamName);
+        Assert.True(store.TryGet(Identity.Id, out var stored));
+        Assert.Same(current, stored);
+        Assert.False(existingLease.CancellationToken.IsCancellationRequested);
+        Assert.True(CapabilityAuthorizer.IsCurrent(current, existingLease.Session));
+        using var newLease = store.OpenSession(Identity);
+        Assert.True(CapabilityAuthorizer.IsCurrent(current, newLease.Session));
+
+        var replacement = store.Publish(Identity, [new("read")], [new("read")]);
+
+        Assert.Equal(current.Version + 1, replacement.Version);
+    }
+
+    [Fact]
     public void StoresStampTheirIssuerAndUnscopedAdmissionIgnoresScopedGrants()
     {
         using var first = new CapabilityPolicyStore();
