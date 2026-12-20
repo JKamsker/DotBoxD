@@ -1,4 +1,5 @@
 using DotBoxD.Kernels.Bindings;
+using DotBoxD.Kernels.Compiler.Emitters.Records;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 
@@ -53,6 +54,12 @@ internal sealed class ExpressionEmitter
         }
 
         if (want == StackKind.F64 && F64MathIntrinsicEmitter.TryEmit(expression, _bindings, _il, EmitAs))
+        {
+            return;
+        }
+
+        if (want != StackKind.Boxed &&
+            RecordFieldReadEmitter.TryEmit(expression, want, _stackPlan, _il, EmitAs, _chargeExpressionFuel))
         {
             return;
         }
