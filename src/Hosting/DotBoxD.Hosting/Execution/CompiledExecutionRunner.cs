@@ -42,7 +42,8 @@ internal static class CompiledExecutionRunner
         SandboxExecutionOptions options,
         CancellationToken cancellationToken)
         => CompiledAsyncWorker.RunAsync(
-            () => ExecuteCore(executable, plan, entrypoint, input, options, cancellationToken));
+            () => ExecuteCore(executable, plan, entrypoint, input, options, cancellationToken),
+            plan.GetEntrypointMetadata(entrypoint).AsyncBindingCompletions);
     internal static SandboxExecutionResult ExecuteCore(
         CompiledExecutable executable,
         ExecutionPlan plan,
