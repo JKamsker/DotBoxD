@@ -4,7 +4,7 @@ using LinqExpression = System.Linq.Expressions.Expression;
 
 namespace DotBoxD.Hosting.Execution;
 
-internal sealed class HostServiceCallTarget
+internal sealed partial class HostServiceCallTarget
 {
     private static readonly ConditionalWeakTable<Type, Func<object?, CancellationToken, ValueTask<object?>>> ReturnReaders = new();
     private static readonly MethodInfo ReadGenericTaskMethod =
@@ -14,6 +14,7 @@ internal sealed class HostServiceCallTarget
 
     private readonly Func<object?, object?[], object?> _invoke;
     private readonly Func<object?, CancellationToken, ValueTask<object?>> _readReturn;
+    private readonly CompletedInvoker? _invokeCompleted;
 
     public HostServiceCallTarget(MethodInfo method)
     {
@@ -23,6 +24,7 @@ internal sealed class HostServiceCallTarget
             .ToArray();
         _invoke = CreateInvoker(method);
         _readReturn = ReturnReaders.GetValue(method.ReturnType, CreateReturnReader);
+        _invokeCompleted = CreateCompletedInvoker(method);
     }
 
     public Type ReturnType { get; }

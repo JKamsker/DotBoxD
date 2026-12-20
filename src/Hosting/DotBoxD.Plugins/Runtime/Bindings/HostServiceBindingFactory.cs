@@ -23,8 +23,8 @@ internal static partial class HostServiceBindingFactory
         var returnType = payloadType is null ? SandboxType.Unit : ServerExtensionSandboxTypeOf(payloadType);
         var (id, requiredCapability, effects, isAsync) =
             MethodBindingMetadata(interfaceMethod, returnType, capability, binding);
-        var callTarget = new HostServiceCallTarget(targetMethod);
         var scope = HostServiceCapabilityScope.For(interfaceMethod, id, requiredCapability);
+        var invoker = new HostServiceMethodInvoker(scope, effects, new HostServiceCallTarget(targetMethod), target, payloadType);
 
         return CreateDescriptor(
             id,
@@ -33,8 +33,7 @@ internal static partial class HostServiceBindingFactory
             effects,
             requiredCapability,
             isAsync || IsTaskLike(interfaceMethod.ReturnType),
-            (context, args, cancellationToken) =>
-                InvokeAsync(context, args, cancellationToken, scope, effects, callTarget, target, payloadType)) with
+            invoker.Invoke) with
         {
             AuthorizesCapabilityResource = scope.IsRpcShaped
         };
@@ -97,32 +96,10 @@ internal static partial class HostServiceBindingFactory
         };
     }
 
-    private static async ValueTask<SandboxValue> InvokeAsync(
-        SandboxContext context,
-        IReadOnlyList<SandboxValue> args,
-        CancellationToken cancellationToken,
-        HostServiceCapabilityScope scope,
-        SandboxEffect effects,
-        HostServiceCallTarget callTarget,
-        object target,
-        Type? payloadType)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var startedAt = DateTimeOffset.UtcNow;
-        RequireSharedMethod(context, scope.CapabilityId, scope.Resource, scope.Action);
-        var values = ConvertArguments(callTarget.ParameterTypes, args, startIndex: 0);
-        var result = callTarget.Invoke(target, values);
-        var payload = await callTarget.ReadReturnAsync(result, cancellationToken).ConfigureAwait(false);
-        var value = MarshalReturn(payload, payloadType);
-        WriteAudit(context, scope.BindingId, scope.RequiredCapability, effects, startedAt,
-            values.Length > 0 ? values[0] : null);
-        return value;
-    }
-
     private static void RequireSharedMethod(SandboxContext context, string capability, string bindingId)
         => RequireSharedMethod(context, capability, bindingId, SandboxContext.BindingInvokeAction);
 
-    private static void RequireSharedMethod(SandboxContext context, string capability, string resource, string action)
+    internal static void RequireSharedMethod(SandboxContext context, string capability, string resource, string action)
     {
         if (context.Policy.CapabilityPolicy is not null &&
             !context.AuthorizeCapability(capability, resource, action).Allowed)
@@ -135,7 +112,7 @@ internal static partial class HostServiceBindingFactory
     private static SandboxValue MarshalReturn(object? payload, Type? payloadType)
         => payloadType is null ? SandboxValue.Unit : KernelRpcMarshaller.OutboundConverterFor(payloadType)(payload);
 
-    private static object?[] ConvertArguments(
+    internal static object?[] ConvertArguments(
         Type[] parameterTypes,
         IReadOnlyList<SandboxValue> args,
         int startIndex)
@@ -154,7 +131,7 @@ internal static partial class HostServiceBindingFactory
         return values;
     }
 
-    private static void WriteAudit(
+    internal static void WriteAudit(
         SandboxContext context,
         string bindingId,
         string capability,
