@@ -72,9 +72,10 @@ public sealed partial class RpcPeerOptions
     }
 
     /// <summary>
-    /// Default per-call timeout for proxies created by this peer. Must be a positive
-    /// <see cref="TimeSpan"/> (at most <see cref="int.MaxValue"/> milliseconds) or
-    /// <see cref="Timeout.InfiniteTimeSpan"/> to disable the timeout.
+    /// Default per-call timeout for proxies created by this peer: a positive <see cref="TimeSpan"/> (at most
+    /// <see cref="int.MaxValue"/> ms) or <see cref="Timeout.InfiniteTimeSpan"/> for none. It covers the whole call, the
+    /// wait to write the request (behind other sends, or to a remote that stopped reading) and then the response; a
+    /// write it outlasts is not interrupted, and a cancel frame is queued behind it in case it still goes out.
     /// </summary>
     public TimeSpan RequestTimeout
     {

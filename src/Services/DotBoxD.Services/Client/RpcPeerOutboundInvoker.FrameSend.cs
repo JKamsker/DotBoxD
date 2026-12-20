@@ -60,16 +60,22 @@ internal sealed partial class RpcPeerOutboundInvoker
         var requestSent = false;
         try
         {
-            await SendOwnedFrameAsync(frame, ct).ConfigureAwait(false);
+            var deadline = GetRequestDeadline();
+            var written = await AwaitRequestWriteAsync(SendOwnedFrameAsync(frame, ct), pending, deadline)
+                .ConfigureAwait(false);
+            // Written, or timed out while still queued: either way the request may reach the remote, so a cancel follows.
             requestSent = true;
-            outboundStreams.Start();
+            if (written)
+            {
+                outboundStreams.Start();
+            }
 
             var callerCancellation = ct.CanBeCanceled
                 ? ct.Register(static state => ((IPendingResponse)state!).CancelByCaller(), pending)
                 : default;
             using (callerCancellation)
             {
-                _pending.StartTimeout(pending, _timeout);
+                _pending.StartTimeout(pending, deadline);
                 try
                 {
                     var received = await pending.Task.ConfigureAwait(false);

@@ -149,7 +149,7 @@ public sealed class TaskBackedDirectCompletionTests
     }
 
     [Fact]
-    public async Task Pending_send_starts_timeout_after_send_and_sends_one_cancel()
+    public async Task Pending_send_times_out_at_the_request_deadline_and_sends_one_cancel()
     {
         var requestTimeout = TimeSpan.FromMilliseconds(80);
         await using var harness = new ValueTaskTimeoutTestHarness(
@@ -160,13 +160,13 @@ public sealed class TaskBackedDirectCompletionTests
         var messageId = harness.LastRequestMessageId;
         var pending = Assert.IsType<TimeoutOnlyPendingUnaryResponse<int>>(
             harness.LastSentPendingResponse);
-        var premature = await Task.WhenAny(call, Task.Delay(requestTimeout * 3));
-        Assert.NotSame(call, premature);
 
-        harness.ReleaseRequestSend();
+        // The request timeout covers the blocked send: the call times out while the send is still pending.
         await Assert.ThrowsAsync<ServiceTimeoutException>(() => call.WaitAsync(TestTimeout));
         Assert.Equal(PendingCancellationKind.Timeout, pending.CancellationKind);
         Assert.Equal(messageId, await harness.WaitForCancelAsync(TestTimeout));
+
+        harness.ReleaseRequestSend();
         Assert.Equal(1, harness.CancelCount);
 
         harness.ReentrantResponse = ReentrantResponseKind.Success;

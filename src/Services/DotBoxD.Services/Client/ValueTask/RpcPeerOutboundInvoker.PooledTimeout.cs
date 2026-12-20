@@ -9,4 +9,12 @@ internal sealed partial class RpcPeerOutboundInvoker
             _pending.StartTimeout(pending, _timeout);
         }
     }
+
+    internal void StartPooledTimeoutIfNeeded(PooledPendingResponse pending, long deadline)
+    {
+        if (_hasFiniteTimeout && !pending.CompletionStarted)
+        {
+            _pending.StartTimeout(pending, deadline);
+        }
+    }
 }

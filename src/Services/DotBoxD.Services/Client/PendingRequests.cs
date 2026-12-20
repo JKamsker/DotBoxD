@@ -127,7 +127,17 @@ internal sealed class PendingRequests : IDisposable
             return;
         }
 
-        var deadline = PendingRequestTimeoutScheduler.GetDeadline(timeout);
+        StartTimeout(pending, PendingRequestTimeoutScheduler.GetDeadline(timeout));
+    }
+
+    /// <summary>Arms the timeout at a deadline taken earlier, such as before the request was written.</summary>
+    public void StartTimeout(IPendingResponse pending, long deadline)
+    {
+        if (deadline == long.MaxValue)
+        {
+            return;
+        }
+
         pending.SetTimeoutDeadline(deadline);
         _timeouts.Schedule(deadline);
     }
