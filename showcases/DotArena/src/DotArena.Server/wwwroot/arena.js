@@ -17,6 +17,8 @@
     const canvas = $('arena'), banner = $('banner'), hud = $('hud'), perksBox = $('perks'), perkLimit = $('perk-limit');
     if (!canvas) return;
     const stage = canvas.parentElement;
+    const reload = $('reconnect-reload');
+    if (reload) reload.addEventListener('click', () => location.reload());
 
     // Shared state read by the renderer.
     const S = {
@@ -200,7 +202,8 @@
     }
 
     function connect() {
-      const token = window.dotArena && window.dotArena.token;
+      const tokenMeta = document.querySelector('meta[name="dotarena-token"]');
+      const token = tokenMeta && tokenMeta.content;
       if (!token) { ui.closed = true; updateBanner(); return; }
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(proto + '//' + location.host + '/ws?token=' + encodeURIComponent(token) +

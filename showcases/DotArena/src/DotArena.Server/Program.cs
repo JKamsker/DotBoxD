@@ -5,6 +5,7 @@ using DotArena.Server.Components;
 using DotArena.Server.Game;
 using DotArena.Server.Modes;
 using DotArena.Server.Operator;
+using DotArena.Server.Web;
 
 // DotArena host. Modes:
 //   (default)    web game + operator panel + plugin workers
@@ -55,6 +56,7 @@ builder.Services.AddRazorComponents()
     .AddHubOptions(o => o.MaximumReceiveMessageSize = 32 * 1024);
 
 var app = builder.Build();
+SecurityHeaders.Use(app);
 app.UseWebSockets();
 new ConnectionLimiter(options.MaxConnections, options.MaxConnectionsPerAddress).Use(app);
 app.UseAntiforgery();
@@ -62,7 +64,9 @@ app.MapStaticAssets();
 app.Map("/ws", context => PlayerSocket.RunAsync(context, runtime));
 app.MapGet("/operator", () => Results.Redirect("/operator.html"));
 OperatorApi.Map(app, runtime, adminToken);
-app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+// SecurityHeaders already sends frame-ancestors 'none', the stricter form of the 'self' Blazor would add for its
+// compressed WebSockets in a second policy header.
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode(o => o.ContentSecurityFrameAncestorsPolicy = null);
 
 var loop = runtime.Loop.RunAsync(app.Lifetime.ApplicationStopping);
 app.Lifetime.ApplicationStarted.Register(() =>

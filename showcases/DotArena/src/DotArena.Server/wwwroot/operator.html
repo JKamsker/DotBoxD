@@ -6,56 +6,7 @@
   <meta name="referrer" content="no-referrer" />
   <title>DotArena operator</title>
   <link rel="stylesheet" href="arena.css" />
-  <style>
-    body { overflow-y: auto; }
-    .op { max-width: 1400px; margin: 0 auto; padding: 16px; }
-    .op-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
-    .op-head h1 { margin: 0; flex: 1; min-width: 180px; }
-    .token-row { display: flex; gap: 6px; }
-    input[type=password], input[type=number], input[type=text] {
-      font: inherit; color: var(--text); background: var(--panel-2);
-      border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px;
-    }
-    #token { width: 220px; max-width: 50vw; }
-    .alert { border: 1px solid var(--bad); color: var(--bad); background: var(--panel); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; }
-    .alert[hidden] { display: none; }
-    .op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-items: start; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
-    .card.wide { grid-column: 1 / -1; }
-    .card h2 { margin: 0 0 8px; }
-    .card h3 { font-size: 13px; margin: 12px 0 6px; }
-    .scope { font-size: 11px; color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
-    .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
-    .kv dt { color: var(--muted); }
-    .kv dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; }
-    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .table-wrap { overflow-x: auto; }
-    .mono { font-family: var(--mono); font-size: 12px; }
-    .plugins { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-    .plugin { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--panel-2); min-width: 0; }
-    .plugin-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .plugin-head b { flex: 1; overflow-wrap: anywhere; }
-    .grants { display: flex; flex-wrap: wrap; gap: 4px; }
-    .grants .chip { font-family: var(--mono); }
-    .log { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; font-family: var(--mono); font-size: 12px; }
-    .log li { padding: 2px 0; border-bottom: 1px dashed var(--border); overflow-wrap: anywhere; }
-    .log.short { max-height: 140px; }
-    .barcell { min-width: 120px; }
-    .hbar { height: 10px; border-radius: 3px; background: var(--border); overflow: hidden; }
-    .hbar > i { display: block; height: 100%; background: var(--muted); }
-    .hbar.m2 > i { background: var(--dot-bot); }
-    .hbar.m3 > i { background: var(--accent); }
-    .note { font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
-    .modes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 10px; }
-    .modes label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-    .bots td input { width: 90px; }
-    .toasts.op-toasts { position: fixed; }
-    .empty { color: var(--muted); font-size: 13px; }
-  </style>
+  <link rel="stylesheet" href="operator.css" />
 </head>
 <body>
   <div class="op">

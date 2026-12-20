@@ -6,6 +6,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
+    <meta name="dotarena-token" content="@_token" />
     <title>DotArena</title>
     <link rel="stylesheet" href="arena.css" />
 </head>
@@ -21,6 +22,11 @@
             <h2>Perks <small id="perk-limit"></small></h2>
             <div id="perks" class="perks"></div>
             <h2>Plugin panel</h2>
+            @* Blazor shows this instead of its built-in reconnect dialog, which injects a <style> element the CSP refuses. *@
+            <div id="components-reconnect-modal" class="reconnect" role="status">
+                <span class="reconnect-busy">Reconnecting the plugin panel…</span>
+                <span class="reconnect-lost">Plugin panel disconnected. <button type="button" id="reconnect-reload">Reload</button></span>
+            </div>
             <PluginPanel Token="@_token" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
             <h2>How to play</h2>
             <ul class="help">
@@ -33,7 +39,6 @@
             <p class="muted"><a href="/operator.html" data-enhance-nav="false">Operator panel</a> (needs the token printed by the server)</p>
         </aside>
     </main>
-    <script>window.dotArena = { token: "@_token" };</script>
     <script src="arena-render.js"></script>
     <script src="arena.js"></script>
     <script src="_framework/blazor.web.js"></script>
