@@ -119,7 +119,11 @@ internal sealed class RpcPeerFrameProcessor
             return new ValueTask<bool>(true);
         }
 
-        _streams.CancelOutbound(streamCancelId);
+        if (!_streams.CancelOutbound(streamCancelId))
+        {
+            ReportUnknownOutboundStream(messageId, messageType);
+        }
+
         return new ValueTask<bool>(true);
     }
 
@@ -188,12 +192,26 @@ internal sealed class RpcPeerFrameProcessor
         int messageId,
         MessageType messageType)
     {
-        if (!_streams.TryAddCredit(frame.Memory))
+        if (!_streams.TryAddCredit(frame.Memory, out var unknownStream))
         {
             _violations.Report(messageId, messageType, "Malformed stream credit frame.", null);
         }
+        else if (unknownStream)
+        {
+            ReportUnknownOutboundStream(messageId, messageType);
+        }
 
         return new ValueTask<bool>(true);
+    }
+
+    // A credit or cancel can cross this side ending the stream, so a few per ended stream are taken as late; past
+    // that allowance a frame naming no outbound stream is a violation like any other frame for an unknown stream.
+    private void ReportUnknownOutboundStream(int messageId, MessageType messageType)
+    {
+        if (!_streams.TryForgiveLateControlFrame())
+        {
+            _violations.Report(messageId, messageType, "Unknown stream id.", null);
+        }
     }
 
     private ValueTask<bool> HandleUnknown(int messageId, MessageType messageType)

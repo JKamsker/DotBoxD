@@ -28,6 +28,7 @@ internal sealed partial class RpcStreamManager
     private readonly IPayloadElementBudget? _itemElementBudget;
     private readonly long _maxItemElements;
     private readonly RpcInboundStreamBudget? _budget;
+    private readonly RpcLateStreamControlAllowance _lateControl = new();
     private int _outboundStreamIdCounter;
     private int _activeInboundCount;
     public RpcStreamManager(
@@ -126,6 +127,12 @@ internal sealed partial class RpcStreamManager
     internal int CanceledInboundTrackingCount => _canceledInbound.TrackingCount;
     internal int OutboundStreamIdCounterForTest { set => Volatile.Write(ref _outboundStreamIdCounter, value); }
     internal void DecrementActiveInbound() => Interlocked.Decrement(ref _activeInboundCount);
+
+    /// <summary>
+    /// True when a credit or cancel frame for an unknown outbound stream id may be one a well-behaved remote sent
+    /// before it saw the stream end (see <see cref="RpcLateStreamControlAllowance"/>); false makes it a violation.
+    /// </summary>
+    internal bool TryForgiveLateControlFrame() => _lateControl.TryConsume();
     internal Action<int, RpcStreamReceiver>? AfterInboundReceiverObservedForTest { get; set; }
     internal Action<int>? AfterReservedOutboundCreditObservedForTest { get; set; }
     internal Action<int>? AfterOutboundSenderMissForTest { get; set; }
