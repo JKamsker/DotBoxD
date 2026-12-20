@@ -170,7 +170,7 @@ public sealed class WorkerSupervisor
             _workers.Clear();
         }
 
-        Exception? firstFailure = null;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? firstFailure = null;
         foreach (var process in processes)
         {
             try
@@ -179,14 +179,11 @@ public sealed class WorkerSupervisor
             }
             catch (Exception exception)
             {
-                firstFailure ??= exception;
+                firstFailure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
             }
         }
 
-        if (firstFailure is not null)
-        {
-            throw firstFailure;
-        }
+        firstFailure?.Throw();
     }
 
     private static void ValidateSessionBinding(WorkerLaunchRequest request, IsolationProfile profile)
