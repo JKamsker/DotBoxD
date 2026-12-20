@@ -59,9 +59,14 @@ internal static class SandboxValidatedValueShapeMeter
             return emptyShape;
         }
 
-        if (!expectedType.IsKnown())
+        if (!SandboxTypeRules.IsKnownCached(expectedType))
         {
             throw SandboxValidatedValueShapeErrors.Error(failure);
+        }
+
+        if (SandboxValidatedFlatShapeMeter.TryMeasure(value, expectedType, failure, limits, out var flatShape))
+        {
+            return flatShape;
         }
 
         return MeasureKnownValue(value, expectedType, failure, limits, cancellationToken, meter);
@@ -133,7 +138,7 @@ internal static class SandboxValidatedValueShapeMeter
         return shape;
     }
 
-    private static bool TryMeasureTextFrame(
+    internal static bool TryMeasureTextFrame(
         ValueShape shape,
         SandboxValue value,
         ResourceLimits? limits,

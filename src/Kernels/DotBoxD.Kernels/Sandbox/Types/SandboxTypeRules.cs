@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace DotBoxD.Kernels.Sandbox;
 
 internal static class SandboxTypeRules
@@ -41,6 +43,28 @@ internal static class SandboxTypeRules
         int maxDepth,
         IReadOnlySet<string>? declaredOpaqueIdTypes)
         => IsKnown(type, 0, maxDepth, declaredOpaqueIdTypes);
+
+    // Positive answers of the default-depth open IsKnown, by reference. Runtime value validation asks this for every
+    // binding return, against the same few long-lived descriptor types. A SandboxType cannot change once
+    // initialized (a `with` copy is a new reference), so a cached answer cannot go stale.
+    private static readonly ConditionalWeakTable<SandboxType, object> KnownTypes = new();
+    private static readonly object KnownMarker = new();
+
+    public static bool IsKnownCached(SandboxType type)
+    {
+        if (KnownTypes.TryGetValue(type, out _))
+        {
+            return true;
+        }
+
+        if (!IsKnown(type, 0, DefaultMaxDepth, declaredOpaqueIdTypes: null))
+        {
+            return false;
+        }
+
+        KnownTypes.TryAdd(type, KnownMarker);
+        return true;
+    }
 
     public static bool IsKnownBuiltIn(SandboxType type, int maxDepth)
         => IsKnown(type, 0, maxDepth, EmptyOpaqueIdTypes);
