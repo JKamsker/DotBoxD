@@ -95,6 +95,12 @@ if (args.Contains("--probe-empty-validated-value", StringComparer.OrdinalIgnoreC
     return;
 }
 
+if (args.Contains("--probe-flat-binding-return", StringComparer.OrdinalIgnoreCase))
+{
+    DotBoxD.Kernels.Benchmarks.Validation.FlatBindingReturnProbe.Run();
+    return;
+}
+
 if (args.Contains("--probe-nonempty-structural-validation", StringComparer.OrdinalIgnoreCase))
 {
     DotBoxD.Kernels.Benchmarks.Validation.NonEmptyStructuralValidationProbe.Run();
