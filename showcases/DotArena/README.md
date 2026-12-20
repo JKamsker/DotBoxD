@@ -173,24 +173,31 @@ then N timed passes per mode. Each mode's selections get an FNV checksum, and th
 only if every mode produced the same selections. Timings are measured in the bot worker. Round trips are counted
 by the worker; bytes and frames are counted at the host transport.
 
-Measured on an Intel Core Ultra 9 285H (16 logical CPUs), Windows 11, .NET 10.0.15, Release, local named
-pipes, 10 passes per mode:
+Measured on an AMD Ryzen 9 3900X (24 logical CPUs), Linux 6.8, .NET 10, Release, with the workers on the same
+machine (RPC over their standard-stream pipes), 10 passes per mode, five runs per size:
 
 | Bots | Per-entity RPC | Batched RPC | Pushdown |
 |---:|---|---|---|
-| 28 | 12–19 ms/pass, 150–240 round trips | 0.45–0.65 ms/pass, 1 round trip | 12–17 ms/pass, 1 round trip |
-| 166 | 56–126 ms/pass, 1 067–2 406 round trips | 1.5–3.5 ms/pass, 3 round trips | 49–106 ms/pass, 3 round trips |
+| 28 | 4.6–6.1 ms/pass, 115–132 round trips | 0.18–0.33 ms/pass, 1 round trip | 0.35–0.61 ms/pass, 1 round trip |
+| 166 | 276–347 ms/pass, 1 285–1 642 round trips | 1.9–3.1 ms/pass, 3 round trips | 3.3–5.1 ms/pass, 3 round trips |
 
-(Ranges are across repeated runs. The world, and therefore the neighbour count, changes between runs.)
+(Ranges are across repeated runs. The world, and therefore the neighbour count, changes between runs: about two
+neighbours per bot at 28 bots and about eight at 166.)
 
 **What this shows.** All three modes always produced identical selections. On a local pipe, **batched RPC is
-clearly the fastest** here. Pushdown removes almost all round trips, but each bot still costs the kernel several
-sandboxed host-binding calls (`GetSelfAsync`, `NearbyAsync`, `GetPublicAsync` per neighbour). Each call pays
-for value marshalling and a capability check, so pushdown lands close to per-entity RPC in wall time. Pushdown
-does keep the selection logic and its intermediate data on the host: the wire carries one selection per bot
-instead of every neighbour's public state. This showcase does not measure high-latency links, where saving
-round trips would matter more. Use the operator panel to measure your own setup instead of trusting a
-headline number.
+still the fastest**, by roughly 1.5–2×. Pushdown removes almost all round trips, but each bot still costs the
+kernel several sandboxed host-binding calls (`GetSelfAsync`, `NearbyAsync`, `GetPublicAsync` per neighbour), and
+each call is checked, metered, marshalled and audited. A call now costs about 1–1.5 µs host-side, so at 28 bots the
+kernel alone takes about as long as a whole batched pass. Pushdown does keep the selection logic and its
+intermediate data on the host: the wire carries one selection per bot instead of every neighbour's public state.
+This showcase does not measure high-latency links, where saving round trips would matter more. Use the operator
+panel to measure your own setup instead of trusting a headline number.
+
+Earlier versions of this table showed pushdown at 12–17 ms per pass for 28 bots. That was the interpreter: the
+kernel's `list.empty` of the 16-field `BotSelection` record failed compiled-code verification, and the host
+silently fell back to the interpreter on every call. Building `DotArena.slnx` in Release also built the
+framework in Debug. Both are fixed. To time one host-binding call in isolation, run
+`dotnet benchmarks/DotBoxD.Kernels.Benchmarks/bin/Release/net10.0/DotBoxD.Kernels.Benchmarks.dll --probe-host-binding-calls`.
 
 ## Stress scenario (engine only)
 
