@@ -1,3 +1,4 @@
+using DotBoxD.Hosting.Execution.Compiled;
 using DotBoxD.Hosting.Execution.Prepared;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Compiler;
@@ -157,32 +158,7 @@ internal static class CompiledExecutionRunner
         ResourceMeter budget,
         bool success,
         SandboxError? error)
-    {
-        var artifact = executable.Artifact;
-        var cacheStatus = artifact.CacheStatus.ToString();
-        var fields = RunSummaryAuditFields.Create(
-            plan,
-            budget,
-            ExecutionMode.Compiled,
-            cacheStatus,
-            artifact.RuntimeForm.ToString(),
-            artifact.Manifest.CacheKey,
-            artifact.ArtifactHash,
-            executable.MaterializationStatus);
-        audit.Write(new SandboxAuditEvent(
-            runId,
-            "RunSummary",
-            startedAt,
-            success,
-            ResourceId: $"module:{plan.ModuleHash}",
-            ErrorCode: error?.Code,
-            Message: $"mode=compiled runtimeForm={artifact.RuntimeForm} cacheStatus={cacheStatus} " +
-                     $"materializationStatus={executable.MaterializationStatus} " +
-                     $"cacheKey={artifact.Manifest.CacheKey} artifact={artifact.ArtifactHash} " +
-                     $"plan={plan.PlanHash} policy={plan.PolicyHash} policyId={fields["policyId"]} bindings={plan.BindingManifestHash} " +
-                     $"fuel={budget.FuelUsed}/{budget.Limits.MaxFuel}",
-            Fields: fields));
-    }
+        => audit.Write(CompiledRunSummary.Create(runId, startedAt, plan, executable, budget, success, error));
 
     internal static bool CanUseNoAuditSuccessPath(
         ExecutionPlan plan,

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 
 namespace DotBoxD.Kernels.Bindings;
@@ -109,7 +110,7 @@ public sealed record SandboxAuditEvent(
         }
 
         // Already immutable and null-free: adopt it rather than copying it into a second dictionary.
-        if (fields is BindingAuditFieldMap)
+        if (fields is BindingAuditFieldMap or RunSummaryFieldMap)
         {
             return fields;
         }
