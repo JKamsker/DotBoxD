@@ -53,8 +53,8 @@ internal static class MergeableIrMarkedCallReader
         var sourceParameter = SourceParameter(method, irBody);
         ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
         var sourceArgument = RequiredSourceArgument(invocation, method, sourceParameter);
-        var irArgument = ArgumentFor(invocation, method, irBody.Parameter);
-        if (IsManualIrArgument(irArgument))
+        var irArgument = MergeableIrArgumentReader.For(invocation, method, irBody.Parameter);
+        if (MergeableIrArgumentReader.IsManual(irArgument))
         {
             return null;
         }
@@ -123,15 +123,12 @@ internal static class MergeableIrMarkedCallReader
         InvocationExpressionSyntax invocation,
         IMethodSymbol method,
         IParameterSymbol sourceParameter)
-        => ArgumentFor(invocation, method, sourceParameter) ??
+        => MergeableIrArgumentReader.For(invocation, method, sourceParameter) ??
            throw new NotSupportedException("the [IRBodyOf] source argument must be supplied at the call site.");
-
-    private static bool IsManualIrArgument(ArgumentSyntax? argument)
-        => argument is not null && !IsDefaultIrArgument(argument.Expression);
 
     private static void ValidateOptionalIrParameter(IParameterSymbol parameter)
     {
-        if (!IsOptionalNullDefault(parameter))
+        if (!MergeableIrArgumentReader.IsOptionalNullDefault(parameter))
         {
             throw new NotSupportedException(
                 "the [IRBodyOf] IRFunc parameter must be optional with a null default value.");
@@ -249,57 +246,5 @@ internal static class MergeableIrMarkedCallReader
         outputType = named.TypeArguments[1];
         return true;
     }
-
-    private static ArgumentSyntax? ArgumentFor(
-        InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
-        IParameterSymbol parameter)
-    {
-        var positionalIndex = 0;
-        foreach (var argument in invocation.ArgumentList.Arguments)
-        {
-            IParameterSymbol? argumentParameter;
-            if (argument.NameColon is { } name)
-            {
-                argumentParameter = method.Parameters.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, name.Name.Identifier.ValueText, StringComparison.Ordinal));
-            }
-            else
-            {
-                argumentParameter = positionalIndex < method.Parameters.Length
-                    ? method.Parameters[positionalIndex]
-                    : null;
-                positionalIndex++;
-            }
-
-            if (argumentParameter is not null &&
-                SymbolEqualityComparer.Default.Equals(argumentParameter, parameter))
-            {
-                return argument;
-            }
-        }
-
-        return null;
-    }
-
-    private static bool IsDefaultIrArgument(ExpressionSyntax expression)
-    {
-        while (expression is ParenthesizedExpressionSyntax or CastExpressionSyntax)
-        {
-            expression = expression switch
-            {
-                ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-                CastExpressionSyntax cast => cast.Expression,
-                _ => expression
-            };
-        }
-
-        return expression.IsKind(SyntaxKind.NullLiteralExpression) ||
-               expression.IsKind(SyntaxKind.DefaultLiteralExpression) ||
-               expression is DefaultExpressionSyntax;
-    }
-
-    private static bool IsOptionalNullDefault(IParameterSymbol parameter)
-        => parameter is { IsOptional: true, HasExplicitDefaultValue: true, ExplicitDefaultValue: null };
 
 }
