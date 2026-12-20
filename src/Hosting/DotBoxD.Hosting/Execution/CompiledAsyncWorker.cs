@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using DotBoxD.Hosting.Execution.Compiled;
 using DotBoxD.Kernels.Runtime;
 using DotBoxD.Kernels.Sandbox;
 
@@ -42,15 +43,7 @@ internal sealed class CompiledAsyncWorker(Func<SandboxExecutionResult> execute)
         => RunInline(() => CompiledExecutionRunner.ExecuteCore(
             executable, plan, entrypoint, input, options, cancellationToken));
 
-    private void Start()
-    {
-        var thread = new Thread(Run)
-        {
-            IsBackground = true,
-            Name = "DotBoxD compiled async worker"
-        };
-        thread.Start();
-    }
+    private void Start() => CompiledWorkerThreads.Run(Run);
 
     private void Run()
     {
