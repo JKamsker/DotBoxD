@@ -64,17 +64,17 @@ public sealed class CapabilityStorageBroker : IDisposable
     /// the context's policy and recomputes stored usage. Each root is processed under its writer lock,
     /// so no write is in flight there in this process. Only one broker process may own a root.
     /// </summary>
-    public ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
+    public async ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
         CapabilityBrokerContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return RunAsync(context, "file.reconcile", cancellationToken, async (operation, token) =>
+        return await RunAsync(context, "file.reconcile", cancellationToken, async (operation, token) =>
         {
             operation.Admit();
             var result = await StorageReconciler.ReconcileAsync(_roots, context, WriteLocks, token).ConfigureAwait(false);
             RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
             return result;
-        });
+        }).ConfigureAwait(false);
     }
 
     public void Dispose()

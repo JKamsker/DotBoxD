@@ -56,7 +56,7 @@ public sealed class CapabilityStorageReconcileAdmissionSurpriseTests : IDisposab
     public async Task ReconcileOperationTimeoutBoundsItsWaitForAWriteLock()
     {
         var limits = new CapabilityResourceLimits(
-            MaxConcurrentOperations: 1,
+            MaxConcurrentOperations: 2,
             OperationTimeout: TimeSpan.FromMilliseconds(100));
         var context = Context("reconcile.timeout", _root.FullName, limits);
         var holder = Context("reconcile.timeout", _root.FullName);
