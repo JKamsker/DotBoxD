@@ -64,39 +64,17 @@ public sealed class CapabilityStorageBroker : IDisposable
     /// the context's policy and recomputes stored usage. Each root is processed under its writer lock,
     /// so no write is in flight there in this process. Only one broker process may own a root.
     /// </summary>
-    public async ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
+    public ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
         CapabilityBrokerContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var result = new CapabilityStorageReconcileResult(0, 0, 0);
-        foreach (var root in CapabilityStorageRoots.GetWritableRoots(context.Policy))
+        return RunAsync(context, "file.reconcile", cancellationToken, async (operation, token) =>
         {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
-
-            var canonical = CapabilityStorageRoots.Claim(_roots, context, root);
-            var writeLock = WriteLocks.GetOrAdd(canonical, static _ => new SemaphoreSlim(1, 1));
-            await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                using var scope = PinnedDirectory.Pin(root);
-                EnsureSameRoot(scope, canonical);
-                var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
-                result = new CapabilityStorageReconcileResult(
-                    checked(result.RemovedTemporaryFiles + measured.Removed),
-                    checked(result.StoredBytes + measured.Bytes),
-                    checked(result.StoredFiles + measured.Files));
-            }
-            finally
-            {
-                writeLock.Release();
-            }
-        }
-
-        RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
-        return result;
+            operation.Admit();
+            var result = await StorageReconciler.ReconcileAsync(_roots, context, WriteLocks, token).ConfigureAwait(false);
+            RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
+            return result;
+        });
     }
 
     public void Dispose()
