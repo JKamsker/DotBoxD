@@ -16,6 +16,9 @@ internal sealed class CompiledWorkerThreads
     private static readonly List<CompiledWorkerThreads> Idle = [];
 
     private readonly SemaphoreSlim _ready = new(0, 1);
+
+    // The worker thread's own (empty) context, used for runs whose caller suppressed flow.
+    private ExecutionContext? _baseline;
     private ExecutionContext? _context;
     private Action? _work;
 
@@ -67,6 +70,7 @@ internal sealed class CompiledWorkerThreads
 
     private void Loop()
     {
+        _baseline = ExecutionContext.Capture();
         while (true)
         {
             RunOne();
@@ -84,14 +88,10 @@ internal sealed class CompiledWorkerThreads
         var context = _context;
         _work = null;
         _context = null;
-        if (context is null)
-        {
-            // Flow was suppressed by the caller: run with no ambient context, as a new thread would.
-            work();
-            return;
-        }
 
-        ExecutionContext.Run(context, static state => ((Action)state!)(), work);
+        // Flow suppressed by the caller: run with the thread's empty context, as a new thread would. Running inside
+        // ExecutionContext.Run either way undoes whatever the run sets, so it cannot leak into the next run.
+        ExecutionContext.Run(context ?? _baseline!, static state => ((Action)state!)(), work);
     }
 
     // Returns false when the thread should exit: the idle list is full, or nobody claimed it within the timeout.

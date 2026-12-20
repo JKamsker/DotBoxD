@@ -52,6 +52,29 @@ public sealed class CompiledWorkerThreadsTests
         Assert.Null(next);
     }
 
+    [Fact]
+    public async Task Runs_without_flow_do_not_see_a_previous_run()
+    {
+        await RunWithoutFlowAsync(() =>
+        {
+            Ambient.Value = "leaked";
+            return 0;
+        });
+        await WaitForParkedWorkerAsync();
+
+        var next = await RunWithoutFlowAsync(() => Ambient.Value);
+
+        Assert.Null(next);
+    }
+
+    private static Task<T> RunWithoutFlowAsync<T>(Func<T> work)
+    {
+        using (ExecutionContext.SuppressFlow())
+        {
+            return RunAsync(work);
+        }
+    }
+
     private static Task<T> RunAsync<T>(Func<T> work)
     {
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
