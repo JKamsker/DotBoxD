@@ -31,6 +31,10 @@ public sealed partial class MergeableIrStepGeneratorTests
             """);
 
         Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "DBXK100");
+        Assert.Contains(
+            "this global::Sample.IBasePipeline<global::Sample.ProbeEvent> receiver",
+            GeneratedSource(result),
+            StringComparison.Ordinal);
         Assert.Contains("LoweredPipelineStepKind.Filter", GeneratedSource(result), StringComparison.Ordinal);
         Assert.Contains("DotBoxDMergeableIrStepInterceptors", GeneratedHintNames(result), StringComparison.Ordinal);
     }
@@ -62,6 +66,81 @@ public sealed partial class MergeableIrStepGeneratorTests
             public static class Usage
             {
                 public static ConcretePipeline<int> Configure(ConcretePipeline<int> pipeline)
+                    => pipeline.Where(value => value > 0);
+            }
+            """);
+
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "DBXK100");
+        Assert.DoesNotContain(
+            result.GeneratedTrees,
+            tree => tree.FilePath.Contains("LoweredPipelineStep_", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("int Where(LoweredPipelineStep step);")]
+    [InlineData("static IBasePipeline<T> Where(LoweredPipelineStep step) => throw new NotSupportedException();")]
+    [InlineData("IBasePipeline<T> Where(ref LoweredPipelineStep step);")]
+    public void Generator_rejects_inherited_step_overloads_that_the_interceptor_cannot_call(string stepOverload)
+    {
+        var result = RunGenerator($$"""
+            using System;
+            using DotBoxD.Abstractions;
+
+            namespace Sample;
+
+            public interface IBasePipeline<T>
+            {
+                IBasePipeline<T> Where(
+                    [LowerToIr(LoweredPipelineStepKind.Filter)] Func<T, bool> predicate);
+
+                {{stepOverload}}
+            }
+
+            public interface IDerivedPipeline<T> : IBasePipeline<T>;
+
+            public static class Usage
+            {
+                public static IBasePipeline<int> Configure(IDerivedPipeline<int> pipeline)
+                    => pipeline.Where(value => value > 0);
+            }
+            """);
+
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "DBXK100");
+        Assert.DoesNotContain(
+            result.GeneratedTrees,
+            tree => tree.FilePath.Contains("LoweredPipelineStep_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Generator_rejects_ambiguous_inherited_step_overloads()
+    {
+        var result = RunGenerator("""
+            using System;
+            using DotBoxD.Abstractions;
+
+            namespace Sample;
+
+            public interface ILeftPipeline<T>
+            {
+                IBasePipeline<T> Where(LoweredPipelineStep step);
+            }
+
+            public interface IRightPipeline<T>
+            {
+                IBasePipeline<T> Where(LoweredPipelineStep step);
+            }
+
+            public interface IBasePipeline<T> : ILeftPipeline<T>, IRightPipeline<T>
+            {
+                IBasePipeline<T> Where(
+                    [LowerToIr(LoweredPipelineStepKind.Filter)] Func<T, bool> predicate);
+            }
+
+            public interface IDerivedPipeline<T> : IBasePipeline<T>;
+
+            public static class Usage
+            {
+                public static IBasePipeline<int> Configure(IDerivedPipeline<int> pipeline)
                     => pipeline.Where(value => value > 0);
             }
             """);
