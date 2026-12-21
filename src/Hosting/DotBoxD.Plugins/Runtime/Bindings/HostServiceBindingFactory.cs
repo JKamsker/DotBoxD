@@ -138,11 +138,21 @@ internal static partial class HostServiceBindingFactory
         SandboxEffect effects,
         DateTimeOffset startedAt,
         object? firstArgument)
+        => WriteAudit(context, context.Audit, bindingId, capability, effects, startedAt, firstArgument);
+
+    internal static void WriteAudit(
+        SandboxContext context,
+        IAuditSink audit,
+        string bindingId,
+        string capability,
+        SandboxEffect effects,
+        DateTimeOffset startedAt,
+        object? firstArgument)
     {
         context.Checkpoint();
         var resourceId = firstArgument is string id ? $"entity:{id}" : bindingId;
         // The event is created for this one write, so the in-memory sink can number it without copying it.
-        OwnedAuditWrites.Write(context.Audit, new SandboxAuditEvent(
+        OwnedAuditWrites.Write(audit, new SandboxAuditEvent(
             context.RunId,
             "BindingCall",
             startedAt,

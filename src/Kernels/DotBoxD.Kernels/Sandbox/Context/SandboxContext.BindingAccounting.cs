@@ -13,7 +13,8 @@ public sealed partial class SandboxContext : IDisposable
 
     internal BindingAuditInvocation BeginBindingAuditInvocation(
         BindingDescriptor descriptor,
-        long checkpoint)
+        long checkpoint,
+        bool flowsAmbiently = true)
     {
         if (descriptor.AuditLevel == AuditLevel.None)
         {
@@ -33,7 +34,7 @@ public sealed partial class SandboxContext : IDisposable
 
         return new BindingAuditInvocation(
             checkpoint,
-            new BindingAuditInvocationSink(this, inMemoryAudit, descriptor));
+            new BindingAuditInvocationSink(this, inMemoryAudit, descriptor, flowsAmbiently));
     }
 
     public void EnsureRequiredBindingSuccessAudit(BindingDescriptor descriptor, long checkpoint)

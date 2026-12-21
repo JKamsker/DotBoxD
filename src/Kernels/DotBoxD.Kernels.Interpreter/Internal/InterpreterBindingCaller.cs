@@ -94,7 +94,8 @@ internal static class InterpreterBindingCaller
         InterpreterTrace.WriteBindingCall(context, options, moduleHash, functionId, descriptor);
         var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, auditCheckpoint);
+        using var auditInvocation = context.BeginBindingAuditInvocation(
+            descriptor, auditCheckpoint, arguments.FlowsAuditAmbiently(descriptor));
         try
         {
             context.ChargeBindingCall(descriptor);
@@ -120,7 +121,7 @@ internal static class InterpreterBindingCaller
         {
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
-            var pending = arguments.Invoke(context, descriptor, timeout.Token);
+            var pending = arguments.Invoke(context, descriptor, auditInvocation, timeout.Token);
             var value = pending.IsCompleted
                 ? pending.GetAwaiter().GetResult()
                 : await AwaitPendingAsync(context, pending, timeout.Token).ConfigureAwait(false);
@@ -196,83 +197,5 @@ internal static class InterpreterBindingCaller
         }
 
         return await pending.AsTask().WaitAsync(timeoutToken).ConfigureAwait(false);
-    }
-
-    private readonly struct BindingInvocationArguments
-    {
-        // List and Triple are mutually exclusive shapes, so this slot holds either the
-        // retainable public argument list or arg2 without growing the three-reference carrier.
-        private readonly object? _listOrArg2;
-        private readonly SandboxValue? _arg0;
-        private readonly SandboxValue? _arg1;
-        private readonly InvocationShape _shape;
-
-        private BindingInvocationArguments(
-            object? listOrArg2,
-            SandboxValue? arg0,
-            SandboxValue? arg1,
-            InvocationShape shape)
-        {
-            _listOrArg2 = listOrArg2;
-            _arg0 = arg0;
-            _arg1 = arg1;
-            _shape = shape;
-        }
-
-        public static BindingInvocationArguments FromList(IReadOnlyList<SandboxValue> args)
-            => new(args, null, null, InvocationShape.List);
-
-        public static BindingInvocationArguments FromSingle(SandboxValue arg0)
-            => new(null, arg0, null, InvocationShape.Single);
-
-        public static BindingInvocationArguments FromPair(SandboxValue arg0, SandboxValue arg1)
-            => new(null, arg0, arg1, InvocationShape.Pair);
-
-        public static BindingInvocationArguments FromTriple(
-            SandboxValue arg0,
-            SandboxValue arg1,
-            SandboxValue arg2)
-            => new(arg2, arg0, arg1, InvocationShape.Triple);
-
-        public ValueTask<SandboxValue> Invoke(
-            SandboxContext context,
-            BindingDescriptor descriptor,
-            CancellationToken cancellationToken)
-            => _shape switch
-            {
-                InvocationShape.Single when descriptor.Invoke.Target is IOneArgumentBindingInvoker invoker =>
-                    invoker.Invoke(context, _arg0!, cancellationToken),
-                InvocationShape.Pair when descriptor.Invoke.Target is ITwoArgumentBindingInvoker invoker =>
-                    invoker.Invoke(context, _arg0!, _arg1!, cancellationToken),
-                InvocationShape.Single => descriptor.Invoke(context, [_arg0!], cancellationToken),
-                InvocationShape.Pair => descriptor.Invoke(context, [_arg0!, _arg1!], cancellationToken),
-                InvocationShape.Triple => InvokeTriple(context, descriptor, cancellationToken),
-                _ => descriptor.Invoke(
-                    context,
-                    (IReadOnlyList<SandboxValue>)_listOrArg2!,
-                    cancellationToken)
-            };
-
-        private ValueTask<SandboxValue> InvokeTriple(
-            SandboxContext context,
-            BindingDescriptor descriptor,
-            CancellationToken cancellationToken)
-        {
-            var arg2 = (SandboxValue)_listOrArg2!;
-            return descriptor.Invoke.Target is IThreeArgumentBindingInvoker invoker
-                ? invoker.Invoke(context, _arg0!, _arg1!, arg2, cancellationToken)
-                : descriptor.Invoke(
-                    context,
-                    new[] { _arg0!, _arg1!, arg2 },
-                    cancellationToken);
-        }
-    }
-
-    private enum InvocationShape : byte
-    {
-        List,
-        Single,
-        Pair,
-        Triple
     }
 }

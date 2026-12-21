@@ -29,20 +29,29 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
     private readonly InMemoryAuditSink _destination;
     private readonly BindingDescriptor _descriptor;
     private readonly BindingAuditInvocationFlowNode? _previous;
+    private readonly bool _flowsAmbiently;
     private ulong _failureEvidence;
     private bool _hasSuccessEvidence;
     private bool _sealed;
 
+    // flowsAmbiently: whether the invocation becomes the flow's SandboxContext.Audit. Callers pass false only for
+    // framework invokers that write the call's audit through this sink, handed to them explicitly: the sink then
+    // still owns that audit and suppresses its late writes, without the per-call AsyncLocal update.
     internal BindingAuditInvocationSink(
         SandboxContext context,
         InMemoryAuditSink destination,
-        BindingDescriptor descriptor)
+        BindingDescriptor descriptor,
+        bool flowsAmbiently = true)
     {
         _context = context;
         _destination = destination;
         _descriptor = descriptor;
-        _previous = CurrentInvocation.Value;
-        CurrentInvocation.Value = this;
+        _flowsAmbiently = flowsAmbiently;
+        if (flowsAmbiently)
+        {
+            _previous = CurrentInvocation.Value;
+            CurrentInvocation.Value = this;
+        }
     }
 
     internal override BindingAuditInvocationSink Invocation => this;
@@ -94,6 +103,11 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
 
     internal void Exit()
     {
+        if (!_flowsAmbiently)
+        {
+            return;
+        }
+
         var current = CurrentInvocation.Value;
         if (current is null)
         {
@@ -205,6 +219,12 @@ internal readonly struct BindingAuditInvocation(
 {
     internal long Checkpoint { get; } = checkpoint;
     internal BindingAuditInvocationSink? Sink { get; } = sink;
+
+    /// <summary>
+    /// The sink a binding writes this call's audit to: the invocation itself, or the context's sink when the
+    /// invocation needs no wrapper (no required audit, or a custom sink with its own checkpoint contract).
+    /// </summary>
+    internal IAuditSink AuditSink(SandboxContext context) => Sink ?? context.Audit;
 
     public void Dispose() => Sink?.Exit();
 }
