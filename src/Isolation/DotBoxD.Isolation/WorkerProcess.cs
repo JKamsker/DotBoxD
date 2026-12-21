@@ -68,7 +68,16 @@ public sealed class WorkerProcess : IAsyncDisposable
     }
 
     /// <summary>Returns a live snapshot, or null when the process tree is unavailable or changing.</summary>
-    public WorkerResourceUsage? GetUsage() => Volatile.Read(ref _disposed) == 0 ? _measureUsage?.Invoke(_process) : null;
+    public WorkerResourceUsage? GetUsage()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return null;
+        }
+
+        var usage = _measureUsage?.Invoke(_process);
+        return Volatile.Read(ref _disposed) == 0 ? usage : null;
+    }
 
     public int ProcessId => _process.Id;
 
