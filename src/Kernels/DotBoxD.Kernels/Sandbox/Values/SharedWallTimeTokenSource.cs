@@ -3,7 +3,7 @@ namespace DotBoxD.Kernels.Sandbox.Values;
 /// <summary>
 /// A wall-time <see cref="CancellationTokenSource"/> shared for one sandbox-context generation.
 /// The resource meter owns a fixed absolute deadline, so binding dispatch arms this source once
-/// and temporarily links cancelable run tokens through allocation-free registrations.
+/// and links a cancelable run token to it once, both for the lifetime of the context generation.
 /// </summary>
 /// <remarks>
 /// The owning context disposes this source at the execution boundary. Public wall-time token
