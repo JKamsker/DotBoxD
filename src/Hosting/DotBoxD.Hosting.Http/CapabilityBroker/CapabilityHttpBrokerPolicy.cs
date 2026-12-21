@@ -11,24 +11,82 @@ internal static class CapabilityHttpBrokerPolicy
 
     /// <summary>Checks a grant whose resource canonicalizes to the request's authority.</summary>
     public static bool Granted(CapabilityPolicy policy, CapabilitySession session, string id, Uri uri)
+        => Authorize(policy, session, id, uri).Allowed;
+
+    public static CapabilityDecision Authorize(
+        CapabilityPolicy policy, CapabilitySession session, string id, Uri uri)
     {
+        var requested = CapabilityAuthorizer.AuthorizeRequested(policy, session, id);
+        if (!requested.Allowed)
+        {
+            return requested;
+        }
+
         var now = DateTimeOffset.UtcNow;
-        return SafeHttpAuthority.TryFromRequest(uri, out var request) &&
-            CapabilityAuthorizer.AuthorizeRequested(policy, session, id).Allowed &&
-            policy.Grants.Any(grant => string.Equals(grant.Id, id, StringComparison.Ordinal) &&
-                grant.IsActive(now) &&
-                (grant.Actions.Contains("*", StringComparer.Ordinal) ||
-                 grant.Actions.Contains("get", StringComparer.Ordinal)) &&
-                SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) &&
-                allowed.Covers(request, uri));
+        if (!SafeHttpAuthority.TryFromRequest(uri, out var request))
+        {
+            return CapabilityDecision.Denied(session, "HTTP authority is invalid");
+        }
+
+        var matched = false;
+        DateTimeOffset? expiresAt = null;
+        foreach (var grant in policy.Grants)
+        {
+            if (!string.Equals(grant.Id, id, StringComparison.Ordinal) ||
+                !grant.IsActive(now) ||
+                (!grant.Actions.Contains("*", StringComparer.Ordinal) &&
+                 !grant.Actions.Contains("get", StringComparer.Ordinal)) ||
+                !SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) ||
+                !allowed.Covers(request, uri))
+            {
+                continue;
+            }
+
+            matched = true;
+            if (grant.ExpiresAt is null)
+            {
+                expiresAt = null;
+                break;
+            }
+
+            if (expiresAt is null || grant.ExpiresAt > expiresAt)
+            {
+                expiresAt = grant.ExpiresAt;
+            }
+        }
+
+        return matched
+            ? new CapabilityDecision(true, "granted", session.Identity, session.PolicyVersion) { ExpiresAt = expiresAt }
+            : CapabilityDecision.Denied(session, "capability, resource, or action is not granted");
     }
 
-    public static void EnsureCapability(CapabilityBrokerContext context, Uri uri)
+    public static CapabilityDecision EnsureCapability(CapabilityBrokerContext context, Uri uri)
     {
-        if (!Granted(context.Policy, context.Session, CapabilityId, uri))
+        var decision = Authorize(context.Policy, context.Session, CapabilityId, uri);
+        if (!decision.Allowed)
         {
             throw new CapabilityHttpException("HTTPS authority is not granted.");
         }
+
+        return decision;
+    }
+
+    public static void ScheduleExpiry(CapabilityDecision decision, CancellationTokenSource cancellation)
+    {
+        if (decision.ExpiresAt is not { } expiresAt)
+        {
+            return;
+        }
+
+        var remaining = expiresAt - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero)
+        {
+            cancellation.Cancel();
+            return;
+        }
+
+        var maxDelay = TimeSpan.FromMilliseconds(int.MaxValue);
+        cancellation.CancelAfter(remaining < maxDelay ? remaining : maxDelay);
     }
 
     public static void EnsureSuccessfulResponse(HttpResponseMessage response, Uri requestedUri)

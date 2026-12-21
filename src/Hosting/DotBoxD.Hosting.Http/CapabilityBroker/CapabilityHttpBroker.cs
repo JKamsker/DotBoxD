@@ -31,7 +31,10 @@ internal sealed class CapabilityHttpBroker : IDisposable
         using var operationCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
             context.Session.RevocationToken, context.Policy.RevocationToken);
-        var operationToken = operationCancellation.Token;
+        using var grantExpiryCancellation = new CancellationTokenSource();
+        using var operationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
+            operationCancellation.Token, grantExpiryCancellation.Token);
+        var operationToken = operationTokenSource.Token;
         operationCancellation.CancelAfter(context.Limits.EffectiveOperationTimeout);
         var resource = uri.IsAbsoluteUri && string.IsNullOrEmpty(uri.UserInfo) ? SafeHttpUriAudit.AuditAuthority(uri) : "[invalid]";
         var bytesWritten = 0L;
@@ -41,7 +44,7 @@ internal sealed class CapabilityHttpBroker : IDisposable
         try
         {
             EnsureHttps(uri);
-            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
+            var capability = CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
             var requestBytes = SafeHttpRequestAccounting.MeasureGetRequestBytes(uri);
             if (requestBytes > context.Limits.MaxBytesWritten)
             {
@@ -52,16 +55,19 @@ internal sealed class CapabilityHttpBroker : IDisposable
             admitted = true;
             var addresses = await CapabilityHttpBrokerPolicy.ResolveAddressesAsync(uri, context, operationToken).ConfigureAwait(false);
             // Expiry and revocation are checked again after admission and DNS, immediately before sending.
-            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
+            capability = CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
+            CapabilityHttpBrokerPolicy.ScheduleExpiry(capability, grantExpiryCancellation);
             bytesWritten = requestBytes;
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             using var pinnedResponse = await SafePinnedHttpTransport.SendAsync(_invoker, request, addresses, operationToken).ConfigureAwait(false);
             var response = pinnedResponse.Message;
+            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
             CapabilityHttpBrokerPolicy.EnsureSuccessfulResponse(response, uri);
 
             bytesRead = SafeHttpResponseAccounting.MeasureMetadataBytes(response);
             var body = await ReadBoundedAsync(response.Content, context.Limits.MaxBytesRead - bytesRead, operationToken).ConfigureAwait(false);
             bytesRead += body.Length;
+            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
             reason = CapabilityOperationOutcome.Granted;
             return new CapabilityHttpResponse((int)response.StatusCode, new Dictionary<string, string>(), body);
         }
