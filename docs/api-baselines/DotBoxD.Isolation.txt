@@ -90,7 +90,7 @@ public WorkerIpcAuthenticator(ReadOnlySpan<byte> secret)
 public WorkerIpcChallenge CreateChallenge(CapabilitySession session)
 public WorkerIpcProof CreateProof(WorkerIpcChallenge challenge)
 public WorkerProcess(Process process, TimeSpan maxLifetime, Func<Process, WorkerResourceUsage?>? measureUsage = null)
-public WorkerResourceUsage? GetUsage() => Volatile.Read(ref _disposed) == 0 ? _measureUsage?.Invoke(_process) : null
+public WorkerResourceUsage? GetUsage()
 public WorkerResourceUsage? GetUsage(string pluginId)
 public WorkerRpcChannel OpenRpcChannel(CapabilitySession session, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
 public WorkerRpcChannel(Stream input, Stream output, CapabilitySession authenticatedSession, int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
