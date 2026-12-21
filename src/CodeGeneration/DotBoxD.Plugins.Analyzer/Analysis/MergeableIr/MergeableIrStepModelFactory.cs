@@ -242,7 +242,7 @@ internal static class MergeableIrStepModelFactory
         IMethodSymbol original,
         Compilation compilation)
     {
-        for (INamedTypeSymbol? current = receiverType; current is not null; current = current.BaseType)
+        foreach (var current in ReceiverAndInheritedInterfaces(receiverType))
         {
             foreach (var member in current.GetMembers(original.Name).OfType<IMethodSymbol>())
             {
@@ -259,6 +259,19 @@ internal static class MergeableIrStepModelFactory
         }
 
         return false;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> ReceiverAndInheritedInterfaces(INamedTypeSymbol receiverType)
+    {
+        for (INamedTypeSymbol? current = receiverType; current is not null; current = current.BaseType)
+        {
+            yield return current;
+
+            foreach (var @interface in current.AllInterfaces)
+            {
+                yield return @interface;
+            }
+        }
     }
 
     private static bool IsLoweredPipelineStep(ITypeSymbol type, Compilation compilation)
