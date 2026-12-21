@@ -266,8 +266,11 @@ internal static class MergeableIrStepModelFactory
         for (INamedTypeSymbol? current = receiverType; current is not null; current = current.BaseType)
         {
             yield return current;
+        }
 
-            foreach (var @interface in current.AllInterfaces)
+        if (receiverType.TypeKind == TypeKind.Interface)
+        {
+            foreach (var @interface in receiverType.AllInterfaces)
             {
                 yield return @interface;
             }
