@@ -23,9 +23,8 @@ internal static partial class CompiledBindingDispatcher
     public static SandboxValue CallBinding(SandboxContext context, string id, SandboxValue[] args)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, auditCheckpoint);
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor);
         try
         {
             ValidateArguments(descriptor, args);
@@ -90,10 +89,8 @@ internal static partial class CompiledBindingDispatcher
         SandboxValue arg0)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(
-            descriptor, auditCheckpoint, FlowsAuditAmbiently(descriptor));
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, FlowsAuditAmbiently(descriptor));
         try
         {
             ValidateArguments(descriptor, arg0);
@@ -160,10 +157,8 @@ internal static partial class CompiledBindingDispatcher
         SandboxValue arg1)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(
-            descriptor, auditCheckpoint, FlowsAuditAmbiently(descriptor));
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, FlowsAuditAmbiently(descriptor));
         try
         {
             ValidateArguments(descriptor, arg0, arg1);

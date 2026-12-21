@@ -14,9 +14,8 @@ internal static class CompiledThreeArgumentBindingDispatcher
         SandboxValue arg2)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, auditCheckpoint);
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor);
         try
         {
             CompiledBindingDispatcher.ValidateArguments(descriptor, arg0, arg1, arg2);

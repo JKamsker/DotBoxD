@@ -92,10 +92,8 @@ internal static class InterpreterBindingCaller
         string functionId)
     {
         InterpreterTrace.WriteBindingCall(context, options, moduleHash, functionId, descriptor);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(
-            descriptor, auditCheckpoint, arguments.FlowsAuditAmbiently(descriptor));
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, arguments.FlowsAuditAmbiently(descriptor));
         try
         {
             context.ChargeBindingCall(descriptor);
