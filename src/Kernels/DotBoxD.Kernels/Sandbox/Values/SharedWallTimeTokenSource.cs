@@ -12,6 +12,18 @@ namespace DotBoxD.Kernels.Sandbox.Values;
 internal sealed class SharedWallTimeTokenSource : CancellationTokenSource
 {
     private Timer? _deadline;
+    private CancellationTokenRegistration _runLink;
+
+    /// <summary>Cancels this source when <paramref name="run"/> is canceled, until this source is disposed.</summary>
+    public void LinkRunCancellation(CancellationToken run)
+    {
+        if (run.CanBeCanceled)
+        {
+            _runLink = run.UnsafeRegister(
+                static state => ((SharedWallTimeTokenSource)state!).CancelIgnoringCallbackExceptions(),
+                this);
+        }
+    }
 
     public void CancelIgnoringCallbackExceptions()
     {
@@ -53,7 +65,10 @@ internal sealed class SharedWallTimeTokenSource : CancellationTokenSource
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-        { _deadline?.Dispose(); }
+        {
+            _runLink.Dispose();
+            _deadline?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

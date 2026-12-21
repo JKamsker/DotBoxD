@@ -47,7 +47,8 @@ public sealed class InterpreterLazyAuditAllocationTests
         AssertAllocationDifference(fullDefault, lazyDefault, expectedBytesPerExecution: 64);
         AssertAllocationDifference(fullExplicit, lazyExplicit, expectedBytesPerExecution: 32);
         AssertAllocationDifference(fullDefault, missingDefault, expectedBytesPerExecution: 0);
-        AssertAllocationCeiling(lazyExplicit, maximumBytesPerExecution: 720);
+        // 728 B: +8 B since the resource meter keeps a coarse TickCount64 window for amortised deadline checks.
+        AssertAllocationCeiling(lazyExplicit, maximumBytesPerExecution: 728);
     }
 
     private static Measurement MeasureCase(
