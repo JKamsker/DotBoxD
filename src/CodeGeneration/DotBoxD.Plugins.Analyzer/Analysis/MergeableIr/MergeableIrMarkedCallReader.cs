@@ -1,5 +1,4 @@
 using DotBoxD.Plugins.Analyzer.Analysis.HookChains;
-using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -138,7 +137,7 @@ internal static class MergeableIrMarkedCallReader
         IMethodSymbol method)
     {
         var parameter = method.Parameters.FirstOrDefault(parameter =>
-            MarkedKind(parameter, model.Compilation) is not null);
+            MergeableIrMarkedParameterReader.Kind(parameter, model.Compilation) is not null);
         if (parameter is null)
         {
             return null;
@@ -151,7 +150,7 @@ internal static class MergeableIrMarkedCallReader
                 "a [LowerToIr] method must have exactly one marked parameter and one call argument.");
         }
 
-        if (MarkedKind(parameter, model.Compilation) is not { } kind)
+        if (MergeableIrMarkedParameterReader.Kind(parameter, model.Compilation) is not { } kind)
         {
             return null;
         }
@@ -170,26 +169,6 @@ internal static class MergeableIrMarkedCallReader
             types.Output,
             MergeableIrInterceptionKind.LoweredPipelineStepOverload,
             null);
-    }
-
-    private static MergeableIrLoweredStepKind? MarkedKind(IParameterSymbol parameter, Compilation compilation)
-    {
-        foreach (var attribute in parameter.GetAttributes())
-        {
-            if (!MergeableIrAttributeReader.IsDotBoxDAttribute(
-                    attribute,
-                    compilation,
-                    DotBoxDMetadataNames.LowerToIrAttribute) ||
-                attribute.ConstructorArguments.Length != 1 ||
-                attribute.ConstructorArguments[0].Value is not int value)
-            {
-                continue;
-            }
-
-            return MergeableIrStepKindReader.Parse(value);
-        }
-
-        return null;
     }
 
     private static (ITypeSymbol Input, ITypeSymbol Output)? DelegateTypes(
