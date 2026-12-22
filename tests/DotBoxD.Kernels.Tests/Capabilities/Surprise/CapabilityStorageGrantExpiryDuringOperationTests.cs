@@ -81,6 +81,80 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         Assert.Empty(leafAccesses);
     }
 
+    [Fact]
+    public async Task ReadDoesNotReturnDataAfterGrantExpiresWhileLeafOpenIsBlocked()
+    {
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+        var path = Path.Combine(_root.FullName, "leaf-open.txt");
+        await File.WriteAllBytesAsync(path, "secret"u8.ToArray());
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(3);
+        var context = Context("grant-expiry.read-leaf", _root.FullName, expiresAt: expiresAt);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var leafAccesses = new ConcurrentQueue<(string Operation, DateTimeOffset At)>();
+
+        Task<byte[]> read;
+        using (CapabilityStorageRoots.UseLeafAccessForTests(operation =>
+               {
+                   leafAccesses.Enqueue((operation, DateTimeOffset.UtcNow));
+                   if (operation == "read.open")
+                   {
+                       entered.Set();
+                       release.Wait(TimeSpan.FromSeconds(10));
+                   }
+               }))
+        {
+            read = Task.Run(() => broker.ReadAsync(context, path, default).AsTask());
+        }
+
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+        await WaitForExpiry(expiresAt);
+        release.Set();
+
+        var exception = await Record.ExceptionAsync(() => read);
+        AssertFailClosed(exception);
+        Assert.DoesNotContain(leafAccesses, access => access.At > expiresAt);
+    }
+
+    [Fact]
+    public async Task WriteDoesNotReplaceAfterGrantExpiresWhileLeafWriteIsBlocked()
+    {
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+        var path = Path.Combine(_root.FullName, "leaf-write.txt");
+        await File.WriteAllBytesAsync(path, "original"u8.ToArray());
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(3);
+        var context = Context("grant-expiry.write-leaf", _root.FullName, expiresAt: expiresAt);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var leafAccesses = new ConcurrentQueue<(string Operation, DateTimeOffset At)>();
+
+        Task write;
+        using (CapabilityStorageRoots.UseLeafAccessForTests(operation =>
+               {
+                   leafAccesses.Enqueue((operation, DateTimeOffset.UtcNow));
+                   if (operation == "write.contents")
+                   {
+                       entered.Set();
+                       release.Wait(TimeSpan.FromSeconds(10));
+                   }
+               }))
+        {
+            write = Task.Run(() => broker.WriteAsync(context, path, "replacement"u8.ToArray(), default).AsTask());
+        }
+
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+        await WaitForExpiry(expiresAt);
+        release.Set();
+
+        var exception = await Record.ExceptionAsync(() => write);
+        AssertFailClosed(exception);
+        Assert.Equal("original", await File.ReadAllTextAsync(path));
+        Assert.DoesNotContain(leafAccesses, access => access.Operation == "write.replace");
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(_root.FullName),
+            file => Path.GetFileName(file).StartsWith(CapabilityStoragePathResolver.TemporaryPrefix, StringComparison.Ordinal));
+    }
+
     private static void AssertFailClosed(Exception? exception)
     {
         Assert.NotNull(exception);

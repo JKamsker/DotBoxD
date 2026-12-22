@@ -196,7 +196,8 @@ public sealed class CapabilityStorageBroker : IDisposable
                     await RandomAccess.WriteAsync(temporary, contents, 0, token).ConfigureAwait(false);
                     CapabilityStorageRoots.RecordLeafAccessForTests("write.contents");
                     token.ThrowIfCancellationRequested();
-                    // Never commit a write after its grant has expired.
+                    // Reauthorize immediately before committing the write so expiry is observed
+                    // as close to the replacement as the filesystem primitive allows.
                     _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
                     directory.Replace(temporary, temporaryName, resolved.Leaf);
                     CapabilityStorageRoots.RecordLeafAccessForTests("write.replace");
