@@ -128,6 +128,8 @@ public sealed class CapabilityStorageBroker : IDisposable
         using var directory = PinnedDirectory.Pin(resolved.Directory);
         CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot, write: false);
         CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
+        // The grant may expire while the pinned directory is waiting to access its leaf.
+        _ = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
         using var handle = directory.OpenRead(resolved.Leaf);
         var length = RandomAccess.GetLength(handle);
         if (length > context.Limits.MaxBytesRead || length > Array.MaxLength)
@@ -144,6 +146,8 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
 
         token.ThrowIfCancellationRequested();
+        // Do not return data from a read that completed after its grant expired.
+        _ = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
         operation.BytesRead = result.LongLength;
         RecordUsage(context.Session.Identity.Id, result.LongLength, 0);
         return result;
@@ -179,6 +183,8 @@ public sealed class CapabilityStorageBroker : IDisposable
 
             var stored = CapabilityStorageQuota.Ensure(context, scope, directory, resolved.Leaf, contents.Length, token);
             CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
+            // The grant may expire while the pinned directory is waiting to access its leaf.
+            _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
             var temporaryName = CapabilityStoragePathResolver.TemporaryPrefix + Guid.NewGuid().ToString("N");
             using (var temporary = directory.CreateTemporary(temporaryName))
             {
@@ -187,6 +193,8 @@ public sealed class CapabilityStorageBroker : IDisposable
                 {
                     await RandomAccess.WriteAsync(temporary, contents, 0, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
+                    // Never commit a write after its grant has expired.
+                    _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
                     directory.Replace(temporary, temporaryName, resolved.Leaf);
                     committed = true;
                 }
