@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DotBoxD.Hosting.Capabilities;
 using static DotBoxD.Kernels.Tests.Capabilities.StorageLinkTestSupport;
 
@@ -13,15 +14,18 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
     public async Task WriteDoesNotCommitAfterGrantExpiresWhileBeforeLeafAccessIsBlocked()
     {
         using var broker = new CapabilityStorageBroker(null, null, _roots);
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(3);
         var context = Context(
             "grant-expiry.write",
             _root.FullName,
-            expiresAt: DateTimeOffset.UtcNow.AddMilliseconds(400));
+            expiresAt: expiresAt);
         var path = Path.Combine(_root.FullName, "after-expiry.txt");
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
+        var leafAccesses = new ConcurrentQueue<string>();
 
         Task write;
+        using (CapabilityStorageRoots.UseLeafAccessForTests(leafAccesses.Enqueue))
         using (CapabilityStorageRoots.UseBeforeLeafAccessForTests(_ =>
                {
                    entered.Set();
@@ -32,12 +36,14 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         }
 
         Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
-        await Task.Delay(700);
+        await WaitForExpiry(expiresAt);
         release.Set();
 
         var exception = await Record.ExceptionAsync(() => write);
         AssertFailClosed(exception);
         Assert.False(File.Exists(path));
+        Assert.Empty(leafAccesses);
+        Assert.Empty(Directory.EnumerateFiles(_root.FullName));
     }
 
     [Fact]
@@ -46,14 +52,17 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         using var broker = new CapabilityStorageBroker(null, null, _roots);
         var path = Path.Combine(_root.FullName, "before-expiry.txt");
         await File.WriteAllBytesAsync(path, "secret"u8.ToArray());
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(3);
         var context = Context(
             "grant-expiry.read",
             _root.FullName,
-            expiresAt: DateTimeOffset.UtcNow.AddMilliseconds(400));
+            expiresAt: expiresAt);
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
+        var leafAccesses = new ConcurrentQueue<string>();
 
         Task<byte[]> read;
+        using (CapabilityStorageRoots.UseLeafAccessForTests(leafAccesses.Enqueue))
         using (CapabilityStorageRoots.UseBeforeLeafAccessForTests(_ =>
                {
                    entered.Set();
@@ -64,11 +73,12 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         }
 
         Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
-        await Task.Delay(700);
+        await WaitForExpiry(expiresAt);
         release.Set();
 
         var exception = await Record.ExceptionAsync(() => read);
         AssertFailClosed(exception);
+        Assert.Empty(leafAccesses);
     }
 
     private static void AssertFailClosed(Exception? exception)
@@ -77,6 +87,17 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         Assert.True(
             exception is CapabilityStorageException or OperationCanceledException,
             $"Expected storage denial or cancellation, got {exception.GetType().Name}.");
+    }
+
+    private static async Task WaitForExpiry(DateTimeOffset expiresAt)
+    {
+        var remaining = expiresAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100);
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining);
+        }
+
+        Assert.True(DateTimeOffset.UtcNow > expiresAt);
     }
 
     public void Dispose() => _root.Delete(recursive: true);

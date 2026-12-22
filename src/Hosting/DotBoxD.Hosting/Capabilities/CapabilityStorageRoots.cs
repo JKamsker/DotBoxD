@@ -7,6 +7,7 @@ namespace DotBoxD.Hosting.Capabilities;
 internal static class CapabilityStorageRoots
 {
     private static readonly AsyncLocal<Action<string>?> BeforeLeafAccessForTests = new();
+    private static readonly AsyncLocal<Action<string>?> LeafAccessForTests = new();
 
     /// <summary>Test hook invoked with the target directory after pinning and before the leaf is opened.</summary>
     internal static IDisposable UseBeforeLeafAccessForTests(Action<string> action)
@@ -18,6 +19,17 @@ internal static class CapabilityStorageRoots
     }
 
     internal static void BeforeLeafAccess(string directory) => BeforeLeafAccessForTests.Value?.Invoke(directory);
+
+    /// <summary>Test hook invoked at each pinned leaf operation.</summary>
+    internal static IDisposable UseLeafAccessForTests(Action<string> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        var previous = LeafAccessForTests.Value;
+        LeafAccessForTests.Value = action;
+        return new LeafScope(previous);
+    }
+
+    internal static void RecordLeafAccessForTests(string operation) => LeafAccessForTests.Value?.Invoke(operation);
 
     /// <summary>Claims the directory of a directory grant as a private root of the plugin.</summary>
     public static string? ClaimGrantRoot(
@@ -87,5 +99,10 @@ internal static class CapabilityStorageRoots
     private sealed class Scope(Action<string>? previous) : IDisposable
     {
         public void Dispose() => BeforeLeafAccessForTests.Value = previous;
+    }
+
+    private sealed class LeafScope(Action<string>? previous) : IDisposable
+    {
+        public void Dispose() => LeafAccessForTests.Value = previous;
     }
 }
