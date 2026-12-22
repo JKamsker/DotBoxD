@@ -137,13 +137,20 @@ internal static class MergeableIrMarkedCallReader
         SemanticModel model,
         IMethodSymbol method)
     {
-        if (invocation.ArgumentList.Arguments.Count != 1 ||
-            method.Parameters.Length != 1)
+        var parameter = method.Parameters.FirstOrDefault(parameter =>
+            MarkedKind(parameter, model.Compilation) is not null);
+        if (parameter is null)
         {
             return null;
         }
 
-        var parameter = method.Parameters[0];
+        if (invocation.ArgumentList.Arguments.Count != 1 ||
+            method.Parameters.Length != 1)
+        {
+            throw new NotSupportedException(
+                "a [LowerToIr] method must have exactly one marked parameter and one call argument.");
+        }
+
         if (MarkedKind(parameter, model.Compilation) is not { } kind)
         {
             return null;
