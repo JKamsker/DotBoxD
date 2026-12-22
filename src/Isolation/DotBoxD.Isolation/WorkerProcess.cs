@@ -149,6 +149,7 @@ public sealed class WorkerProcess : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(session);
         ThrowIfDisposed();
+        WorkerRpcChannel.ValidateLimits(maxFrameBytes, maxFramesPerSecond);
         if (!ReferenceEquals(_authenticatedSession, session) || session.RevocationToken.IsCancellationRequested ||
             Interlocked.Exchange(ref _channelOpened, 1) != 0)
         {

@@ -17,10 +17,20 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     public WorkerRpcChannel(Stream input, Stream output,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFramesPerSecond);
+        ValidateLimits(maxFrameBytes, maxFramesPerSecond);
         _maxFramesPerSecond = maxFramesPerSecond;
         _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
         _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
+    }
+
+    internal static void ValidateLimits(int maxFrameBytes, int maxFramesPerSecond)
+    {
+        if (maxFrameBytes < MessageFramer.HeaderSize || maxFrameBytes > MessageFramer.MaxMessageSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxFrameBytes), maxFrameBytes, "The frame size is outside the supported range.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFramesPerSecond);
     }
 
     /// <summary>Creates a channel that carries the host session it was authenticated for.</summary>
