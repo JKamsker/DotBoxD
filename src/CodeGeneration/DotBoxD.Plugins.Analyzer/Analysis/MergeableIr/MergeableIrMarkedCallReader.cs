@@ -44,14 +44,15 @@ internal static class MergeableIrMarkedCallReader
         }
 
         var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
-        var sourceParameter = SourceParameter(method, irBody);
-        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
-        var sourceArgument = RequiredSourceArgument(invocation, method, sourceParameter);
         var irArgument = ArgumentFor(invocation, method, irBody.Parameter);
         if (IsManualIrArgument(irArgument))
         {
             return null;
         }
+
+        var sourceParameter = SourceParameter(method, irBody);
+        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
+        var sourceArgument = RequiredSourceArgument(invocation, method, sourceParameter);
 
         ValidateOptionalIrParameter(irBody.Parameter);
         var kind = irBody.HasExplicitKind ? irBody.Kind : InferKind(outputType);
