@@ -52,9 +52,8 @@ public static class CapabilityAuthorizer
         => session is not null && policy is not null && !CapabilityRevocationState.IsRevoked(policy) &&
            IdentityMatches(policy, session) &&
            !policy.Revoked && policy.Version == session.PolicyVersion &&
-           (session.PolicySnapshot is null || ReferenceEquals(session.PolicySnapshot, policy.SnapshotIdentity)) &&
-           !policy.RevocationToken.IsCancellationRequested &&
-           (!policy.RevocationToken.CanBeCanceled || session.PolicyToken == policy.RevocationToken) &&
+           IsSnapshotCurrent(policy, session) &&
+           IsPolicyTokenCurrent(policy, session) &&
            !session.RevocationToken.IsCancellationRequested;
 
     /// <summary>
@@ -142,6 +141,13 @@ public static class CapabilityAuthorizer
     private static bool IdentityMatches(CapabilityPolicy policy, CapabilitySession session)
         => string.Equals(policy.Identity.Id, session.Identity.Id, StringComparison.Ordinal) &&
            string.Equals(policy.Identity.Version, session.Identity.Version, StringComparison.Ordinal);
+
+    private static bool IsSnapshotCurrent(CapabilityPolicy policy, CapabilitySession session)
+        => session.PolicySnapshot is null || ReferenceEquals(session.PolicySnapshot, policy.SnapshotIdentity);
+
+    private static bool IsPolicyTokenCurrent(CapabilityPolicy policy, CapabilitySession session)
+        => !policy.RevocationToken.IsCancellationRequested &&
+           (!policy.RevocationToken.CanBeCanceled || session.PolicyToken == policy.RevocationToken);
 
     private static bool IsRequested(CapabilityPolicy policy, string capabilityId)
         => policy.Requested.Any(request => string.Equals(request.Id, capabilityId, StringComparison.Ordinal));
