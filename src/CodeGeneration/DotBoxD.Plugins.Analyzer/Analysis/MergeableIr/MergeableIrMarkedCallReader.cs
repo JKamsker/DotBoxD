@@ -95,16 +95,18 @@ internal static class MergeableIrMarkedCallReader
         ITypeSymbol inputType,
         ITypeSymbol outputType)
     {
+        if (sourceParameter.ContainingSymbol is not IMethodSymbol { Parameters.Length: 2 })
+        {
+            throw new NotSupportedException("an [IRBodyOf] method must contain only the source delegate and its IRFunc parameter.");
+        }
         if (SymbolEqualityComparer.Default.Equals(sourceParameter, irBody.Parameter))
         {
             throw new NotSupportedException("the [IRBodyOf] parameter cannot reference itself.");
         }
-
         if (DelegateTypes(sourceParameter.Type) is not { } delegateTypes)
         {
             throw new NotSupportedException("the [IRBodyOf] source parameter must be Func<TInput, TOutput>.");
         }
-
         if (!SymbolEqualityComparer.Default.Equals(delegateTypes.Input, inputType) ||
             !SymbolEqualityComparer.Default.Equals(delegateTypes.Output, outputType))
         {
@@ -295,5 +297,4 @@ internal static class MergeableIrMarkedCallReader
 
     private static bool IsOptionalNullDefault(IParameterSymbol parameter)
         => parameter is { IsOptional: true, HasExplicitDefaultValue: true, ExplicitDefaultValue: null };
-
 }
