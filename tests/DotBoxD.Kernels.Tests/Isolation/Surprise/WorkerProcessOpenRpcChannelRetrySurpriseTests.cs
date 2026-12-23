@@ -9,6 +9,7 @@ public sealed class WorkerProcessOpenRpcChannelRetrySurpriseTests
     [Theory]
     [InlineData(WorkerIpcProtocol.DefaultMaxFrameBytes, 0)]
     [InlineData(0, 128)]
+    [InlineData(int.MaxValue, 128)]
     public async Task Invalid_channel_limits_do_not_consume_the_authenticated_channel_claim(
         int maxFrameBytes,
         int maxFramesPerSecond)
