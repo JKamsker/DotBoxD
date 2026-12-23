@@ -15,13 +15,19 @@ public static class WorkerIpcProtocol
         Stream stream,
         WorkerIpcChallenge challenge,
         CancellationToken cancellationToken = default)
-        => WriteAsync(stream, challenge, cancellationToken);
+    {
+        Validate(challenge);
+        return WriteAsync(stream, challenge, cancellationToken);
+    }
 
     public static ValueTask WriteProofAsync(
         Stream stream,
         WorkerIpcProof proof,
         CancellationToken cancellationToken = default)
-        => WriteAsync(stream, proof, cancellationToken);
+    {
+        Validate(proof);
+        return WriteAsync(stream, proof, cancellationToken);
+    }
 
     public static async ValueTask<WorkerIpcChallenge> ReadChallengeAsync(
         Stream stream,
