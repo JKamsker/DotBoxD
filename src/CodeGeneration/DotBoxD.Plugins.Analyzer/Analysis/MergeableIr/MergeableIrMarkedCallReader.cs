@@ -3,6 +3,7 @@ using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace DotBoxD.Plugins.Analyzer.Analysis.MergeableIr;
 
@@ -44,7 +45,7 @@ internal static class MergeableIrMarkedCallReader
         }
 
         var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
-        var irArgument = ArgumentFor(invocation, method, irBody.Parameter);
+        var irArgument = ArgumentFor(invocation, model, irBody.Parameter);
         if (IsManualIrArgument(irArgument))
         {
             return null;
@@ -52,7 +53,7 @@ internal static class MergeableIrMarkedCallReader
 
         var sourceParameter = SourceParameter(method, irBody);
         ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
-        var sourceArgument = RequiredSourceArgument(invocation, method, sourceParameter);
+        var sourceArgument = RequiredSourceArgument(invocation, model, sourceParameter);
 
         ValidateOptionalIrParameter(irBody.Parameter);
         var kind = irBody.HasExplicitKind ? irBody.Kind : InferKind(outputType);
@@ -118,9 +119,9 @@ internal static class MergeableIrMarkedCallReader
 
     private static ArgumentSyntax RequiredSourceArgument(
         InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
+        SemanticModel model,
         IParameterSymbol sourceParameter)
-        => ArgumentFor(invocation, method, sourceParameter) ??
+        => ArgumentFor(invocation, model, sourceParameter) ??
            throw new NotSupportedException("the [IRBodyOf] source argument must be supplied at the call site.");
 
     private static bool IsManualIrArgument(ArgumentSyntax? argument)
@@ -249,34 +250,16 @@ internal static class MergeableIrMarkedCallReader
 
     private static ArgumentSyntax? ArgumentFor(
         InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
+        SemanticModel model,
         IParameterSymbol parameter)
     {
-        var positionalIndex = 0;
-        foreach (var argument in invocation.ArgumentList.Arguments)
+        if (model.GetOperation(invocation) is not IInvocationOperation operation)
         {
-            IParameterSymbol? argumentParameter;
-            if (argument.NameColon is { } name)
-            {
-                argumentParameter = method.Parameters.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, name.Name.Identifier.ValueText, StringComparison.Ordinal));
-            }
-            else
-            {
-                argumentParameter = positionalIndex < method.Parameters.Length
-                    ? method.Parameters[positionalIndex]
-                    : null;
-                positionalIndex++;
-            }
-
-            if (argumentParameter is not null &&
-                SymbolEqualityComparer.Default.Equals(argumentParameter, parameter))
-            {
-                return argument;
-            }
+            return null;
         }
 
-        return null;
+        return operation.Arguments.FirstOrDefault(argument =>
+            SymbolEqualityComparer.Default.Equals(argument.Parameter, parameter))?.Syntax as ArgumentSyntax;
     }
 
     private static bool IsDefaultIrArgument(ExpressionSyntax expression)
