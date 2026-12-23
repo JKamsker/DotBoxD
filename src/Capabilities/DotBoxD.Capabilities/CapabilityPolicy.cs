@@ -100,6 +100,9 @@ public sealed record CapabilityPolicy
 
     public bool Revoked { get; init; }
 
+    /// <summary>Internal identity that distinguishes equal unmanaged policy snapshots.</summary>
+    internal object SnapshotIdentity { get; } = new();
+
     // Store-issued snapshots share this flag with the store so revocation becomes visible under the
     // store lock, before cancellation callbacks run outside it.
     internal CapabilityRevocationState? RevocationState { get; init; }

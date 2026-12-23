@@ -22,6 +22,10 @@ public sealed record CapabilitySession(
 
     /// <summary>Host-owned cancellation signal for policy replacement or revocation.</summary>
     public CancellationToken RevocationToken { get; } = RevocationToken;
+
+    // Lease-created sessions are bound to the exact policy snapshot. This remains internal so
+    // manually-created sessions retain the existing public contract for unmanaged policies.
+    internal object? PolicySnapshot { get; init; }
 }
 
 /// <summary>Result of a capability check, including the policy snapshot that made the decision.</summary>
@@ -48,6 +52,7 @@ public static class CapabilityAuthorizer
         => session is not null && policy is not null && !CapabilityRevocationState.IsRevoked(policy) &&
            IdentityMatches(policy, session) &&
            !policy.Revoked && policy.Version == session.PolicyVersion &&
+           (session.PolicySnapshot is null || ReferenceEquals(session.PolicySnapshot, policy.SnapshotIdentity)) &&
            !policy.RevocationToken.IsCancellationRequested &&
            (!policy.RevocationToken.CanBeCanceled || session.PolicyToken == policy.RevocationToken) &&
            !session.RevocationToken.IsCancellationRequested;
