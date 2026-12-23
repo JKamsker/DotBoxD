@@ -19,15 +19,22 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFramesPerSecond);
         _maxFramesPerSecond = maxFramesPerSecond;
-        _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
-        _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
+        (_reader, _writer) = CreateConnections(input, output, maxFrameBytes);
     }
 
     /// <summary>Creates a channel that carries the host session it was authenticated for.</summary>
     public WorkerRpcChannel(Stream input, Stream output, CapabilitySession authenticatedSession,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
         : this(input, output, maxFrameBytes, maxFramesPerSecond)
-        => _authenticatedSession = authenticatedSession ?? throw new ArgumentNullException(nameof(authenticatedSession));
+    {
+        if (authenticatedSession is null)
+        {
+            DisposeConnections();
+            throw new ArgumentNullException(nameof(authenticatedSession));
+        }
+
+        _authenticatedSession = authenticatedSession;
+    }
 
     /// <summary>The host session this channel was authenticated for; null on the worker side.</summary>
     public CapabilitySession? AuthenticatedSession => _authenticatedSession;
@@ -98,4 +105,43 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
             await _reader.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    private static (StreamConnection Reader, StreamConnection Writer) CreateConnections(
+        Stream input, Stream output, int maxFrameBytes)
+    {
+        StreamConnection? reader = null;
+        try
+        {
+            reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
+            var writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
+            return (reader, writer);
+        }
+        catch
+        {
+            if (reader is not null)
+            {
+                DisposeSynchronously(reader);
+            }
+            else if (input is not null)
+            {
+                input.Dispose();
+            }
+
+            if (output is not null)
+            {
+                output.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    private void DisposeConnections()
+    {
+        DisposeSynchronously(_writer);
+        DisposeSynchronously(_reader);
+    }
+
+    private static void DisposeSynchronously(StreamConnection connection) =>
+        connection.DisposeAsync().AsTask().GetAwaiter().GetResult();
 }
