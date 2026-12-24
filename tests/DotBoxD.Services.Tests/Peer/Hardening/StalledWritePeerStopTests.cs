@@ -49,6 +49,20 @@ public sealed class StalledWritePeerStopTests
         await peer.DisposeAsync().AsTask().WaitAsync(TestTimeout);
     }
 
+    [Fact]
+    public async Task Dispose_ends_a_stalled_cancel_of_an_outbound_call()
+    {
+        var stream = new StalledWriteStream("Run", MessageType.Cancel);
+        var peer = CreatePeer(stream, policyBound: false).Start();
+        using var cancellation = new CancellationTokenSource();
+        var call = peer.InvokeAsync("Remote", "Run", cancellation.Token);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(TestTimeout));
+        await stream.WriteStalled.Task.WaitAsync(TestTimeout);
+
+        await peer.DisposeAsync().AsTask().WaitAsync(TestTimeout);
+    }
+
     private static RpcPeer CreatePeer(Stream stream, bool policyBound)
     {
         var identity = new PluginIdentity("stalled", "1");
