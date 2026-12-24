@@ -129,11 +129,11 @@ internal sealed partial class RpcPeerInboundDispatcher
     // The call is over: end its streams before answering, while the caller still tracks the senders that must
     // acknowledge a StreamCancel. A streamed response may still read them, so they end with the response instead.
     // The cancels are sent even if the caller cancelled the call meanwhile: they are what stops its senders.
-    private static Task RetireBeforeAnswerAsync(RpcPeerInboundRequest inbound, RpcStreamAttachment? responseStream) =>
+    private Task RetireBeforeAnswerAsync(RpcPeerInboundRequest inbound, RpcStreamAttachment? responseStream) =>
         responseStream is null ? RetireAsync(inbound) : Task.CompletedTask;
 
-    private static Task RetireAsync(RpcPeerInboundRequest inbound) =>
-        inbound.InboundStreams is { } inboundStreams ? inboundStreams.RetireAsync(CancellationToken.None) : Task.CompletedTask;
+    private Task RetireAsync(RpcPeerInboundRequest inbound) =>
+        inbound.InboundStreams is { } inboundStreams ? inboundStreams.RetireAsync(_stopping.Token) : Task.CompletedTask;
 
     private RpcStreamingContext CreateStreamingContext(RpcPeerInboundRequest inbound)
         => inbound.RequiresStreamingContext || inbound.Request.Streams is { Length: > 0 }
