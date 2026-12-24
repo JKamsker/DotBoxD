@@ -229,7 +229,9 @@ public sealed partial class MergeableIrStepGeneratorTests
 
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         Assert.Empty(result.Diagnostics);
-        Assert.Empty(outputCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        // Emit also reports interceptors whose signature does not match the call.
+        Assert.Empty(outputCompilation.Emit(Stream.Null).Diagnostics
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         return result;
     }

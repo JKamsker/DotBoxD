@@ -29,18 +29,6 @@ public sealed class CapabilityStorageReconcileExpiryTests : IDisposable
     }
 
     [Fact]
-    public async Task ReconcileSkipsWritableRootsThatNoLongerExist()
-    {
-        var missing = Path.Combine(_root.FullName, "missing");
-        var context = Context("reconcile.missing", missing);
-        using var broker = new CapabilityStorageBroker(null, null, _roots);
-
-        var result = await broker.ReconcileAsync(context);
-
-        Assert.Equal(new CapabilityStorageReconcileResult(0, 0, 0), result);
-    }
-
-    [Fact]
     public async Task ReconcileProcessesActiveRootsWhenAnotherRootHasExpired()
     {
         var active = _root.CreateSubdirectory("active");

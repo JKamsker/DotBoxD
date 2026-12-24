@@ -33,7 +33,7 @@ internal static class StorageReconciler
             using (await StorageWriteLocks.AcquireAsync(lockKeys, cancellationToken).ConfigureAwait(false))
             {
                 // The grant may expire or be revoked while another operation holds the lock.
-                if (!CapabilityStorageRoots.IsWritable(context, root))
+                if (!IsStillWritable(context, root))
                 {
                     denied = true;
                     continue;
@@ -57,11 +57,18 @@ internal static class StorageReconciler
 
     private static void EnsureWritable(CapabilityBrokerContext context, string root)
     {
-        if (!CapabilityStorageRoots.IsWritable(context, root))
+        if (!IsStillWritable(context, root))
         {
             throw CapabilityStorageRoots.NotAuthorized();
         }
     }
+
+    // A revocation cancels the operation; only an expired grant denies the root.
+    private static bool IsStillWritable(CapabilityBrokerContext context, string root)
+        => CapabilityStorageRoots.IsWritable(context, root) ||
+           (CapabilityAuthorizer.IsCurrent(context.Policy, context.Session)
+               ? false
+               : throw new OperationCanceledException("Storage authority was revoked during the operation."));
 
     private static string[] AuthorizedRoots(CapabilityBrokerContext context)
     {

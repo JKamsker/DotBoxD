@@ -112,6 +112,50 @@ public sealed class CapabilityStorageReconcileLockTests : IDisposable
     }
 
     [Fact]
+    public async Task WriterLocksAreForgottenWhenTheyAreReleased()
+    {
+        using var cancellation = new CancellationTokenSource();
+        Task<StorageWriteLocks.Lease> waiting;
+        using (await StorageWriteLocks.AcquireAsync([_root.FullName], default))
+        {
+            waiting = StorageWriteLocks.AcquireAsync([_root.FullName], cancellation.Token).AsTask();
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+            Assert.True(StorageWriteLocks.IsTracked(_root.FullName));
+        }
+
+        Assert.False(StorageWriteLocks.IsTracked(_root.FullName));
+    }
+
+    [Theory]
+    [InlineData("read.open")]
+    [InlineData("read.completed")]
+    [InlineData("write.contents")]
+    [InlineData("write.written")]
+    public async Task RevocationDuringLeafAccessIsAuditedAsRevoked(string revokedAt)
+    {
+        var identity = new PluginIdentity("reconcile.revoked", "1");
+        var file = Path.Combine(_root.FullName, "file.txt");
+        await File.WriteAllTextAsync(file, "a");
+        using var store = new CapabilityPolicyStore();
+        var policy = store.Publish(identity, [new Request("file.read"), new Request("file.write")],
+            [new Grant("file.read", _root.FullName + "/*", ["read"]), new Grant("file.write", _root.FullName + "/*", ["write"])]);
+        using var lease = store.OpenSession(identity);
+        var context = new CapabilityBrokerContext(lease.Session, policy, new CapabilityResourceLimits());
+        var audit = new CapabilityAuditBuffer();
+        using var broker = new CapabilityStorageBroker(audit, null, _roots);
+        using var hook = CapabilityStorageRoots.UseLeafAccessForTests(
+            operation => _ = operation == revokedAt && store.Revoke(identity.Id));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => revokedAt.StartsWith("read", StringComparison.Ordinal)
+            ? broker.ReadAsync(context, file, default).AsTask()
+            : broker.WriteAsync(context, file, "b"u8.ToArray(), default).AsTask());
+
+        Assert.Equal("revoked", Assert.Single(audit.Snapshot()).Reason);
+        Assert.Equal("a", await File.ReadAllTextAsync(file));
+    }
+
+    [Fact]
     public async Task ReconcileLeavesNoNestedClaimBehind()
     {
         var nested = _root.CreateSubdirectory("nested");

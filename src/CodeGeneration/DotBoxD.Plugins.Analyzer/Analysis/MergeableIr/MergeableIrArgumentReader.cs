@@ -17,8 +17,12 @@ internal static class MergeableIrArgumentReader
             return null;
         }
 
+        // For "(value)" and "value!" the operation's syntax is the inner expression, not the argument.
         return operation.Arguments.FirstOrDefault(argument =>
-            SymbolEqualityComparer.Default.Equals(argument.Parameter, parameter))?.Syntax as ArgumentSyntax;
+                argument.ArgumentKind == ArgumentKind.Explicit &&
+                SymbolEqualityComparer.Default.Equals(argument.Parameter, parameter))?
+            .Syntax.AncestorsAndSelf().OfType<ArgumentSyntax>()
+            .FirstOrDefault(argument => argument.Parent == invocation.ArgumentList);
     }
 
     public static bool IsManual(ArgumentSyntax? argument)
@@ -29,18 +33,15 @@ internal static class MergeableIrArgumentReader
 
     private static bool IsDefault(ExpressionSyntax expression)
     {
-        while (expression is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+        return expression switch
         {
-            expression = expression switch
-            {
-                ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-                CastExpressionSyntax cast => cast.Expression,
-                _ => expression
-            };
-        }
-
-        return expression.IsKind(SyntaxKind.NullLiteralExpression) ||
-               expression.IsKind(SyntaxKind.DefaultLiteralExpression) ||
-               expression is DefaultExpressionSyntax;
+            ParenthesizedExpressionSyntax parenthesized => IsDefault(parenthesized.Expression),
+            CastExpressionSyntax cast => IsDefault(cast.Expression),
+            PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } suppressed =>
+                IsDefault(suppressed.Operand),
+            DefaultExpressionSyntax => true,
+            _ => expression.IsKind(SyntaxKind.NullLiteralExpression) ||
+                 expression.IsKind(SyntaxKind.DefaultLiteralExpression)
+        };
     }
 }

@@ -1,5 +1,6 @@
 using DotBoxD.Plugins.Analyzer.Analysis.HookChains;
 using DotBoxD.Plugins.Analyzer.Analysis.InvokeAsync;
+using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -50,7 +51,7 @@ internal static class MergeableIrMarkedCallReader
 
         // A hand-written body needs no lowering, so the declaration rules below do not apply to it.
         var irArgument = MergeableIrArgumentReader.For(invocation, model, irBody.Parameter);
-        if (MergeableIrArgumentReader.IsManual(irArgument))
+        if (MergeableIrArgumentReader.IsManual(irArgument) || IsInvocationOrKernel(irBody.Parameter.Type, model.Compilation))
         {
             return null;
         }
@@ -216,6 +217,14 @@ internal static class MergeableIrMarkedCallReader
         => outputType.SpecialType == SpecialType.System_Boolean
             ? MergeableIrLoweredStepKind.Filter
             : MergeableIrLoweredStepKind.Projection;
+
+    // Other generators lower these bodies. A consumer's own method with one of them is not a mergeable step.
+    private static bool IsInvocationOrKernel(ITypeSymbol type, Compilation compilation)
+    {
+        string[] names = [MergeableIrContractNames.IRInvocation, MergeableIrContractNames.IRInvocationWithCaptures, DotBoxDGenerationNames.TypeNames.IRKernel];
+        return Array.Exists(names, name => compilation.GetTypeByMetadataName(name) is { } contract &&
+            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, contract));
+    }
 
     private static bool IsIrFunc(
         ITypeSymbol type,

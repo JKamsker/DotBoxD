@@ -251,12 +251,7 @@ internal static partial class PluginServerFacadeModelFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (attribute.AttributeClass?.ContainingAssembly?.Name is not
-                ("System.Runtime" or "System.Private.CoreLib" or "mscorlib" or "netstandard"))
-            {
-                continue;
-            }
-
+            // The compiler honors these attributes by name, including polyfills in other assemblies.
             switch (attribute.AttributeClass?.ToDisplayString())
             {
                 case "System.Runtime.CompilerServices.CallerMemberNameAttribute":

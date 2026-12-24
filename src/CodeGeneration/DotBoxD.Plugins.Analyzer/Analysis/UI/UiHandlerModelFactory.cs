@@ -98,11 +98,11 @@ internal static class UiHandlerModelFactory
         { return member is IFieldSymbol { IsConst: true, Type.SpecialType: SpecialType.System_Int32 }; }
         if (member is not IMethodSymbol { IsStatic: true, IsGenericMethod: false, Parameters.Length: 0 } facet)
         { return false; }
-        var definition = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiKernelDefinition`2");
+        var definition = UiHandlerAttributeResolver.Get(compilation, "DotBoxD.UI.Authoring.UiKernelDefinition`2");
         if (definition is null)
         { return false; }
         var input = handler.Parameters.Length == 0
-            ? compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiUnit")
+            ? UiHandlerAttributeResolver.Get(compilation, "DotBoxD.UI.Authoring.UiUnit")
             : handler.Parameters[0].Type;
         return input is not null && SymbolEqualityComparer.Default.Equals(facet.ReturnType,
             definition.Construct(input, handler.ReturnType));

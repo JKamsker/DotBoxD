@@ -76,6 +76,24 @@ public sealed partial class MergeableIrStepGeneratorTests
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "DBXK100");
     }
 
+    [Theory]
+    [InlineData("private")]
+    [InlineData("[Obsolete(\"\", error: true)] public")]
+    public void Generator_rejects_a_step_overload_that_generated_code_cannot_call(string modifiers)
+    {
+        var result = RunGenerator(HiddenOverloadSource($$"""
+            public abstract class Base<T>;
+
+            public sealed class Pipeline<T> : Base<T>
+            {
+                public Base<T> Where([LowerToIr(LoweredPipelineStepKind.Filter)] Func<T, bool> predicate) => this;
+                {{modifiers}} Base<T> Where(LoweredPipelineStep step) => this;
+            }
+            """));
+
+        Assert.Single(result.Diagnostics, diagnostic => diagnostic.Id == "DBXK100");
+    }
+
     private static string HiddenOverloadSource(string declarations) => $$"""
         using System;
         using DotBoxD.Abstractions;

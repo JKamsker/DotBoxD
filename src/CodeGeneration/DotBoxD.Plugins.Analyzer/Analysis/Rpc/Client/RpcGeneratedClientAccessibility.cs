@@ -8,12 +8,12 @@ internal static class RpcGeneratedClientAccessibility
     {
         if (ContainsFileLocalType(type))
         {
-            throw new NotSupportedException($"{description} is file-local and cannot be named from generated client code.");
+            throw new NotSupportedException($"{description} is file-local and cannot be named from generated code.");
         }
 
         if (!IsAccessible(type))
         {
-            throw new NotSupportedException($"{description} must be accessible from generated client code.");
+            throw new NotSupportedException($"{description} must be accessible from generated code.");
         }
     }
 
@@ -27,8 +27,7 @@ internal static class RpcGeneratedClientAccessibility
             _ => false
         };
 
-    /// <summary>File-local types cannot be named from any generated file.</summary>
-    public static bool ContainsFileLocalType(ITypeSymbol type)
+    private static bool ContainsFileLocalType(ITypeSymbol type)
         => type switch
         {
             INamedTypeSymbol named => ContainsFileLocalNamedType(named),

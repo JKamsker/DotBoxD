@@ -17,7 +17,9 @@ internal static class MergeableIrStepOverloadResolver
         var overloads = receiverType.TypeKind == TypeKind.Interface
             ? VisibleInterfaceOverloads(receiverType, original, compilation)
             : MostDerivedClassOverloads(receiverType, original, compilation);
-        return overloads.Length == 1 && HasCompatibleReturnType(overloads[0], original, compilation);
+        return overloads.Length == 1 &&
+               !MergeableIrErrorObsoleteTypeValidator.IsErrorObsolete(overloads[0], compilation) &&
+               HasCompatibleReturnType(overloads[0], original, compilation);
     }
 
     private static IMethodSymbol[] MostDerivedClassOverloads(
@@ -64,6 +66,7 @@ internal static class MergeableIrStepOverloadResolver
         IMethodSymbol original,
         Compilation compilation)
         => candidate.MethodKind == MethodKind.Ordinary &&
+           compilation.IsSymbolAccessibleWithin(candidate, compilation.Assembly) &&
            !candidate.IsStatic &&
            candidate.TypeParameters.Length == original.TypeParameters.Length &&
            candidate.Parameters.Length == 1 &&

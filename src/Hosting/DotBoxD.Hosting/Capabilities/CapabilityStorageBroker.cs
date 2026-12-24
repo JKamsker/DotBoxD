@@ -60,7 +60,7 @@ public sealed class CapabilityStorageBroker : IDisposable
     /// <summary>
     /// Removes temporary files left by interrupted writes from every writable directory grant root of
     /// the context's policy and recomputes stored usage. Each root is processed under its writer lock,
-    /// so no write is in flight there in this process. Only one broker process may own a root.
+    /// so no write under a policy that shares the root is in flight in this process. Only one broker process may own a root.
     /// Like a read or write, it uses one operation slot, is bounded by the operation timeout and is audited
     /// (as <c>file.reconcile</c>). Roots whose write grant expired before the call are skipped; if none is
     /// left, or a grant expires during the call, it is denied. A denial or timeout can follow after some
@@ -108,14 +108,14 @@ public sealed class CapabilityStorageBroker : IDisposable
         operation.Admit();
         var claimedRoot = CapabilityStorageRoots.ClaimGrantRoot(_roots, context, resolved);
         // Expiry and revocation are checked again immediately before the file is used.
-        resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
+        resolved = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         using var directory = PinnedDirectory.Pin(resolved.Directory);
         CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot, write: false);
         CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
         // The grant may expire while the pinned directory is waiting to access its leaf.
-        _ = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
+        _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         CapabilityStorageRoots.RecordLeafAccessForTests("read.open");
-        _ = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
+        _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         using var handle = directory.OpenRead(resolved.Leaf);
         var length = RandomAccess.GetLength(handle);
         if (length > context.Limits.MaxBytesRead || length > Array.MaxLength)
@@ -134,7 +134,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         token.ThrowIfCancellationRequested();
         CapabilityStorageRoots.RecordLeafAccessForTests("read.completed");
         // Do not return data from a read that completed after its grant expired.
-        _ = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
+        _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         operation.BytesRead = result.LongLength;
         RecordUsage(context.Session.Identity.Id, result.LongLength, 0);
         return result;
@@ -155,7 +155,7 @@ public sealed class CapabilityStorageBroker : IDisposable
         using (await StorageWriteLocks.AcquireAsync(lockKeys, token).ConfigureAwait(false))
         {
             // Expiry and revocation are checked again after the lock wait, immediately before use.
-            resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
+            resolved = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
             // Only active grants define the quota, so files beneath an expired broader grant are not charged.
             var activeRoot = StorageWriteGrants.Outermost(context.Policy, resolved.Directory, DateTimeOffset.UtcNow);
             var scopeKey = activeRoot is null
@@ -174,23 +174,23 @@ public sealed class CapabilityStorageBroker : IDisposable
             var stored = CapabilityStorageQuota.Ensure(context, scope, directory, resolved.Leaf, contents.Length, token);
             CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
             // The grant may expire while the pinned directory is waiting to access its leaf.
-            _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
+            _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
             var temporaryName = CapabilityStoragePathResolver.TemporaryPrefix + Guid.NewGuid().ToString("N");
             CapabilityStorageRoots.RecordLeafAccessForTests("write.create-temporary");
-            _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
+            _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
             using (var temporary = directory.CreateTemporary(temporaryName))
             {
                 var committed = false;
                 try
                 {
                     CapabilityStorageRoots.RecordLeafAccessForTests("write.contents");
-                    _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
+                    _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
                     await RandomAccess.WriteAsync(temporary, contents, 0, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     CapabilityStorageRoots.RecordLeafAccessForTests("write.written");
                     // Reauthorize immediately before committing the write so expiry is observed
                     // as close to the replacement as the filesystem primitive allows.
-                    _ = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
+                    _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
                     directory.Replace(temporary, temporaryName, resolved.Leaf);
                     CapabilityStorageRoots.RecordLeafAccessForTests("write.replace");
                     committed = true;

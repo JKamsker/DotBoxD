@@ -4,8 +4,11 @@ namespace DotBoxD.Kernels.Tests.PluginAnalyzer.Generated;
 
 public sealed class PluginServerInheritedCallerInfoIdentitySurpriseTests
 {
-    [Fact]
-    public void Foreign_lookalike_caller_info_attribute_does_not_conflict_in_inherited_methods()
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("[CallerFilePath]", true)]
+    [InlineData("[CallerMemberName]", false)]
+    public void Polyfilled_caller_info_attribute_counts_as_the_framework_attribute(string rightAttribute, bool conflicts)
     {
         var foreignCallerMemberName = PluginServerGenerationTestDriver.CompileReference(
             """
@@ -20,19 +23,13 @@ public sealed class PluginServerInheritedCallerInfoIdentitySurpriseTests
 
         var source = ServerSource("""
             [ForeignCallerInfo::System.Runtime.CompilerServices.CallerMemberName]
-            """, rightAttribute: "");
+            """, rightAttribute);
 
-        var (generated, outputCompilation, generatorDiagnostics) =
+        var (_, _, generatorDiagnostics) =
             PluginServerGenerationTestDriver.RunWithDiagnostics(source, foreignCallerMemberName);
 
-        Assert.DoesNotContain(
-            generatorDiagnostics,
-            diagnostic => diagnostic.Id == "DBXK100");
-        Assert.DoesNotContain(
-            "[global::System.Runtime.CompilerServices.CallerMemberNameAttribute] string @member = \"\"",
-            generated,
-            StringComparison.Ordinal);
-        PluginServerGenerationTestDriver.AssertNoCompilationErrors(outputCompilation);
+        // The compiler passes the caller's name for a polyfilled attribute as well.
+        Assert.Equal(conflicts, generatorDiagnostics.Any(diagnostic => diagnostic.Id == "DBXK100"));
     }
 
     [Theory]

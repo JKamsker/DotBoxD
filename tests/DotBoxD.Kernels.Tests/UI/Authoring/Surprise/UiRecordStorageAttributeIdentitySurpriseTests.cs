@@ -8,7 +8,7 @@ namespace DotBoxD.Kernels.Tests.UI.Authoring;
 public sealed class UiRecordStorageAttributeIdentitySurpriseTests
 {
     [Fact]
-    public void Lookalike_explicit_layout_attribute_does_not_reject_local_dto()
+    public void Lookalike_explicit_layout_attribute_rejects_local_dto()
     {
         var result = Generate(
             """
@@ -32,8 +32,9 @@ public sealed class UiRecordStorageAttributeIdentitySurpriseTests
             ForeignStructLayoutReference());
 
         Assert.Empty(result.Compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.DoesNotContain(result.Diagnostics, d => d.Id == "DBXU001");
-        Assert.Contains(result.Result.GeneratedTrees, tree => tree.ToString().Contains("MakeUiKernel", StringComparison.Ordinal));
+        Assert.True(Emit(result.Compilation).GetType("Box")!.IsExplicitLayout);
+        Assert.Contains(result.Diagnostics, d => d.Id == "DBXU001");
+        Assert.Empty(result.Result.GeneratedTrees);
     }
 
     [Fact]

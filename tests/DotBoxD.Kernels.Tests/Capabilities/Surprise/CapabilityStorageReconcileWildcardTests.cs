@@ -119,24 +119,5 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_root.FullName, CapabilityStoragePathResolver.TemporaryPrefix + "crash")));
     }
 
-    [Fact]
-    public void ReconciliationUsesExpiredParentForItsStableLock()
-    {
-        var identity = new PluginIdentity("reconcile-lock", "1");
-        var nested = Directory.CreateDirectory(Path.Combine(_root.FullName, "nested"));
-        var policy = new CapabilityPolicy(
-            identity,
-            1,
-            [new SharedCapabilityRequest("file.write")],
-            [
-                new SharedCapabilityGrant("file.*", _root.FullName + "/*", ["write"], DateTimeOffset.UnixEpoch),
-                new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
-            ]);
-
-        var scopes = StorageWriteGrants.LockScopes(policy, nested.FullName);
-
-        Assert.Equal([_root.FullName, nested.FullName], scopes);
-    }
-
     public void Dispose() => _root.Delete(recursive: true);
 }

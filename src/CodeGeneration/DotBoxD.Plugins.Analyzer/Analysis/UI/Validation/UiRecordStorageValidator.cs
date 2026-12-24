@@ -5,9 +5,9 @@ namespace DotBoxD.Plugins.Analyzer.Analysis.UI;
 
 internal static class UiRecordStorageValidator
 {
-    public static void Validate(INamedTypeSymbol type, Compilation compilation, CancellationToken token)
+    public static void Validate(INamedTypeSymbol type, CancellationToken token)
     {
-        if (type.DeclaringSyntaxReferences.Length == 0 || HasExplicitLayout(type, compilation) ||
+        if (type.DeclaringSyntaxReferences.Length == 0 || HasExplicitLayout(type) ||
             type.BaseType?.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType) ||
             type.StaticConstructors.Any(c => !c.IsImplicitlyDeclared))
         {
@@ -20,14 +20,11 @@ internal static class UiRecordStorageValidator
         }
     }
 
-    private static bool HasExplicitLayout(INamedTypeSymbol type, Compilation compilation)
-    {
-        var structLayoutAttribute = compilation.GetTypeByMetadataName(
-            "System.Runtime.InteropServices.StructLayoutAttribute");
-        return type.GetAttributes().Any(attribute =>
-            SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, structLayoutAttribute) &&
+    // The compiler recognizes this attribute by name in any assembly, so a lookalike also overlaps the fields.
+    private static bool HasExplicitLayout(INamedTypeSymbol type)
+        => type.GetAttributes().Any(attribute =>
+            attribute.AttributeClass?.ToDisplayString() == "System.Runtime.InteropServices.StructLayoutAttribute" &&
             attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is 2);
-    }
 
     private static void ValidateMember(ISymbol member, CancellationToken token)
     {
