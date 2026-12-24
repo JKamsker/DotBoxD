@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotBoxD.Plugins.Kernel;
 using DotBoxD.Plugins.Runtime.Hooks;
 using DotBoxD.Plugins.Runtime.Subscriptions;
@@ -46,6 +47,16 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
         ArgumentNullException.ThrowIfNull(filter);
         return WithInner(_inner.AppendStep(irFilter, nameof(irFilter)));
     }
+    /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
+    [OverloadResolutionPriority(1)]
+    public RemoteSubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
+        Func<TEvent, TContext, ValueTask<TNext>> projection,
+        [IRBodyOf(nameof(projection))] IRFunc<TEvent, TContext, TNext>? irProjection = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        return new RemoteSubscriptionStage<TEvent, TNext, TContext>(
+            WithInner(_inner.AppendStep(irProjection, nameof(irProjection))));
+    }
     public RemoteSubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
         Func<TEvent, TContext, TNext> projection,
         [IRBodyOf(nameof(projection))] IRFunc<TEvent, TContext, TNext>? irProjection = null)
@@ -72,14 +83,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
     public RemoteSubscriptionPipeline<TEvent, TContext> Run(
         Action<TEvent, TContext> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return Run((e, context) =>
-        {
-            handler(e, context);
-            return ValueTask.CompletedTask;
-        }, irHandler);
-    }
+        => Run(ActionHandler.ToAsync<TEvent, TContext>(handler), irHandler);
     public RemoteSubscriptionPipeline<TEvent, TContext> Run(
         Func<TEvent, ValueTask> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
@@ -91,14 +95,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
     public RemoteSubscriptionPipeline<TEvent, TContext> Run(
         Action<TEvent> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return Run((e, _) =>
-        {
-            handler(e);
-            return ValueTask.CompletedTask;
-        }, irHandler);
-    }
+        => Run(ActionHandler.ToAsync<TEvent, TContext>(handler), irHandler);
 
     public RemoteSubscriptionPipeline<TEvent, TContext> RunLocal(
         Func<TEvent, TContext, ValueTask> handler,
@@ -115,14 +112,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
     public RemoteSubscriptionPipeline<TEvent, TContext> RunLocal(
         Action<TEvent, TContext> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return RunLocal((e, context) =>
-        {
-            handler(e, context);
-            return ValueTask.CompletedTask;
-        }, irHandler);
-    }
+        => RunLocal(ActionHandler.ToAsync<TEvent, TContext>(handler), irHandler);
 
     public RemoteSubscriptionPipeline<TEvent, TContext> RunLocal(
         Func<TEvent, ValueTask> handler,
@@ -135,14 +125,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
     public RemoteSubscriptionPipeline<TEvent, TContext> RunLocal(
         Action<TEvent> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return RunLocal((e, _) =>
-        {
-            handler(e);
-            return ValueTask.CompletedTask;
-        }, irHandler);
-    }
+        => RunLocal(ActionHandler.ToAsync<TEvent, TContext>(handler), irHandler);
 
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
@@ -151,14 +134,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Action<TEvent, TContext> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InstallLocal<TEvent>(package, (e, ctx) =>
-        {
-            handler(e, ctx);
-            return ValueTask.CompletedTask;
-        });
-    }
+        => InstallLocal(package, ActionHandler.ToAsync<TEvent, TContext>(handler));
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Func<TEvent, ValueTask> handler)
@@ -169,14 +145,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Action<TEvent> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InstallLocal<TEvent>(package, (e, _) =>
-        {
-            handler(e);
-            return ValueTask.CompletedTask;
-        });
-    }
+        => InstallLocal(package, ActionHandler.ToAsync<TEvent, TContext>(handler));
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Func<TEvent, TContext, ValueTask> handler,
@@ -186,14 +155,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
         PluginPackage package,
         Action<TEvent, TContext> handler,
         Func<KernelRpcValue, TEvent> decoder)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InstallLocal<TEvent>(package, (e, ctx) =>
-        {
-            handler(e, ctx);
-            return ValueTask.CompletedTask;
-        }, decoder);
-    }
+        => InstallLocal(package, ActionHandler.ToAsync<TEvent, TContext>(handler), decoder);
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Func<TEvent, ValueTask> handler,
@@ -206,14 +168,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
         PluginPackage package,
         Action<TEvent> handler,
         Func<KernelRpcValue, TEvent> decoder)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InstallLocal<TEvent>(package, (e, _) =>
-        {
-            handler(e);
-            return ValueTask.CompletedTask;
-        }, decoder);
-    }
+        => InstallLocal(package, ActionHandler.ToAsync<TEvent, TContext>(handler), decoder);
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Func<TEvent, TContext, ValueTask> handler,
@@ -223,14 +178,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
         PluginPackage package,
         Action<TEvent, TContext> handler,
         Func<ReadOnlyMemory<byte>, TEvent> decoder)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InstallLocal<TEvent>(package, (e, ctx) =>
-        {
-            handler(e, ctx);
-            return ValueTask.CompletedTask;
-        }, decoder);
-    }
+        => InstallLocal(package, ActionHandler.ToAsync<TEvent, TContext>(handler), decoder);
     public RemoteSubscriptionPipeline<TEvent, TContext> UseGeneratedLocalChain(
         PluginPackage package,
         Func<TEvent, ValueTask> handler,
@@ -243,14 +191,7 @@ public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
         PluginPackage package,
         Action<TEvent> handler,
         Func<ReadOnlyMemory<byte>, TEvent> decoder)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InstallLocal<TEvent>(package, (e, _) =>
-        {
-            handler(e);
-            return ValueTask.CompletedTask;
-        }, decoder);
-    }
+        => InstallLocal(package, ActionHandler.ToAsync<TEvent, TContext>(handler), decoder);
     internal RemoteSubscriptionPipeline<TEvent, TContext> InstallLocal<TProjected>(
         PluginPackage package,
         Func<TProjected, TContext, ValueTask> handler)

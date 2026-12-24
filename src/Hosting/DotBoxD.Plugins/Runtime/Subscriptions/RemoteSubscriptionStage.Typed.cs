@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace DotBoxD.Plugins.Runtime.Subscriptions;
 
 [PipelineSurface(PipelineTransport.Remote)]
@@ -25,6 +27,17 @@ public sealed class RemoteSubscriptionStage<TEvent, TCurrent, TContext>
     }
     public RemoteSubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
         Func<TCurrent, TContext, TNext> projection,
+        [IRBodyOf(nameof(projection))] IRFunc<TCurrent, TContext, TNext>? irProjection = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        return new RemoteSubscriptionStage<TEvent, TNext, TContext>(
+            _root.AppendStep(irProjection, nameof(irProjection)));
+    }
+
+    /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
+    [OverloadResolutionPriority(1)]
+    public RemoteSubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
+        Func<TCurrent, TContext, ValueTask<TNext>> projection,
         [IRBodyOf(nameof(projection))] IRFunc<TCurrent, TContext, TNext>? irProjection = null)
     {
         ArgumentNullException.ThrowIfNull(projection);

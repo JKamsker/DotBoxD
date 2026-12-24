@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using DotBoxD.Kernels.Model;
 
 namespace DotBoxD.Plugins.Runtime.Hooks;
@@ -60,6 +61,22 @@ public class HookStage<TEvent, TCurrent, TContext>
         {
             var (ok, value) = await project(e, ctx).ConfigureAwait(false);
             return ok ? (true, projection(value, ctx)) : (false, default!);
+        });
+    }
+
+    /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
+    [OverloadResolutionPriority(1)]
+    public HookStage<TEvent, TNext, TContext> Select<TNext>(
+        Func<TCurrent, TContext, ValueTask<TNext>> projection,
+        [IRBodyOf(nameof(projection))] IRFunc<TCurrent, TContext, TNext>? irProjection = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        _ = irProjection?.Step;
+        var project = _project;
+        return new HookStage<TEvent, TNext, TContext>(_root, async (e, ctx) =>
+        {
+            var (ok, value) = await project(e, ctx).ConfigureAwait(false);
+            return ok ? (true, await projection(value, ctx).ConfigureAwait(false)) : (false, default!);
         });
     }
     public HookStage<TEvent, TNext, TContext> Select<TNext>(
