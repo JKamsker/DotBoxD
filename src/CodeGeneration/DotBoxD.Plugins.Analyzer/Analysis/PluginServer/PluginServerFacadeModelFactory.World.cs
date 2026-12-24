@@ -102,7 +102,7 @@ internal static partial class PluginServerFacadeModelFactory
         Compilation compilation,
         INamedTypeSymbol worldType)
     {
-        var attribute = GeneratePluginServerAttribute(serverType);
+        var attribute = GeneratePluginServerAttribute(serverType, compilation);
         var explicitControlService = attribute is null ? null : ControlServiceType(attribute);
         if (explicitControlService is not null)
         {

@@ -17,7 +17,7 @@ internal static partial class PluginServerFacadeModelFactory
         Compilation compilation,
         CancellationToken cancellationToken)
     {
-        var attribute = GeneratePluginServerAttribute(serverType)
+        var attribute = GeneratePluginServerAttribute(serverType, compilation)
             ?? throw new NotSupportedException(
                 $"Generated plugin server '{serverType.Name}' must carry [GeneratePluginServer].");
         var contextType = ContextType(attribute)
@@ -40,14 +40,20 @@ internal static partial class PluginServerFacadeModelFactory
         return new DeclaredContext(contextType, ns, factoryName);
     }
 
-    private static AttributeData? GeneratePluginServerAttribute(INamedTypeSymbol type)
+    private static AttributeData? GeneratePluginServerAttribute(
+        INamedTypeSymbol type,
+        Compilation compilation)
     {
+        var expectedAttribute = compilation.GetTypeByMetadataName(
+            DotBoxDMetadataNames.GeneratePluginServerAttribute);
+        if (expectedAttribute is null)
+        {
+            return null;
+        }
+
         foreach (var attribute in type.GetAttributes())
         {
-            if (string.Equals(
-                    attribute.AttributeClass?.ToDisplayString(),
-                    DotBoxDMetadataNames.GeneratePluginServerAttribute,
-                    StringComparison.Ordinal))
+            if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, expectedAttribute))
             {
                 return attribute;
             }
@@ -166,7 +172,7 @@ internal static partial class PluginServerFacadeModelFactory
         {
             if (candidate is not INamedTypeSymbol candidateType ||
                 SymbolEqualityComparer.Default.Equals(candidateType, serverType) ||
-                GeneratePluginServerAttribute(candidateType) is not { } attribute ||
+                GeneratePluginServerAttribute(candidateType, compilation) is not { } attribute ||
                 ContextType(attribute) is not { } candidateContext ||
                 !SymbolEqualityComparer.Default.Equals(candidateContext, contextType))
             {
