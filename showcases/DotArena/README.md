@@ -186,7 +186,8 @@ both were equally warmed up. Median time per pass, with the middle half of the c
 (Times move between sessions on a shared machine, so compare modes within one run. The world, and therefore the
 neighbour count, changes between runs: about two neighbours per bot at 28 bots and about eight at 166. Pushdown is
 the live default, so without that extra step batched RPC enters a comparison less warmed up, and pushdown looks
-better at 28 bots than it is.)
+better at 28 bots than it is. The per-entity time at 166 bots is set by DotArena's limit of 4,000 frames per second
+per worker, not by the calls themselves: with that limit lifted, three comparisons took 29–36 ms.)
 
 **What this shows.** All three modes always produced identical selections. **Batched RPC is still faster than
 pushdown** on a local pipe: within one comparison, pushdown typically took 1.9 times as long at 28 bots and 1.4 times
