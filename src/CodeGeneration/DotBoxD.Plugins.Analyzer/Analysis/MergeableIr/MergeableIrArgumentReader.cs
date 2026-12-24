@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace DotBoxD.Plugins.Analyzer.Analysis.MergeableIr;
 
@@ -8,31 +9,16 @@ internal static class MergeableIrArgumentReader
 {
     public static ArgumentSyntax? For(
         InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
+        SemanticModel model,
         IParameterSymbol parameter)
     {
-        var positionalIndex = 0;
-        foreach (var argument in invocation.ArgumentList.Arguments)
+        if (model.GetOperation(invocation) is not IInvocationOperation operation)
         {
-            var argumentParameter = argument.NameColon is { } name
-                ? method.Parameters.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, name.Name.Identifier.ValueText, StringComparison.Ordinal))
-                : positionalIndex < method.Parameters.Length
-                    ? method.Parameters[positionalIndex]
-                    : null;
-            if (argument.NameColon is null)
-            {
-                positionalIndex++;
-            }
-
-            if (argumentParameter is not null &&
-                SymbolEqualityComparer.Default.Equals(argumentParameter, parameter))
-            {
-                return argument;
-            }
+            return null;
         }
 
-        return null;
+        return operation.Arguments.FirstOrDefault(argument =>
+            SymbolEqualityComparer.Default.Equals(argument.Parameter, parameter))?.Syntax as ArgumentSyntax;
     }
 
     public static bool IsManual(ArgumentSyntax? argument)

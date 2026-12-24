@@ -49,14 +49,15 @@ internal static class MergeableIrMarkedCallReader
         }
 
         var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
-        var sourceParameter = SourceParameter(method, irBody);
-        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
-        var sourceArgument = RequiredSourceArgument(invocation, method, sourceParameter);
-        var irArgument = MergeableIrArgumentReader.For(invocation, method, irBody.Parameter);
+        var irArgument = MergeableIrArgumentReader.For(invocation, model, irBody.Parameter);
         if (MergeableIrArgumentReader.IsManual(irArgument))
         {
             return null;
         }
+
+        var sourceParameter = SourceParameter(method, irBody);
+        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
+        var sourceArgument = RequiredSourceArgument(invocation, model, sourceParameter);
 
         ValidateOptionalIrParameter(irBody.Parameter);
         var kind = irBody.HasExplicitKind ? irBody.Kind : InferKind(outputType);
@@ -100,16 +101,18 @@ internal static class MergeableIrMarkedCallReader
         ITypeSymbol inputType,
         ITypeSymbol outputType)
     {
+        if (sourceParameter.ContainingSymbol is not IMethodSymbol { Parameters.Length: 2 })
+        {
+            throw new NotSupportedException("an [IRBodyOf] method must contain only the source delegate and its IRFunc parameter.");
+        }
         if (SymbolEqualityComparer.Default.Equals(sourceParameter, irBody.Parameter))
         {
             throw new NotSupportedException("the [IRBodyOf] parameter cannot reference itself.");
         }
-
         if (DelegateTypes(sourceParameter.Type) is not { } delegateTypes)
         {
             throw new NotSupportedException("the [IRBodyOf] source parameter must be Func<TInput, TOutput>.");
         }
-
         if (!SymbolEqualityComparer.Default.Equals(delegateTypes.Input, inputType) ||
             !SymbolEqualityComparer.Default.Equals(delegateTypes.Output, outputType))
         {
@@ -120,9 +123,9 @@ internal static class MergeableIrMarkedCallReader
 
     private static ArgumentSyntax RequiredSourceArgument(
         InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
+        SemanticModel model,
         IParameterSymbol sourceParameter)
-        => MergeableIrArgumentReader.For(invocation, method, sourceParameter) ??
+        => MergeableIrArgumentReader.For(invocation, model, sourceParameter) ??
            throw new NotSupportedException("the [IRBodyOf] source argument must be supplied at the call site.");
 
     private static void ValidateOptionalIrParameter(IParameterSymbol parameter)
@@ -232,5 +235,4 @@ internal static class MergeableIrMarkedCallReader
         outputType = named.TypeArguments[1];
         return true;
     }
-
 }
