@@ -25,7 +25,7 @@ internal static partial class CompiledBindingDispatcher
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
-            ValidateArguments(slot.Descriptor, args);
+            ValidateArguments(slot, args);
             context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(slot.Descriptor.ReturnType);
@@ -46,12 +46,17 @@ internal static partial class CompiledBindingDispatcher
     public static SandboxValue CallBinding1(SandboxContext context, string id, SandboxValue arg0)
     {
         var slot = context.GetBindingSlot(id);
+        if (slot.ResolvedInvoker is { } invoker)
+        {
+            return CompiledResolvedBindingCalls.Call(context, slot, invoker, arg0);
+        }
+
         using var grantClock = context.BeginBindingGrantClockScope();
         using var auditInvocation = context.BeginBindingAuditInvocation(slot.Descriptor, FlowsAuditAmbiently(slot));
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
-            ValidateArguments(slot.Descriptor, arg0);
+            ValidateArguments(slot, arg0);
             context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(slot.Descriptor.ReturnType);
@@ -72,12 +77,17 @@ internal static partial class CompiledBindingDispatcher
     public static SandboxValue CallBinding2(SandboxContext context, string id, SandboxValue arg0, SandboxValue arg1)
     {
         var slot = context.GetBindingSlot(id);
+        if (slot.ResolvedInvoker is { } invoker)
+        {
+            return CompiledResolvedBindingCalls.Call(context, slot, invoker, arg0, arg1);
+        }
+
         using var grantClock = context.BeginBindingGrantClockScope();
         using var auditInvocation = context.BeginBindingAuditInvocation(slot.Descriptor, FlowsAuditAmbiently(slot));
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
-            ValidateArguments(slot.Descriptor, arg0, arg1);
+            ValidateArguments(slot, arg0, arg1);
             context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(slot.Descriptor.ReturnType);

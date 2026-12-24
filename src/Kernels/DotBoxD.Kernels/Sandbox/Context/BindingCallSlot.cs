@@ -16,6 +16,7 @@ internal sealed class BindingCallSlot
     public BindingCallSlot(SandboxPolicy policy, IReadOnlySet<string>? allowedBindingIds, BindingDescriptor descriptor)
     {
         Descriptor = descriptor;
+        Parameters = [.. descriptor.Parameters];
         ExplicitAuditInvoker = descriptor.Invoke.Target as IExplicitAuditBindingInvoker;
         ReturnPlan = descriptor.ReturnType.Arguments.Count > 0
             ? SandboxFlatTypeShapePlan.For(descriptor.ReturnType)
@@ -24,9 +25,15 @@ internal sealed class BindingCallSlot
         var grantsAreFixed = policy.CapabilityPolicy is null && !policy.HasExpiringGrants;
         IsAdmitted = grantsAreFixed && IsAllowed(allowedBindingIds, descriptor) && IsGranted(policy, descriptor.RequiredCapability);
         IsAsyncAdmitted = !descriptor.IsAsync || (grantsAreFixed && IsGranted(policy, RuntimeCapabilityIds.Async));
+        ResolvedInvoker = IsAdmitted && IsAsyncAdmitted && !ReferenceEquals(descriptor.ReturnType, SandboxType.String)
+            ? ExplicitAuditInvoker
+            : null;
     }
 
     public BindingDescriptor Descriptor { get; }
+
+    /// <summary>The descriptor's parameter types.</summary>
+    public SandboxType[] Parameters { get; }
 
     /// <summary>
     /// The plan references the binding and the policy grants its capability, and neither can change in this context:
@@ -40,6 +47,12 @@ internal sealed class BindingCallSlot
 
     /// <summary>The framework invoker that takes one or two arguments and the call's audit sink, if it is one.</summary>
     public IExplicitAuditBindingInvoker? ExplicitAuditInvoker { get; }
+
+    /// <summary>
+    /// <see cref="ExplicitAuditInvoker"/> when a call needs no per-call scope: the binding is admitted for the whole
+    /// run and its return cannot be a string that was charged while the call ran.
+    /// </summary>
+    public IExplicitAuditBindingInvoker? ResolvedInvoker { get; }
 
     /// <summary>The prepared measurement of the binding's list, map or record return type; null for a scalar.</summary>
     public SandboxFlatTypeShapePlan? ReturnPlan { get; }

@@ -19,7 +19,7 @@ internal static class CompiledThreeArgumentBindingDispatcher
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
-            CompiledBindingDispatcher.ValidateArguments(descriptor, arg0, arg1, arg2);
+            CompiledBindingDispatcher.ValidateArguments(slot, arg0, arg1, arg2);
             context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
