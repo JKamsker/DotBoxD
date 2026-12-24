@@ -233,8 +233,9 @@ internal static partial class PluginServerFacadeModelFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (CallerInfoKey(left.Parameters[i], cancellationToken) !=
-                CallerInfoKey(right.Parameters[i], cancellationToken))
+            var leftKey = CallerInfoKey(left.Parameters[i], cancellationToken);
+            var rightKey = CallerInfoKey(right.Parameters[i], cancellationToken);
+            if (leftKey.Length != 0 && rightKey.Length != 0 && leftKey != rightKey)
             {
                 return false;
             }
@@ -249,6 +250,12 @@ internal static partial class PluginServerFacadeModelFactory
         foreach (var attribute in parameter.GetAttributes())
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (attribute.AttributeClass?.ContainingAssembly?.Name is not
+                ("System.Runtime" or "System.Private.CoreLib" or "mscorlib" or "netstandard"))
+            {
+                continue;
+            }
 
             switch (attribute.AttributeClass?.ToDisplayString())
             {
