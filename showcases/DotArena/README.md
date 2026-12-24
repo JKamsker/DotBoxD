@@ -174,25 +174,25 @@ only if every mode produced the same selections. Timings are measured in the bot
 by the worker; bytes and frames are counted at the host transport.
 
 Measured on an AMD Ryzen 9 3900X (24 logical CPUs), Linux 6.8, .NET 10, Release, with the workers on the same
-machine (RPC over their standard-stream pipes), 10 passes per mode, six runs per size:
+machine (RPC over their standard-stream pipes), 72 comparisons per size across nine server starts, 10 passes per
+mode in each. Median time per pass, with the middle half of the comparisons in brackets:
 
 | Bots | Per-entity RPC | Batched RPC | Pushdown |
 |---:|---|---|---|
-| 28 | 3.3–5.5 ms/pass, 110–133 round trips | 0.22–0.39 ms/pass, 1 round trip | 0.22–0.67 ms/pass, 1 round trip |
-| 166 | 293–363 ms/pass, 1 388–1 680 round trips | 2.3–3.3 ms/pass, 3 round trips | 4.1–5.3 ms/pass, 3 round trips |
+| 28 | 4.5 ms (3.9–5.3), 100–180 round trips | 0.19 ms (0.16–0.23), 1 round trip | 0.27 ms (0.24–0.32), 1 round trip |
+| 166 | 326 ms (304–348), 1 216–1 871 round trips | 2.1 ms (1.9–2.3), 3 round trips | 2.8 ms (2.4–3.0), 3 round trips |
 
-(Ranges are across repeated runs, and the whole range moves between sessions on a shared machine, so compare
-modes within one run. The world, and therefore the neighbour count, changes between runs: about two neighbours per
-bot at 28 bots and about eight at 166.)
+(Times move between sessions on a shared machine, so compare modes within one run. The world, and therefore the
+neighbour count, changes between runs: about two neighbours per bot at 28 bots and about eight at 166.)
 
 **What this shows.** All three modes always produced identical selections. **Batched RPC is still faster than
-pushdown** on a local pipe: the median pass took 0.28 ms against 0.49 ms at 28 bots, and 2.9 ms against 4.6 ms at
-166. At 28 bots single runs vary enough that pushdown sometimes wins. Pushdown removes almost
-all round trips, but each bot still costs the kernel several sandboxed host-binding calls (`GetSelfAsync`,
-`NearbyAsync`, `GetPublicAsync` per neighbour), and each call is checked, metered, marshalled and audited. A call
-from a compiled kernel costs about 0.9 µs host-side including the kernel's own work (`--probe-host-binding-calls`
-times one call in isolation). Pushdown does keep the selection logic and its intermediate data on the host: the
-wire carries one selection per bot instead of every neighbour's public state. This showcase does not measure
+pushdown** on a local pipe: within one comparison, pushdown typically took 1.5 times as long at 28 bots and 1.3 times
+as long at 166. It won 11 of the 72 comparisons at 28 bots and 5 of the 72 at 166. Pushdown removes almost all round
+trips, but each bot still costs the kernel several sandboxed host-binding calls (`GetSelfAsync`, `NearbyAsync`,
+`GetPublicAsync` per neighbour), and each call is checked, metered, marshalled and audited. In isolation
+(`--probe-host-binding-calls`), a call from a compiled kernel costs 0.3–0.4 µs when it returns an integer and
+0.6–0.7 µs when it returns a small record. Pushdown does keep the selection logic and its intermediate data on the
+host: the wire carries one selection per bot instead of every neighbour's public state. This showcase does not measure
 high-latency links, where saving round trips would matter more. Use the operator panel to measure your own setup
 instead of trusting a headline number.
 
