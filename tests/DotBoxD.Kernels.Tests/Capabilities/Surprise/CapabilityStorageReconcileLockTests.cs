@@ -259,5 +259,15 @@ public sealed class CapabilityStorageReconcileLockTests : IDisposable
         return new CapabilityBrokerContext(new CapabilitySession(identity, 1), policy, new CapabilityResourceLimits());
     }
 
-    public void Dispose() => _root.Delete(recursive: true);
+    public void Dispose()
+    {
+        // On Windows a recursive delete fails on the junction, so the link goes first.
+        var link = Path.Combine(_root.FullName, "link");
+        if (Directory.Exists(link))
+        {
+            Directory.Delete(link);
+        }
+
+        _root.Delete(recursive: true);
+    }
 }
