@@ -9,20 +9,21 @@ namespace DotBoxD.Kernels.Tests.Capabilities;
 
 public sealed class CapabilityHttpGrantExpirySurpriseTests
 {
-    [Fact]
-    public async Task HttpResponseDoesNotCompleteAfterTheGrantExpires()
+    [Theory]
+    [InlineData("net.http.get")]
+    [InlineData("net.http.get.ipLiteral")]
+    [InlineData("net.http.get.privateNetwork")]
+    public async Task HttpResponseDoesNotCompleteAfterARequiredGrantExpires(string expiring)
     {
         var identity = new SharedPluginIdentity("http-expiry.plugin", "1");
         var audit = new CapabilityAuditBuffer();
         using var invoker = new SafeInMemoryHttpMessageInvoker("late", responseDelay: TimeSpan.FromSeconds(20));
         using var broker = new CapabilityBroker(invoker, audit);
 
-        var grants = new SharedCapabilityGrant[]
-        {
-            new("net.http.get", "127.0.0.1", ["get"], DateTimeOffset.UtcNow.AddSeconds(1)),
-            new("net.http.get.ipLiteral", "127.0.0.1", ["get"]),
-            new("net.http.get.privateNetwork", "127.0.0.1", ["get"])
-        };
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(4);
+        var grants = new[] { "net.http.get", "net.http.get.ipLiteral", "net.http.get.privateNetwork" }
+            .Select(id => new SharedCapabilityGrant(id, "127.0.0.1", ["get"], id == expiring ? expiresAt : null))
+            .ToArray();
         var policy = new SharedCapabilityPolicy(
             identity,
             1,

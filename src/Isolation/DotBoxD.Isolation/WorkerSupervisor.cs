@@ -3,6 +3,9 @@ namespace DotBoxD.Isolation;
 /// <summary>Starts and supervises workers using a required isolation backend.</summary>
 public sealed class WorkerSupervisor
 {
+    /// <summary><see cref="Exception.Data"/> key of a cleanup failure that followed a startup failure.</summary>
+    internal const string CleanupFailureKey = "DotBoxD.Isolation.CleanupFailure";
+
     private readonly IWorkerIsolationBackend _backend;
     private readonly string[] _deniedPaths;
     private readonly object _gate = new();
@@ -89,6 +92,11 @@ public sealed class WorkerSupervisor
             catch (Exception cleanupFailure) when (startupFailure is OperationCanceledException canceled)
             {
                 throw new OperationCanceledException(canceled.Message, cleanupFailure, canceled.CancellationToken);
+            }
+            catch (Exception cleanupFailure)
+            {
+                // The startup failure stays primary; keep the cleanup failure for diagnosis.
+                startupFailure.Data[CleanupFailureKey] = cleanupFailure;
             }
 
             throw;

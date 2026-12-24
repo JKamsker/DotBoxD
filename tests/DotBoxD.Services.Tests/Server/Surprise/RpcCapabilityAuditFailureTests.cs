@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using DotBoxD.Capabilities;
 using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Remote;
@@ -30,6 +31,10 @@ public sealed class RpcCapabilityAuditFailureTests
             capabilityPolicy: policy,
             capabilityAudit: audit);
 
+        var reported = new ConcurrentQueue<Exception>();
+        void OnError(object? sender, RpcDiagnosticErrorEventArgs args) => reported.Enqueue(args.Error);
+        RpcDiagnostics.Error += OnError;
+        using var unsubscribe = new Unsubscriber(() => RpcDiagnostics.Error -= OnError);
         using var result = await builder.BuildAsync(
             new RpcRequest { MessageId = 12, ServiceName = dispatcher.ServiceName, MethodName = "Run" },
             12,
@@ -41,8 +46,14 @@ public sealed class RpcCapabilityAuditFailureTests
 
         Assert.Equal(1, dispatcher.Calls);
         Assert.Equal(1, audit.Calls);
+        Assert.Contains(audit.Failure, reported);
         Assert.True(MessageFramer.TryReadFrame(result.FrameMemory, out _, out var messageType, out _, out _));
         Assert.Equal(MessageType.Response, messageType);
+    }
+
+    private sealed class Unsubscriber(Action unsubscribe) : IDisposable
+    {
+        public void Dispose() => unsubscribe();
     }
 
     private sealed class ThrowingCapabilityAuditSink : ICapabilityAuditSink
@@ -51,10 +62,12 @@ public sealed class RpcCapabilityAuditFailureTests
 
         public int Calls => _calls;
 
+        public InvalidOperationException Failure { get; } = new("audit sink sentinel");
+
         public void Record(CapabilityAuditEvent auditEvent)
         {
             _ = Interlocked.Increment(ref _calls);
-            throw new InvalidOperationException("audit sink sentinel");
+            throw Failure;
         }
     }
 }

@@ -88,7 +88,12 @@ public sealed partial class RpcPeerOptions
     /// </summary>
     public IServiceProvider? ServiceProvider { get; init; }
 
+    /// <summary>
+    /// Optional sink for inbound capability decisions. A sink that throws does not block dispatch: the event
+    /// is dropped and the failure is reported through <see cref="Diagnostics.RpcDiagnostics.Error"/>.
+    /// </summary>
     public ICapabilityAuditSink? CapabilityAudit { get; init; }
+
     /// <summary>
     /// Authenticated session used by inbound capability authorization. Over an
     /// <see cref="Transport.IAuthenticatedRpcChannel"/>, leaving it unset while configuring a policy, resolver or

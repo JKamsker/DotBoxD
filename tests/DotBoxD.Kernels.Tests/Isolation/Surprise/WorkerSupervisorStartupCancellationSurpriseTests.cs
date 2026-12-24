@@ -66,6 +66,37 @@ public sealed class WorkerSupervisorStartupCancellationSurpriseTests
         }
     }
 
+    [Fact]
+    public async Task StartAsyncKeepsTheStartupFailureWhenCleanupAlsoFails()
+    {
+        var cleanupFailure = new InvalidOperationException("cleanup sentinel");
+        var supervisor = new WorkerSupervisor(new FailingCleanupBackend(cleanupFailure));
+        var identity = new PluginIdentity("worker.cleanup", "1.0.0");
+        var request = new WorkerLaunchRequest(identity, "/bin/true")
+        {
+            Session = new CapabilitySession(identity, 1),
+            Authenticator = WorkerIpcAuthenticator.CreateRandom()
+        };
+
+        var failure = await Assert.ThrowsAsync<WorkerAuthenticationException>(() =>
+            supervisor.StartAsync(request, new IsolationProfile("cleanup")).AsTask());
+
+        Assert.Same(cleanupFailure, failure.Data[WorkerSupervisor.CleanupFailureKey]);
+    }
+
+    private sealed class FailingCleanupBackend(Exception cleanupFailure) : IWorkerIsolationBackend, IDisposable
+    {
+        public bool IsSupported(IsolationProfile profile) => true;
+
+        // The empty standard output ends the authentication exchange at once.
+        public ValueTask<WorkerProcess> LaunchAsync(
+            WorkerLaunchRequest request, IsolationProfile profile, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(new WorkerProcess(StartLongRunningProcess(), TimeSpan.FromMinutes(1),
+                null, new MemoryStream(), new MemoryStream(), new MemoryStream(), this));
+
+        public void Dispose() => throw cleanupFailure;
+    }
+
     private static Process StartLongRunningProcess()
     {
         var windows = OperatingSystem.IsWindows();

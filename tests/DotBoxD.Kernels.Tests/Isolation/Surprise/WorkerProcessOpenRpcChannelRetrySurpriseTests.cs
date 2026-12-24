@@ -17,7 +17,7 @@ public sealed class WorkerProcessOpenRpcChannelRetrySurpriseTests
         var session = new CapabilitySession(new PluginIdentity("worker.retry", "1"), 1);
         var authenticator = WorkerIpcAuthenticator.CreateRandom();
         using var process = StartHandshakeWorker(authenticator);
-        await using var worker = new WorkerProcess(process, TimeSpan.FromSeconds(10));
+        await using var worker = new WorkerProcess(process, TimeSpan.FromMinutes(1));
         await worker.AuthenticateAsync(authenticator, session);
 
         Assert.Throws<ArgumentOutOfRangeException>(

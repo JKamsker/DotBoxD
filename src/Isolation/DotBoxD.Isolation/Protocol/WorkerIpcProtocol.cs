@@ -11,22 +11,22 @@ public static class WorkerIpcProtocol
 
     public const int DefaultMaxFrameBytes = 1_048_576;
 
-    public static ValueTask WriteChallengeAsync(
+    public static async ValueTask WriteChallengeAsync(
         Stream stream,
         WorkerIpcChallenge challenge,
         CancellationToken cancellationToken = default)
     {
         Validate(challenge);
-        return WriteAsync(stream, challenge, cancellationToken);
+        await WriteAsync(stream, challenge, cancellationToken).ConfigureAwait(false);
     }
 
-    public static ValueTask WriteProofAsync(
+    public static async ValueTask WriteProofAsync(
         Stream stream,
         WorkerIpcProof proof,
         CancellationToken cancellationToken = default)
     {
         Validate(proof);
-        return WriteAsync(stream, proof, cancellationToken);
+        await WriteAsync(stream, proof, cancellationToken).ConfigureAwait(false);
     }
 
     public static async ValueTask<WorkerIpcChallenge> ReadChallengeAsync(

@@ -235,7 +235,7 @@ internal static partial class PluginServerFacadeModelFactory
 
             var leftKey = CallerInfoKey(left.Parameters[i], cancellationToken);
             var rightKey = CallerInfoKey(right.Parameters[i], cancellationToken);
-            if (leftKey.Length != 0 && rightKey.Length != 0 && leftKey != rightKey)
+            if (leftKey != rightKey)
             {
                 return false;
             }

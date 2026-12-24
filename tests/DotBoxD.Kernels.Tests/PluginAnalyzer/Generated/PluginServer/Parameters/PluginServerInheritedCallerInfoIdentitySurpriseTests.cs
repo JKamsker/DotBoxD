@@ -20,7 +20,7 @@ public sealed class PluginServerInheritedCallerInfoIdentitySurpriseTests
 
         var source = ServerSource("""
             [ForeignCallerInfo::System.Runtime.CompilerServices.CallerMemberName]
-            """);
+            """, rightAttribute: "");
 
         var (generated, outputCompilation, generatorDiagnostics) =
             PluginServerGenerationTestDriver.RunWithDiagnostics(source, foreignCallerMemberName);
@@ -35,12 +35,13 @@ public sealed class PluginServerInheritedCallerInfoIdentitySurpriseTests
         PluginServerGenerationTestDriver.AssertNoCompilationErrors(outputCompilation);
     }
 
-    [Fact]
-    public void Genuine_caller_info_attributes_still_report_inherited_conflicts()
+    [Theory]
+    [InlineData("[CallerMemberName]", "[CallerFilePath]")]
+    [InlineData("[CallerMemberName]", "")]
+    [InlineData("", "[CallerFilePath]")]
+    public void Genuine_caller_info_attributes_still_report_inherited_conflicts(string left, string right)
     {
-        var source = ServerSource("""
-            [System.Runtime.CompilerServices.CallerMemberName]
-            """);
+        var source = ServerSource(left, right);
 
         var (_, _, generatorDiagnostics) = PluginServerGenerationTestDriver.RunWithDiagnostics(source);
 
@@ -51,7 +52,7 @@ public sealed class PluginServerInheritedCallerInfoIdentitySurpriseTests
                           diagnostic.GetMessage().Contains("caller", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string ServerSource(string leftAttribute)
+    private static string ServerSource(string leftAttribute, string rightAttribute)
         => $$"""
             {{(leftAttribute.Contains("Foreign", StringComparison.Ordinal) ? "extern alias ForeignCallerInfo;" : string.Empty)}}
 
@@ -73,7 +74,7 @@ public sealed class PluginServerInheritedCallerInfoIdentitySurpriseTests
                 [RpcService]
                 public interface IRightWorld
                 {
-                    ValueTask TraceAsync([CallerFilePath] string member = "");
+                    ValueTask TraceAsync({{rightAttribute}} string member = "");
                 }
 
                 [RpcService]

@@ -16,8 +16,8 @@ public sealed class WorkerRpcChannelConstructorCleanupFailureSurpriseTests
             authenticatedSession: null!));
 
         Assert.IsType<ArgumentNullException>(failure);
-        Assert.Equal(1, output.AsyncDisposeAttempts);
-        Assert.Equal(1, input.AsyncDisposeAttempts);
+        Assert.Equal(1, output.DisposeAttempts);
+        Assert.Equal(1, input.DisposeAttempts);
     }
 
     private sealed class TrackingStream : MemoryStream
@@ -29,14 +29,16 @@ public sealed class WorkerRpcChannelConstructorCleanupFailureSurpriseTests
             _disposeFailure = disposeFailure;
         }
 
-        public int AsyncDisposeAttempts { get; private set; }
+        public int DisposeAttempts { get; private set; }
 
-        public override ValueTask DisposeAsync()
+        protected override void Dispose(bool disposing)
         {
-            AsyncDisposeAttempts++;
-            return _disposeFailure is null
-                ? base.DisposeAsync()
-                : ValueTask.FromException(_disposeFailure);
+            DisposeAttempts++;
+            base.Dispose(disposing);
+            if (_disposeFailure is not null)
+            {
+                throw _disposeFailure;
+            }
         }
     }
 }

@@ -48,13 +48,14 @@ internal static class MergeableIrMarkedCallReader
             return null;
         }
 
-        var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
+        // A hand-written body needs no lowering, so the declaration rules below do not apply to it.
         var irArgument = MergeableIrArgumentReader.For(invocation, model, irBody.Parameter);
         if (MergeableIrArgumentReader.IsManual(irArgument))
         {
             return null;
         }
 
+        var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
         var sourceParameter = SourceParameter(method, irBody);
         ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
         var sourceArgument = RequiredSourceArgument(invocation, model, sourceParameter);

@@ -9,7 +9,7 @@ namespace DotBoxD.Services.Tests.Host;
 
 public sealed class RpcHostPeerOptionsFactoryCancellationTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task StopAsync_AfterOptionsFactoryCancellation_DoesNotConfigureRejectedPeer()

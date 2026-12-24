@@ -70,9 +70,9 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
                 new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
             ]);
 
-        var scope = StorageWriteGrants.LockScope(policy, Path.Combine(nested.FullName, "file.txt"), nested.FullName);
+        var scopes = StorageWriteGrants.LockScopes(policy, Path.Combine(nested.FullName, "file.txt"), nested.FullName);
 
-        Assert.Equal(Path.TrimEndingDirectorySeparator(_root.FullName), scope);
+        Assert.Equal([_root.FullName, nested.FullName], scopes);
     }
 
     [Fact]
@@ -133,9 +133,9 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
                 new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
             ]);
 
-        var lockScope = StorageWriteGrants.LockScope(policy, nested.FullName, nested.FullName);
+        var scopes = StorageWriteGrants.LockScopes(policy, nested.FullName, nested.FullName);
 
-        Assert.Equal(Path.TrimEndingDirectorySeparator(_root.FullName), lockScope);
+        Assert.Equal([_root.FullName, nested.FullName], scopes);
     }
 
     public void Dispose() => _root.Delete(recursive: true);

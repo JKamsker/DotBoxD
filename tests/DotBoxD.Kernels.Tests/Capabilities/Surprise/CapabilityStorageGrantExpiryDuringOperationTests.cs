@@ -81,8 +81,10 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         Assert.Empty(leafAccesses);
     }
 
-    [Fact]
-    public async Task ReadDoesNotReturnDataAfterGrantExpiresWhileLeafOpenIsBlocked()
+    [Theory]
+    [InlineData("read.open")]
+    [InlineData("read.completed")]
+    public async Task ReadDoesNotReturnDataAfterGrantExpiresDuringLeafAccess(string blockedAt)
     {
         using var broker = new CapabilityStorageBroker(null, null, _roots);
         var path = Path.Combine(_root.FullName, "leaf-open.txt");
@@ -97,7 +99,7 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         using (CapabilityStorageRoots.UseLeafAccessForTests(operation =>
                {
                    leafAccesses.Enqueue((operation, DateTimeOffset.UtcNow));
-                   if (operation == "read.open")
+                   if (operation == blockedAt)
                    {
                        entered.Set();
                        release.Wait(TimeSpan.FromSeconds(10));
@@ -116,8 +118,10 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         Assert.DoesNotContain(leafAccesses, access => access.At > expiresAt);
     }
 
-    [Fact]
-    public async Task WriteDoesNotReplaceAfterGrantExpiresWhileLeafWriteIsBlocked()
+    [Theory]
+    [InlineData("write.contents")]
+    [InlineData("write.written")]
+    public async Task WriteDoesNotReplaceAfterGrantExpiresDuringLeafWrite(string blockedAt)
     {
         using var broker = new CapabilityStorageBroker(null, null, _roots);
         var path = Path.Combine(_root.FullName, "leaf-write.txt");
@@ -132,7 +136,7 @@ public sealed class CapabilityStorageGrantExpiryDuringOperationTests : IDisposab
         using (CapabilityStorageRoots.UseLeafAccessForTests(operation =>
                {
                    leafAccesses.Enqueue((operation, DateTimeOffset.UtcNow));
-                   if (operation == "write.contents")
+                   if (operation == blockedAt)
                    {
                        entered.Set();
                        release.Wait(TimeSpan.FromSeconds(10));

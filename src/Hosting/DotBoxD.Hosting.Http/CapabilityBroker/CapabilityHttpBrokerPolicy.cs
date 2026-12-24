@@ -49,20 +49,42 @@ internal static class CapabilityHttpBrokerPolicy
            SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) &&
            allowed.Covers(request, uri);
 
-    public static CapabilityDecision EnsureCapability(CapabilityBrokerContext context, Uri uri)
+    public static void EnsureCapability(CapabilityBrokerContext context, Uri uri)
     {
-        var decision = Authorize(context.Policy, context.Session, CapabilityId, uri);
-        if (!decision.Allowed)
+        if (!Granted(context.Policy, context.Session, CapabilityId, uri))
         {
-            throw new CapabilityHttpException("HTTPS authority is not granted.");
+            throw NotGranted();
         }
-
-        return decision;
     }
 
-    public static void ScheduleExpiry(CapabilityDecision decision, CancellationTokenSource cancellation)
+    public static CapabilityHttpException NotGranted() => new("HTTPS authority is not granted.");
+
+    /// <summary>
+    /// Checks every capability a request to the resolved addresses needs. <paramref name="expiresAt"/>
+    /// is the earliest time one of them ends, or null when none expires.
+    /// </summary>
+    public static bool IsRequestGranted(
+        CapabilityBrokerContext context, Uri uri, IReadOnlyList<IPAddress> addresses, out DateTimeOffset? expiresAt)
     {
-        if (decision.ExpiresAt is not { } expiresAt)
+        var required = new List<string> { CapabilityId };
+        if (IPAddress.TryParse(uri.IdnHost, out _))
+        {
+            required.Add(IpLiteralCapabilityId);
+        }
+
+        if (addresses.Any(SafeIpAddressClassifier.IsNonGlobal))
+        {
+            required.Add(PrivateNetworkCapabilityId);
+        }
+
+        var decisions = required.ConvertAll(id => Authorize(context.Policy, context.Session, id, uri));
+        expiresAt = decisions.Min(static decision => decision.ExpiresAt);
+        return decisions.TrueForAll(static decision => decision.Allowed);
+    }
+
+    public static void ScheduleExpiry(DateTimeOffset? end, CancellationTokenSource cancellation)
+    {
+        if (end is not { } expiresAt)
         {
             return;
         }
@@ -76,6 +98,17 @@ internal static class CapabilityHttpBrokerPolicy
 
         var maxDelay = TimeSpan.FromMilliseconds(int.MaxValue);
         cancellation.CancelAfter(remaining < maxDelay ? remaining : maxDelay);
+    }
+
+    /// <summary>Ends a request that was sent while granted. It is audited as revoked or expired, not denied.</summary>
+    public static void ThrowIfEnded(
+        CapabilityBrokerContext context, Uri uri, IReadOnlyList<IPAddress> addresses, CancellationTokenSource expiry)
+    {
+        if (!IsRequestGranted(context, uri, addresses, out _))
+        {
+            expiry.Cancel();
+            throw new OperationCanceledException(expiry.Token);
+        }
     }
 
     public static void EnsureSuccessfulResponse(HttpResponseMessage response, Uri requestedUri)

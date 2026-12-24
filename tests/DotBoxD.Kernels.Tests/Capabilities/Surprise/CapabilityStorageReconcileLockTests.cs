@@ -1,0 +1,138 @@
+using DotBoxD.Capabilities;
+using DotBoxD.Hosting.Capabilities;
+using DotBoxD.Hosting.Capabilities.Storage;
+using Grant = DotBoxD.Capabilities.CapabilityGrant;
+using Request = DotBoxD.Capabilities.CapabilityRequest;
+using SharedPolicy = DotBoxD.Capabilities.CapabilityPolicy;
+
+namespace DotBoxD.Kernels.Tests.Capabilities.Surprise;
+
+public sealed class CapabilityStorageReconcileLockTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("broker-reconcile-lock-");
+    private readonly CapabilityStorageRootRegistry _roots = new();
+
+    [Fact]
+    public async Task ReconcileRechecksTheGrantAfterWaitingForTheWriterLock()
+    {
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(3);
+        var context = Context("reconcile.recheck", new Grant("file.write", _root.FullName + "/*", ["write"], expiresAt));
+        var temporary = await CreateTemporaryAsync(_root.FullName);
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        Task reconcile;
+        using (await StorageWriteLocks.AcquireAsync([_root.FullName], default))
+        {
+            reconcile = broker.ReconcileAsync(context).AsTask();
+            Assert.False(reconcile.IsCompleted);
+            await Task.Delay(expiresAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100));
+        }
+
+        await Assert.ThrowsAsync<CapabilityStorageException>(() => reconcile);
+        Assert.True(File.Exists(temporary));
+    }
+
+    [Fact]
+    public async Task ReconcileProcessesANestedRootWhenItsOuterGrantExpiresFirst()
+    {
+        var nested = _root.CreateSubdirectory("nested");
+        var expiresAt = DateTimeOffset.UtcNow.AddSeconds(3);
+        var context = Context("reconcile.nested",
+            new Grant("file.write", _root.FullName + "/*", ["write"], expiresAt),
+            new Grant("file.write", nested.FullName + "/*", ["write"]));
+        var outerTemporary = await CreateTemporaryAsync(_root.FullName);
+        var nestedTemporary = await CreateTemporaryAsync(nested.FullName);
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        Task<CapabilityStorageReconcileResult> reconcile;
+        using (await StorageWriteLocks.AcquireAsync([_root.FullName], default))
+        {
+            reconcile = broker.ReconcileAsync(context).AsTask();
+            await Task.Delay(expiresAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100));
+        }
+
+        Assert.Equal(new CapabilityStorageReconcileResult(1, 0, 0), await reconcile);
+        Assert.True(File.Exists(outerTemporary));
+        Assert.False(File.Exists(nestedTemporary));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PoliciesThatShareADirectoryShareItsWriterLock(bool write)
+    {
+        var nested = _root.CreateSubdirectory("nested");
+        var context = Context("reconcile.shared",
+            new Grant("file.write", _root.FullName + "/*", ["write"], DateTimeOffset.UnixEpoch),
+            new Grant("file.write", nested.FullName + "/*", ["write"]));
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        Task operation;
+        // A policy that never had the expired outer grant only locks the nested directory.
+        using (await StorageWriteLocks.AcquireAsync([nested.FullName], default))
+        {
+            operation = write
+                ? broker.WriteAsync(context, Path.Combine(nested.FullName, "file.txt"), "a"u8.ToArray(), default).AsTask()
+                : broker.ReconcileAsync(context).AsTask();
+            Assert.False(operation.IsCompleted);
+        }
+
+        await operation;
+    }
+
+    [Fact]
+    public async Task ReconcileLeavesNoNestedClaimBehind()
+    {
+        var nested = _root.CreateSubdirectory("nested");
+        var context = Context("reconcile.claims",
+            new Grant("file.write", _root.FullName + "/*", ["write"]),
+            new Grant("file.write", nested.FullName + "/*", ["write"]));
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        await broker.ReconcileAsync(context);
+
+        Assert.Equal([_root.FullName], _roots.GetRoots("reconcile.claims"));
+    }
+
+    [Fact]
+    public async Task ReconcileDeniesAStaleSessionWithoutExistingRoots()
+    {
+        var current = Context("reconcile.stale", new Grant("file.write", Path.Combine(_root.FullName, "missing") + "/*", ["write"]));
+        var stale = new CapabilityBrokerContext(new CapabilitySession(current.Session.Identity, 2), current.Policy,
+            new CapabilityResourceLimits());
+        var audit = new CapabilityAuditBuffer();
+        using var broker = new CapabilityStorageBroker(audit, null, _roots);
+
+        await Assert.ThrowsAsync<CapabilityStorageException>(() => broker.ReconcileAsync(stale).AsTask());
+
+        Assert.False(Assert.Single(audit.Snapshot()).Allowed);
+    }
+
+    [Fact]
+    public void VolumeRootsAndRelativeDirectoriesAreNotWritableRoots()
+    {
+        var volume = Path.GetPathRoot(_root.FullName)!;
+        var context = Context("reconcile.volume",
+            new Grant("file.write", volume + "*", ["write"], DateTimeOffset.UnixEpoch),
+            new Grant("file.write", "relative/*", ["write"]),
+            new Grant("file.write", _root.FullName + "/*", ["write"]));
+
+        Assert.Equal([_root.FullName], StorageWriteGrants.Directories(context.Policy));
+    }
+
+    private static async Task<string> CreateTemporaryAsync(string directory)
+    {
+        var path = Path.Combine(directory, CapabilityStoragePathResolver.TemporaryPrefix + "crash");
+        await File.WriteAllBytesAsync(path, [1]);
+        return path;
+    }
+
+    private static CapabilityBrokerContext Context(string pluginId, params Grant[] grants)
+    {
+        var identity = new PluginIdentity(pluginId, "1");
+        var policy = new SharedPolicy(identity, 1, [new Request("file.write")], grants);
+        return new CapabilityBrokerContext(new CapabilitySession(identity, 1), policy, new CapabilityResourceLimits());
+    }
+
+    public void Dispose() => _root.Delete(recursive: true);
+}

@@ -55,19 +55,23 @@ internal sealed class CapabilityHttpBroker : IDisposable
             admitted = true;
             var addresses = await CapabilityHttpBrokerPolicy.ResolveAddressesAsync(uri, context, operationToken).ConfigureAwait(false);
             // Expiry and revocation are checked again after admission and DNS, immediately before sending.
-            var capability = CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
-            CapabilityHttpBrokerPolicy.ScheduleExpiry(capability, grantExpiryCancellation);
+            if (!CapabilityHttpBrokerPolicy.IsRequestGranted(context, uri, addresses, out var expiresAt))
+            {
+                throw CapabilityHttpBrokerPolicy.NotGranted();
+            }
+
+            CapabilityHttpBrokerPolicy.ScheduleExpiry(expiresAt, grantExpiryCancellation);
             bytesWritten = requestBytes;
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             using var pinnedResponse = await SafePinnedHttpTransport.SendAsync(_invoker, request, addresses, operationToken).ConfigureAwait(false);
             var response = pinnedResponse.Message;
-            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
+            CapabilityHttpBrokerPolicy.ThrowIfEnded(context, uri, addresses, grantExpiryCancellation);
             CapabilityHttpBrokerPolicy.EnsureSuccessfulResponse(response, uri);
 
             bytesRead = SafeHttpResponseAccounting.MeasureMetadataBytes(response);
             var body = await ReadBoundedAsync(response.Content, context.Limits.MaxBytesRead - bytesRead, operationToken).ConfigureAwait(false);
             bytesRead += body.Length;
-            CapabilityHttpBrokerPolicy.EnsureCapability(context, uri);
+            CapabilityHttpBrokerPolicy.ThrowIfEnded(context, uri, addresses, grantExpiryCancellation);
             reason = CapabilityOperationOutcome.Granted;
             return new CapabilityHttpResponse((int)response.StatusCode, new Dictionary<string, string>(), body);
         }

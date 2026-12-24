@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using DotBoxD.Capabilities;
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Server;
 
@@ -128,7 +129,8 @@ internal sealed class RpcCapabilityAuthorization
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // An audit sink failure must not change the authorization or dispatch result.
+            // A sink failure must not change the authorization or dispatch result, but it must be visible.
+            RpcDiagnostics.Report("Capability audit sink failed", ex);
         }
     }
 

@@ -40,6 +40,7 @@ internal static class MergeableIrStepModelFactory
                     $"payload type '{typeName}' is marked [Obsolete(..., error: true)]; generated mergeable IR source cannot reference compiler-error obsolete types.");
             }
 
+            RejectFileLocalTypes(call);
             return new MergeableIrStepCreateResult(
                 Create(invocation, context.SemanticModel, call, cancellationToken),
                 null);
@@ -51,6 +52,17 @@ internal static class MergeableIrStepModelFactory
                     new PluginKernelDiagnostic(
                     "mergeable IR step could not be lowered: " + ex.Message,
                     PluginDiagnosticLocation.From(invocation.GetLocation())));
+        }
+    }
+
+    private static void RejectFileLocalTypes(MergeableIrMarkedLoweringCall call)
+    {
+        ITypeSymbol[] named =
+            [call.InputType, call.OutputType, call.Method.ContainingType, call.Method.ReturnType, .. call.Method.TypeArguments];
+        if (Array.Find(named, RpcGeneratedClientAccessibility.ContainsFileLocalType) is { } type)
+        {
+            throw new NotSupportedException(
+                $"type '{type.ToDisplayString()}' is or contains a file-local type; generated mergeable IR source cannot name it.");
         }
     }
 

@@ -27,7 +27,8 @@ internal static class RpcGeneratedClientAccessibility
             _ => false
         };
 
-    private static bool ContainsFileLocalType(ITypeSymbol type)
+    /// <summary>File-local types cannot be named from any generated file.</summary>
+    public static bool ContainsFileLocalType(ITypeSymbol type)
         => type switch
         {
             INamedTypeSymbol named => ContainsFileLocalNamedType(named),

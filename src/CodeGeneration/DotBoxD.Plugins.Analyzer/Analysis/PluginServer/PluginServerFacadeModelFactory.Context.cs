@@ -17,7 +17,7 @@ internal static partial class PluginServerFacadeModelFactory
         Compilation compilation,
         CancellationToken cancellationToken)
     {
-        var attribute = GeneratePluginServerAttribute(serverType, compilation)
+        var attribute = GeneratePluginServerAttribute(serverType)
             ?? throw new NotSupportedException(
                 $"Generated plugin server '{serverType.Name}' must carry [GeneratePluginServer].");
         var contextType = ContextType(attribute)
@@ -40,27 +40,12 @@ internal static partial class PluginServerFacadeModelFactory
         return new DeclaredContext(contextType, ns, factoryName);
     }
 
-    private static AttributeData? GeneratePluginServerAttribute(
-        INamedTypeSymbol type,
-        Compilation compilation)
-    {
-        var expectedAttribute = compilation.GetTypeByMetadataName(
-            DotBoxDMetadataNames.GeneratePluginServerAttribute);
-        if (expectedAttribute is null)
-        {
-            return null;
-        }
-
-        foreach (var attribute in type.GetAttributes())
-        {
-            if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, expectedAttribute))
-            {
-                return attribute;
-            }
-        }
-
-        return null;
-    }
+    // Matched by assembly: a compilation-wide lookup is ambiguous when a reference embeds its own copy.
+    private static AttributeData? GeneratePluginServerAttribute(INamedTypeSymbol type)
+        => type.GetAttributes().FirstOrDefault(static attribute =>
+            attribute.AttributeClass is { ContainingAssembly.Name: "DotBoxD.Abstractions" } attributeClass &&
+            string.Equals(attributeClass.ToDisplayString(), DotBoxDMetadataNames.GeneratePluginServerAttribute,
+                StringComparison.Ordinal));
 
     private static INamedTypeSymbol? ContextType(AttributeData attribute)
     {
@@ -172,7 +157,7 @@ internal static partial class PluginServerFacadeModelFactory
         {
             if (candidate is not INamedTypeSymbol candidateType ||
                 SymbolEqualityComparer.Default.Equals(candidateType, serverType) ||
-                GeneratePluginServerAttribute(candidateType, compilation) is not { } attribute ||
+                GeneratePluginServerAttribute(candidateType) is not { } attribute ||
                 ContextType(attribute) is not { } candidateContext ||
                 !SymbolEqualityComparer.Default.Equals(candidateContext, contextType))
             {

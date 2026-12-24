@@ -32,15 +32,30 @@ internal static class StorageWriteGrants
             .FirstOrDefault(directory => CapabilityStorageRootRegistry.IsWithinOrEqual(path, directory));
 
     /// <summary>
-    /// Returns the path of the writer lock for a directory or file. It includes expired grants, so the
-    /// lock does not change when a broader grant expires while an operation holds it.
+    /// Returns the canonical directories to lock for a directory or file, outermost first. They include
+    /// expired grants, so the locks do not change when a grant expires while an operation holds them.
     /// </summary>
-    public static string LockScope(CapabilityPolicy policy, string path, string fallback)
-        => Outermost(policy, path) ?? fallback;
+    /// <param name="policy">Policy whose grants are inspected.</param>
+    /// <param name="path">Directory or file that is changed.</param>
+    /// <param name="fallback">Directory to lock when no active directory grant covers the path.</param>
+    public static IReadOnlyList<string> LockScopes(CapabilityPolicy policy, string path, string fallback)
+    {
+        var scopes = Directories(policy)
+            .Where(directory => CapabilityStorageRootRegistry.IsWithinOrEqual(path, directory));
+        if (Outermost(policy, path, DateTimeOffset.UtcNow) is null)
+        {
+            scopes = scopes.Append(fallback);
+        }
+
+        return scopes.Select(CapabilityStorageRoots.Canonicalize)
+            .Distinct(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison))
+            .OrderBy(static scope => scope.Length)
+            .ToArray();
+    }
 
     /// <summary>
     /// Returns the directory of a <c>/*</c> resource. Relative, UNC and non-canonical directories can
-    /// never match an authorized path, so they are not roots.
+    /// never match an authorized path, and a volume root can never be pinned, so they are not roots.
     /// </summary>
     private static string? GetDirectory(string resource)
     {
@@ -48,12 +63,6 @@ internal static class StorageWriteGrants
             !CapabilityResourcePaths.TryGetGrantDirectory(resource, out var directory))
         {
             return null;
-        }
-
-        if (directory.EndsWith(':'))
-        {
-            var driveRoot = directory + "/";
-            return Path.IsPathFullyQualified(driveRoot) ? Path.GetFullPath(driveRoot) : null;
         }
 
         return CapabilityStoragePathResolver.TryCanonicalize(directory, out var fullPath) ? fullPath : null;
