@@ -73,6 +73,59 @@ public sealed class VerifierFuelUnitsTests
         }
     }
 
+    [Theory]
+    [InlineData(nameof(CompiledRuntime.RecordGetMetered))]
+    [InlineData(nameof(CompiledRuntime.RecordGetI32Metered))]
+    [InlineData(nameof(CompiledRuntime.RecordGetI64Metered))]
+    [InlineData(nameof(CompiledRuntime.RecordGetF64Metered))]
+    [InlineData(nameof(CompiledRuntime.RecordGetBoolMetered))]
+    [InlineData(nameof(CompiledRuntime.ListGetMetered))]
+    public async Task A_metered_read_follows_the_rules_of_a_merged_charge(string read)
+    {
+        AssertAccepted(await VerifyAsync(il => ChargeReadAndWork(il, read, entryFuel: 1, units: 2, work: 3)));
+        AssertRejected(
+            await VerifyAsync(il => ChargeReadAndWork(il, read, entryFuel: 1, units: 2, work: 4)),
+            "meter each runtime work call");
+        AssertRejected(
+            await VerifyAsync(il => ChargeReadAndWork(il, read, entryFuel: 1, units: 0, work: 0)),
+            "positive meter amount");
+        AssertRejected(
+            await VerifyAsync(il => ChargeReadAndWork(il, read, entryFuel: 0, units: 2, work: 0)),
+            "must charge fuel");
+    }
+
+    [Fact]
+    public async Task A_metered_read_with_computed_units_is_rejected()
+        => AssertRejected(
+            await VerifyAsync(static il =>
+            {
+                ChargeFuel(il, 1);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Call, Runtime(nameof(CompiledRuntime.AsI32)));
+                il.Emit(OpCodes.Call, Runtime(nameof(CompiledRuntime.RecordGetMetered)));
+                il.Emit(OpCodes.Pop);
+            }),
+            "positive meter amount");
+
+    private static void ChargeReadAndWork(ILGenerator il, string read, int entryFuel, int units, int work)
+    {
+        if (entryFuel > 0)
+        {
+            ChargeFuel(il, entryFuel);
+        }
+
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Ldc_I4, units);
+        il.Emit(OpCodes.Call, Runtime(read));
+        il.Emit(OpCodes.Pop);
+        EmitWork(il, work);
+    }
+
     private static void AssertAccepted(VerificationResult result)
         => Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics.Select(d => d.Message)));
 

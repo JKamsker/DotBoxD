@@ -27,6 +27,14 @@ public sealed partial class SandboxContext : IDisposable
         Budget.ChargeFuelUnits(units);
     }
 
+    /// <summary>Charges the units, then <paramref name="amount"/>, as <see cref="ChargeFuel"/> would in turn.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ChargeFuelUnitsAnd(int units, int amount)
+    {
+        CancellationToken.ThrowIfCancellationRequested();
+        Budget.ChargeFuelUnitsAnd(units, amount);
+    }
+
     internal bool CanBulkChargeFuel(long fuelPerUnit, long units)
     {
         if (fuelPerUnit < 0 || units < 0)

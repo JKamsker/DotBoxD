@@ -119,6 +119,7 @@ Prefer exact method signatures:
 ```text
 DotBoxD.Kernels.Runtime.CompiledRuntime.ChargeFuel(SandboxContext, Int32)
 DotBoxD.Kernels.Runtime.CompiledRuntime.ChargeFuelUnits(SandboxContext, Int32)
+DotBoxD.Kernels.Runtime.CompiledRuntime.RecordGetMetered(SandboxContext, SandboxValue, Int32, Int32)
 DotBoxD.Kernels.Runtime.CompiledRuntime.CallBinding(SandboxContext, String, SandboxValue[])
 DotBoxD.Kernels.SandboxValue.FromInt32(Int32)
 DotBoxD.Kernels.Runtime.CompiledRuntime.AsI32(SandboxValue)
@@ -281,8 +282,10 @@ Check:
 
 For every generated function, on every reachable path:
 
-- the call meter is entered and `ChargeFuel` is called before any other runtime call, `ChargeFuelUnits` included
-- every meter call takes its amount from the immediately preceding instruction, a positive constant
+- the call meter is entered and `ChargeFuel` is called before any other runtime call, `ChargeFuelUnits` and the
+  `*Metered` reads included
+- every meter call, a `*Metered` read included, takes its amount from the immediately preceding
+  instruction, a positive constant
 - at most 32 instructions execute between two meter calls, and every loop charges its iterations
 - each runtime work call is covered by a unit charged earlier on the same path; merged units count for exactly the
   amount they charge

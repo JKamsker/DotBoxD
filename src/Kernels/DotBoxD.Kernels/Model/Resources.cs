@@ -69,7 +69,16 @@ public sealed class ResourceMeter
     {
         if (!_fuel.TryChargeUnits(units))
         {
-            ThrowFuelUnitsRejected(units);
+            ThrowFuelUnitsRejected(units, amount: 0);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ChargeFuelUnitsAnd(int units, int amount)
+    {
+        if (!_fuel.TryChargeUnitsAnd(units, amount))
+        {
+            ThrowFuelUnitsRejected(units, amount);
         }
     }
 
@@ -77,7 +86,7 @@ public sealed class ResourceMeter
     private void ThrowFuelRejected(long amount) => throw _fuel.Reject(amount, Limits);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowFuelUnitsRejected(int units) => throw _fuel.RejectUnits(units, Limits);
+    private void ThrowFuelUnitsRejected(int units, int amount) => throw _fuel.RejectUnitsAnd(units, amount, Limits);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ChargeLoopIteration(long fuelAmount)

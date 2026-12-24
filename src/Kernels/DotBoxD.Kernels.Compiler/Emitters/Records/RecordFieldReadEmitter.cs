@@ -33,20 +33,30 @@ internal static class RecordFieldReadEmitter
             CompiledMeterEmitter.Fuel(il, 1);
         }
 
-        il.Emit(OpCodes.Ldarg_0);
-        emitAs(call.Arguments[0], StackKind.Boxed);
-        emitAs(call.Arguments[1], StackKind.I32);
-        il.Emit(OpCodes.Call, Runtime(method));
+        ElementReadEmitter.EmitOperands(call, il, emitAs);
+        if (!ElementReadEmitter.TryEmitMetered(il, method.Metered))
+        {
+            il.Emit(OpCodes.Call, Runtime(method.Plain));
+        }
+
         return true;
     }
 
-    private static string? ReadMethod(SandboxType fieldType, StackKind want)
+    private static (string Plain, string Metered)? ReadMethod(SandboxType fieldType, StackKind want)
         => (fieldType.Name, want) switch
         {
-            ("I32", StackKind.I32) => nameof(Kernels.Runtime.CompiledRuntime.RecordGetI32Raw),
-            ("I64", StackKind.I64) => nameof(Kernels.Runtime.CompiledRuntime.RecordGetI64Raw),
-            ("F64", StackKind.F64) => nameof(Kernels.Runtime.CompiledRuntime.RecordGetF64Raw),
-            ("Bool", StackKind.Bool) => nameof(Kernels.Runtime.CompiledRuntime.RecordGetBoolRaw),
+            ("I32", StackKind.I32) => (
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetI32Raw),
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetI32Metered)),
+            ("I64", StackKind.I64) => (
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetI64Raw),
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetI64Metered)),
+            ("F64", StackKind.F64) => (
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetF64Raw),
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetF64Metered)),
+            ("Bool", StackKind.Bool) => (
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetBoolRaw),
+                nameof(Kernels.Runtime.CompiledRuntime.RecordGetBoolMetered)),
             _ => null
         };
 }

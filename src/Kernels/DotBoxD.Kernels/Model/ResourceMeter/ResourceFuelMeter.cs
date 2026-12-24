@@ -41,28 +41,40 @@ internal struct ResourceFuelMeter
 
     /// <summary>Makes <paramref name="units"/> consecutive charges of one, in one step.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool TryChargeUnits(int units)
+    public bool TryChargeUnits(int units) => TryChargeUnitsAnd(units, amount: 0, extraCharges: 0);
+
+    /// <summary>Makes <paramref name="units"/> consecutive charges of one and then one of <paramref name="amount"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryChargeUnitsAnd(int units, int amount) => TryChargeUnitsAnd(units, amount, extraCharges: 1);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryChargeUnitsAnd(int units, int amount, uint extraCharges)
     {
-        if (units <= 0 || units > _remaining)
+        var total = (long)units + amount;
+        if (units <= 0 || amount < 0 || total > _remaining)
         {
             return false;
         }
 
-        _remaining -= units;
-        _chargesSinceDeadlineCheck += (uint)units;
+        _remaining -= total;
+        _chargesSinceDeadlineCheck += (uint)units + extraCharges;
         if (_chargesSinceDeadlineCheck >= DeadlineCheckInterval)
         {
-            CheckDeadlineCadence(charges: (uint)units);
+            CheckDeadlineCadence(charges: (uint)units + extraCharges);
         }
 
         return true;
     }
 
+    /// <summary>Books units and a following charge that did not fit together: the one that fails gives the error.</summary>
+    public Exception RejectUnitsAnd(int units, int amount, ResourceLimits limits)
+        => TryChargeUnits(units) ? Reject(amount, limits) : RejectUnits(units, limits);
+
     /// <summary>
     /// Books refused units the way the single charges would have gone: those that still fit are charged (with the
     /// deadline check they may bring due), and the next one is the charge that exceeds the budget.
     /// </summary>
-    public Exception RejectUnits(int units, ResourceLimits limits)
+    private Exception RejectUnits(int units, ResourceLimits limits)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(units);
         var affordable = Math.Max(0, _remaining);

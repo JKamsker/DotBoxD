@@ -239,7 +239,9 @@ same total, the same deadline-check cadence and, when the budget runs out, the s
 the limit). A unit only moves across instructions that cannot fail and that nothing outside the method can observe:
 loads, stores, constants, boxing of an integer or Bool, and filling a freshly built argument array. It never moves
 across any other runtime call, checked arithmetic, a branch or a branch target. A function's first charge is never
-merged. So the point at which a run stops, relative to host calls and to every other limit, does not change.
+merged. When the stretch ends in a `record.get` or `list.get`, the units are passed to a read that charges them just
+before its own fuel (`RecordGetMetered`, `RecordGetI32Metered`, `ListGetMetered`, ...), with the same result as the
+two calls. So the point at which a run stops, relative to host calls and to every other limit, does not change.
 
 ## Cancellation
 

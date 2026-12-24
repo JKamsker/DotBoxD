@@ -1,5 +1,6 @@
 namespace DotBoxD.Kernels.Verifier.Generated.Methods;
 
+using System.Collections.Frozen;
 using static Verifier.VerifierTypeNames;
 
 internal static class GeneratedMethodShapeSignatures
@@ -18,6 +19,16 @@ internal static class GeneratedMethodShapeSignatures
     // ChargeFuel before it.
     internal static readonly string ChargeFuelUnitsSignature =
         $"{CompiledRuntimeName}.ChargeFuelUnits({SandboxContextName},{Int32Name}):{VoidName}";
+    // Reads that charge merged units, their last argument, before reading. Meters under the same rules.
+    private static readonly FrozenSet<string> MeteredReadSignatures = new[]
+    {
+        MeteredRead("RecordGetMetered", SandboxValueName),
+        MeteredRead("RecordGetI32Metered", Int32Name),
+        MeteredRead("RecordGetI64Metered", Int64Name),
+        MeteredRead("RecordGetF64Metered", DoubleName),
+        MeteredRead("RecordGetBoolMetered", BooleanName),
+        MeteredRead("ListGetMetered", SandboxValueName)
+    }.ToFrozenSet(StringComparer.Ordinal);
     internal static readonly string ChargeLoopIterationSignature =
         $"{CompiledRuntimeName}.ChargeLoopIteration({SandboxContextName},{Int32Name}):{VoidName}";
     internal static readonly string ChargeSandboxValueSignature =
@@ -65,6 +76,7 @@ internal static class GeneratedMethodShapeSignatures
             var member when member == AccumulateLinearI32Signature => GeneratedMeterState.ChargeFuel,
             var member when member == AddModuloBranchDeltasI32LoopRawSignature => GeneratedMeterState.ChargeFuel,
             var member when member == AddModuloIndexAccumulatorI32LoopRawSignature => GeneratedMeterState.ChargeFuel,
+            { } member when MeteredReadSignatures.Contains(member) => GeneratedMeterState.ChargeFuel,
             _ => GeneratedMeterState.None
         };
         return instruction.IsLocalCall && IsGeneratedFunctionCall(instruction.CalledMember)
@@ -84,7 +96,11 @@ internal static class GeneratedMethodShapeSignatures
            || calledMember == ChargeLoopIterationSignature
            || calledMember == AccumulateLinearI32Signature
            || calledMember == AddModuloBranchDeltasI32LoopRawSignature
-           || calledMember == AddModuloIndexAccumulatorI32LoopRawSignature;
+           || calledMember == AddModuloIndexAccumulatorI32LoopRawSignature
+           || (calledMember is not null && MeteredReadSignatures.Contains(calledMember));
+
+    private static string MeteredRead(string name, string returnType)
+        => $"{CompiledRuntimeName}.{name}({SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}):{returnType}";
 
     internal static bool IsRuntimeWorkCall(string? calledMember)
         => calledMember is not null &&

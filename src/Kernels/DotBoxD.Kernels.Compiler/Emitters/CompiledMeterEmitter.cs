@@ -3,6 +3,7 @@ namespace DotBoxD.Kernels.Compiler.Emitters;
 using System.Reflection;
 using System.Reflection.Emit;
 using DotBoxD.Kernels.Compiler.Emitters.Metering;
+using DotBoxD.Kernels.Compiler.Emitters.Records;
 using static DotBoxD.Kernels.Compiler.IlEmitterPrimitives;
 
 internal static class CompiledMeterEmitter
@@ -42,7 +43,8 @@ internal static class CompiledMeterEmitter
     public static bool IsMeter(MethodInfo method)
         => method == Runtime(nameof(Kernels.Runtime.CompiledRuntime.ChargeFuel)) ||
            method == Runtime(nameof(Kernels.Runtime.CompiledRuntime.ChargeFuelUnits)) ||
-           method == Runtime(nameof(Kernels.Runtime.CompiledRuntime.ChargeLoopIteration));
+           method == Runtime(nameof(Kernels.Runtime.CompiledRuntime.ChargeLoopIteration)) ||
+           ElementReadEmitter.IsMeteredRead(method);
 
     private static void EmitCharge(ILGenerator il, int amount, string runtimeMethod)
     {

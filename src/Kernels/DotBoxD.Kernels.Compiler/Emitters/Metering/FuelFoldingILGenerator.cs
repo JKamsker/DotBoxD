@@ -21,6 +21,7 @@ internal sealed class FuelFoldingILGenerator(ILGenerator inner) : ILGenerator
 {
     private const int MaxInstructionsBetweenCharges = 32;
     private const int InstructionsBeforeChargeCall = 2;
+    private const int InstructionsBeforeUnitsCall = 1;
     private const int UnknownDistance = 1_000;
 
     private readonly List<Action<ILGenerator>> _afterLastUnit = [];
@@ -40,6 +41,23 @@ internal sealed class FuelFoldingILGenerator(ILGenerator inner) : ILGenerator
 
         ReleaseHeldBack();
         _units++;
+    }
+
+    /// <summary>
+    /// Hands the collected units to a runtime helper that charges them itself, as its last argument, before it does
+    /// anything else. False when there are none, or when the helper call would be too far from the previous charge.
+    /// </summary>
+    public bool TryTakeUnits(out int units)
+    {
+        units = _units;
+        if (units == 0 || !FitsAfterHeldBack(InstructionsBeforeUnitsCall))
+        {
+            return false;
+        }
+
+        _units = 0;
+        ReleaseHeldBack();
+        return true;
     }
 
     public override void Emit(OpCode opcode)
