@@ -43,11 +43,13 @@ public sealed class SimulatedLinkTests
     public async Task Cancelled_receive_loses_no_frame()
     {
         var pipe = new FakePipe();
-        await using var link = SimulatedLink.Wrap(pipe, Ping);
+        await using var link = SimulatedLink.Wrap(pipe, TimeSpan.FromSeconds(4));
         pipe.FromWorker.Writer.TryWrite(Frame(7));
-        using var early = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        using var early = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => link.ReceiveAsync(early.Token));
+        var receiving = link.ReceiveAsync(early.Token);
+        await early.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receiving);
 
         using var received = await link.ReceiveAsync();
         Assert.Equal(7, received.Span[0]);
@@ -105,7 +107,13 @@ public sealed class SimulatedLinkTests
             pipe.FromWorker.Writer.TryWrite(Payload.Rent(FrameBytes));
         }
 
-        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        for (var i = 0; pipe.FromWorker.Reader.Count > Frames - most && i < 1_000; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        // Time for the link to take more, if nothing stopped it.
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         Assert.Equal(Frames - most, pipe.FromWorker.Reader.Count);
 
         for (var i = 0; i < Frames; i++)
