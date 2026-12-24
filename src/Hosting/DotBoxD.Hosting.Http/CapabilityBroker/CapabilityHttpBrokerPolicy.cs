@@ -15,13 +15,20 @@ internal static class CapabilityHttpBrokerPolicy
         var now = DateTimeOffset.UtcNow;
         return SafeHttpAuthority.TryFromRequest(uri, out var request) &&
             CapabilityAuthorizer.AuthorizeRequested(policy, session, id).Allowed &&
-            policy.Grants.Any(grant => string.Equals(grant.Id, id, StringComparison.Ordinal) &&
+            policy.Grants.Any(grant => MatchesCapability(grant.Id, id) &&
                 grant.IsActive(now) &&
                 (grant.Actions.Contains("*", StringComparer.Ordinal) ||
                  grant.Actions.Contains("get", StringComparer.Ordinal)) &&
                 SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) &&
                 allowed.Covers(request, uri));
     }
+
+    private static bool MatchesCapability(string grantId, string capabilityId)
+        => string.Equals(grantId, "*", StringComparison.Ordinal) ||
+           string.Equals(grantId, capabilityId, StringComparison.Ordinal) ||
+           ((grantId.EndsWith(".*", StringComparison.Ordinal) ||
+             grantId.EndsWith("/*", StringComparison.Ordinal)) &&
+            capabilityId.StartsWith(grantId[..^1], StringComparison.Ordinal));
 
     public static void EnsureCapability(CapabilityBrokerContext context, Uri uri)
     {
