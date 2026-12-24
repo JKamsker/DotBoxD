@@ -28,6 +28,13 @@ Services, Kernels, and Pushdown.
   runnable example for service IPC, event kernels, live settings, host bindings, policies, and
   kernel RPC. Removed sample coverage is tracked in
   [the examples coverage-gaps page](https://dotboxd.kamsker.at/examples/coverage-gaps/).
+- **Statement bodies in event pipelines:** the `Select` of a hook or subscription chain accepts a lambda with a body:
+  locals, `if`, loops and awaited host calls, for example `async (e, ctx) => { foreach (...) ... return ...; }`. It
+  runs on the host as verified IR, so an event can carry the data its handler needs. Every pipeline and stage type
+  gained a `Select` overload that takes `Func<T, TContext, ValueTask<TNext>>`, and `LoweredPipelineComposer` accepts
+  steps with `Prefix` statements, so the same step can be written by hand. **Behaviour change:** on in-process
+  pipelines a two-parameter lambda that returns `ValueTask<T>` is now awaited, and the next stage receives `T` instead of
+  the task.
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one

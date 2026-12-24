@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotBoxD.Plugins.Kernel;
 using DotBoxD.Plugins.Runtime.Hooks;
 
@@ -115,6 +116,19 @@ public partial class HookPipeline<TEvent, TContext> : IHookPipeline<TEvent>
         return new HookStage<TEvent, TNext, TContext>(
             this,
             (e, ctx) => ValueTask.FromResult((true, projection(e, ctx))));
+    }
+
+    /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
+    [OverloadResolutionPriority(1)]
+    public HookStage<TEvent, TNext, TContext> Select<TNext>(
+        Func<TEvent, TContext, ValueTask<TNext>> projection,
+        [IRBodyOf(nameof(projection))] IRFunc<TEvent, TContext, TNext>? irProjection = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        _ = irProjection?.Step;
+        return new HookStage<TEvent, TNext, TContext>(
+            this,
+            async (e, ctx) => (true, await projection(e, ctx).ConfigureAwait(false)));
     }
     public HookStage<TEvent, TNext, TContext> Select<TNext>(
         Func<TEvent, TNext> projection,

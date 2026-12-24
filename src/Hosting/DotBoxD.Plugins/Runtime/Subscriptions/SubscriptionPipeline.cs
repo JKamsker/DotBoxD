@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Plugins.Kernel;
 using DotBoxD.Plugins.Runtime.Subscriptions;
@@ -121,14 +122,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         return this;
     }
     public SubscriptionPipeline<TEvent, TContext> InvokeHostHandler(Action<TEvent, TContext> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return InvokeHostHandler((e, context) =>
-        {
-            handler(e, context);
-            return ValueTask.CompletedTask;
-        });
-    }
+        => InvokeHostHandler(ActionHandler.ToAsync<TEvent, TContext>(handler));
     public SubscriptionPipeline<TEvent, TContext> InvokeHostHandler(Func<TEvent, ValueTask> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
@@ -147,6 +141,18 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         => InvokeHostHandler(handler);
     public SubscriptionPipeline<TEvent, TContext> RunLocal(Action<TEvent> handler)
         => InvokeHostHandler(handler);
+    /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
+    [OverloadResolutionPriority(1)]
+    public SubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
+        Func<TEvent, TContext, ValueTask<TNext>> projection,
+        [IRBodyOf(nameof(projection))] IRFunc<TEvent, TContext, TNext>? irProjection = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        _ = irProjection?.Step;
+        return new SubscriptionStage<TEvent, TNext, TContext>(
+            this,
+            async (e, ctx) => (true, await projection(e, ctx).ConfigureAwait(false)));
+    }
     public SubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
         Func<TEvent, TContext, TNext> projection,
         [IRBodyOf(nameof(projection))] IRFunc<TEvent, TContext, TNext>? irProjection = null)
@@ -176,14 +182,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
     public SubscriptionPipeline<TEvent, TContext> Run(
         Action<TEvent, TContext> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return Run((e, context) =>
-        {
-            handler(e, context);
-            return ValueTask.CompletedTask;
-        }, irHandler);
-    }
+        => Run(ActionHandler.ToAsync<TEvent, TContext>(handler), irHandler);
 
     public SubscriptionPipeline<TEvent, TContext> Run(
         Func<TEvent, ValueTask> handler,
@@ -196,14 +195,7 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
     public SubscriptionPipeline<TEvent, TContext> Run(
         Action<TEvent> handler,
         [IRBodyOf(nameof(handler))] IRKernel? irHandler = null)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return Run((e, _) =>
-        {
-            handler(e);
-            return ValueTask.CompletedTask;
-        }, irHandler);
-    }
+        => Run(ActionHandler.ToAsync<TEvent, TContext>(handler), irHandler);
 
     public SubscriptionPipeline<TEvent, TContext> Use(InstalledKernel kernel)
     {

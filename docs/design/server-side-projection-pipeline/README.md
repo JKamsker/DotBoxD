@@ -16,6 +16,7 @@
 | **P3** member-chain reads (`.Count`, fields) | ✅ | recursive `LowerMemberAccess`; `list.count` over a projected list **and** a host-call result; record-field gating fixed to use the manifest tag (a `List` exposes `Count`/`Capacity` and was misread as a record) |
 | **P4** anonymous-type projections | ✅ **intermediate + terminal** | anon tuples lower to `record.new` and filter server-side; a **terminal** anon projection is wired by a **generic interceptor** (Roslyn infers the type parameters at the call site, so the source never names the anon type) and decoded by the **reflective registration** via the anon type's public positional constructor - full round-trip, see §5.4 |
 | **P5** derived-ctor-field handling | ✅ **fail-safe** | a field set only in the ctor body is rejected (chain skipped), never silently dropped; delivered as fail-safe-skip + test rather than a separate analyzer warning (the generator path skips silently and a new diagnostic would churn the diag/baseline catalog) |
+| **P6** statement bodies in `Select` | ✅ | locals, `if`, loops and awaited host calls; lowered by the server-extension lowerer into the step's prefix statements; `Where` stays a single expression |
 
 The marquee `Where → Select(ctx.…GetInRange(id, 4).Count) → Where(count) → RunLocal` shape (P1+P2+P3) is covered end-to-end against the real binding-dispatch path.
 

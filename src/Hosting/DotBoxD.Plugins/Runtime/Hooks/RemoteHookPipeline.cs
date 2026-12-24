@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotBoxD.Plugins.Kernel;
 using DotBoxD.Plugins.Runtime.Hooks;
 
@@ -148,6 +149,17 @@ public sealed partial class RemoteHookPipeline<TEvent>
     }
     public RemoteHookStage<TEvent, TNext> Select<TNext>(
         Func<TEvent, HookContext, TNext> projection,
+        [IRBodyOf(nameof(projection))] IRFunc<TEvent, HookContext, TNext>? irProjection = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        return new RemoteHookStage<TEvent, TNext>(
+            AppendStep(irProjection, nameof(irProjection)));
+    }
+
+    /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
+    [OverloadResolutionPriority(1)]
+    public RemoteHookStage<TEvent, TNext> Select<TNext>(
+        Func<TEvent, HookContext, ValueTask<TNext>> projection,
         [IRBodyOf(nameof(projection))] IRFunc<TEvent, HookContext, TNext>? irProjection = null)
     {
         ArgumentNullException.ThrowIfNull(projection);

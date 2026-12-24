@@ -11,6 +11,7 @@ namespace DotBoxD.Plugins.Analyzer.Analysis.HookChains;
 internal static class HookChainStageIrFactory
 {
     private const string CurrentValueName = "$dotboxd.current";
+    private const string StageValueName = "$dotboxd.value";
 
     public static EquatableArray<HookChainStageIrModel> Create(
         InvocationExpressionSyntax terminalInvocation,
@@ -48,7 +49,8 @@ internal static class HookChainStageIrFactory
 
             if (stage.IsSelect)
             {
-                if (!HookChainStageIrOutputFactory.TryOutputType(stage, model, cancellationToken, out currentType))
+                if (!HookChainStageIrOutputFactory.TryOutputType(
+                        stage, currentType, model, cancellationToken, out currentType))
                 {
                     break;
                 }
@@ -101,48 +103,19 @@ internal static class HookChainStageIrFactory
         SemanticModel model,
         CancellationToken cancellationToken)
     {
-        if (stage.Lambda.ExpressionBody is not { } body)
-        {
-            throw new NotSupportedException();
-        }
-
-        var (elementParam, contextParam) = HookChainStageIrOutputFactory.LambdaParameters(stage.Lambda);
-        if (elementParam is null)
-        {
-            throw new NotSupportedException();
-        }
-
         var inputTypeSource = SandboxTypeSourceEmitter.TryEmit(inputType)
             ?? throw new NotSupportedException("the stage input type is not wire-eligible.");
         var inputTag = SandboxTypeSourceEmitter.ManifestTag(inputType);
         var capabilities = new SortedSet<string>(StringComparer.Ordinal);
         var effects = new SortedSet<string>(StringComparer.Ordinal);
-        var current = new DotBoxDExpressionModel(
-            $"{DotBoxDGenerationNames.Helpers.Var}({LiteralReader.StringLiteral(CurrentValueName)})",
-            inputTag,
-            false);
-        var serverContextType = contextParam is null
-            ? null
-            : HookChainStageIrOutputFactory.LambdaParameterType(stage.Lambda, contextParam, model, cancellationToken);
-        var context = new DotBoxDExpressionLoweringContext(
-            eventParameterName: string.Empty,
-            eventProperties: default,
-            liveSettings: default,
-            model,
-            cancellationToken,
-            projectedElementName: elementParam,
-            projectedElement: current,
-            projectedElementType: inputType,
-            rootElementType: eventType,
-            serverContextParameterName: contextParam,
-            serverContextType: serverContextType,
-            capabilities: capabilities,
-            effects: effects);
-        var value = DotBoxDExpressionModelFactory.Create(body, context);
-        var outputShape = HookChainStageIrOutputFactory.OutputShape(stage, value, model, cancellationToken);
-        Validate(stage, value, outputShape.Tag);
-        HookChainStageIrOutputFactory.TryOutputType(stage, model, cancellationToken, out var outputType);
-        var generatedAttributeSource = ExperimentalAttributeSource.FromTypes(inputType, outputType, serverContextType);
+        var body = stage.IsSelect && HookChainStageBody.NeedsStatements(stage.Lambda, model, cancellationToken)
+            ? StatementBody(stage, inputType, eventType, model, capabilities, effects, cancellationToken)
+            : ExpressionBody(stage, inputType, inputTag, eventType, model, capabilities, effects, cancellationToken);
+        var outputShape = HookChainStageIrOutputFactory.OutputShape(
+            stage, inputType, body.Value, model, cancellationToken);
+        Validate(stage, body.Value, outputShape.Tag);
+        HookChainStageIrOutputFactory.TryOutputType(stage, inputType, model, cancellationToken, out var outputType);
+        var generatedAttributeSource = ExperimentalAttributeSource.FromTypes(inputType, outputType, body.ContextType);
 
         var ns = HookChainIdentity.Namespace(terminalInvocation);
         var className = "HookChainStageStep_" + MergeableIrStepIdentity.Compute(stage.Invocation);
@@ -153,6 +126,7 @@ internal static class HookChainStageIrFactory
             stage,
             inputType,
             outputShape.FullName,
+            body.ReturnsValueTask,
             eventType,
             generatedRemoteKind,
             generatedRemoteServerContextTypeFullName,
@@ -171,10 +145,73 @@ internal static class HookChainStageIrFactory
             signature.TypeParameters,
             generatedAttributeSource,
             $"new {DotBoxDGenerationNames.TypeNames.GlobalParameter}({LiteralReader.StringLiteral(CurrentValueName)}, {inputTypeSource})",
-            value.Source,
+            body.PrefixSource,
+            body.Value.Source,
             EquatableArray<string>.FromOwned([.. capabilities]),
             EquatableArray<string>.FromOwned([.. effects]),
             Interception(stage, model, fullName, signature, generatedAttributeSource, cancellationToken));
+    }
+
+    private static StageBody StatementBody(
+        HookChainStage stage,
+        ITypeSymbol inputType,
+        INamedTypeSymbol eventType,
+        SemanticModel model,
+        ICollection<string> capabilities,
+        ICollection<string> effects,
+        CancellationToken cancellationToken)
+    {
+        var bound = HookChainBlockStageBinder.Bind(stage, inputType, model, cancellationToken);
+        var properties = SymbolEqualityComparer.Default.Equals(inputType, eventType)
+            ? PluginSymbolReader.EventProperties(eventType, model.Compilation)
+            : default;
+        var prefix = HookChainBlockStageLowerer.Lower(
+            bound,
+            new HookChainBlockInput(CurrentValueName, properties),
+            StageValueName,
+            capabilities,
+            effects,
+            cancellationToken);
+        var value = DotBoxDStatementBodyModelFactory.Variable(
+            StageValueName, SandboxTypeSourceEmitter.ManifestTag(bound.OutputType));
+        return new StageBody(prefix.Source, value, bound.ContextType, bound.ReturnsValueTask);
+    }
+
+    private static StageBody ExpressionBody(
+        HookChainStage stage,
+        ITypeSymbol inputType,
+        string inputTag,
+        INamedTypeSymbol eventType,
+        SemanticModel model,
+        ICollection<string> capabilities,
+        ICollection<string> effects,
+        CancellationToken cancellationToken)
+    {
+        var (elementParam, contextParam) = HookChainStageIrOutputFactory.LambdaParameters(stage.Lambda);
+        if (elementParam is null || stage.Lambda.ExpressionBody is not { } expression)
+        {
+            throw new NotSupportedException();
+        }
+
+        var serverContextType = contextParam is null
+            ? null
+            : HookChainStageIrOutputFactory.LambdaParameterType(stage.Lambda, contextParam, model, cancellationToken);
+        var context = new DotBoxDExpressionLoweringContext(
+            eventParameterName: string.Empty,
+            eventProperties: default,
+            liveSettings: default,
+            model,
+            cancellationToken,
+            projectedElementName: elementParam,
+            projectedElement: DotBoxDStatementBodyModelFactory.Variable(CurrentValueName, inputTag),
+            projectedElementType: inputType,
+            rootElementType: eventType,
+            serverContextParameterName: contextParam,
+            serverContextType: serverContextType,
+            capabilities: capabilities,
+            effects: effects);
+        var value = DotBoxDExpressionModelFactory.Create(expression, context);
+        return new StageBody(string.Empty, value, serverContextType, ReturnsValueTask: false);
     }
 
     private static void Validate(HookChainStage stage, DotBoxDExpressionModel value, string outputTag)
@@ -221,4 +258,10 @@ internal static class HookChainStageIrFactory
         => string.IsNullOrEmpty(ns)
             ? className + ".g.cs"
             : ns.Replace(DotBoxDGenerationNames.CSharpIdentifiers.EscapePrefix, string.Empty) + "." + className + ".g.cs";
+
+    private sealed record StageBody(
+        string PrefixSource,
+        DotBoxDExpressionModel Value,
+        ITypeSymbol? ContextType,
+        bool ReturnsValueTask);
 }

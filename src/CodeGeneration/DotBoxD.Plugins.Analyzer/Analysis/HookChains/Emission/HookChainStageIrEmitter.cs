@@ -58,8 +58,9 @@ internal static class HookChainStageIrEmitter
         builder.AppendLine($"            {LiteralReader.StringLiteral(model.OutputType)},");
         builder.Append("            new ").Append(TypeNames.GlobalParameter).Append("[] { ")
             .Append(model.ParameterSource).AppendLine(" },");
-        builder.Append("            ").Append(TypeNames.GlobalArray).Append(".Empty<")
-            .Append(TypeNames.GlobalStatement).AppendLine(">(),");
+        builder.Append("            ").Append(model.PrefixSource.Length > 0
+            ? model.PrefixSource
+            : TypeNames.GlobalArray + ".Empty<" + TypeNames.GlobalStatement + ">()").AppendLine(",");
         builder.Append("            ").Append(model.ValueSource).AppendLine(",");
         builder.Append("            ").Append(StringArray(model.RequiredCapabilities)).AppendLine(",");
         builder.Append("            ").Append(StringArray(model.Effects)).AppendLine(");");

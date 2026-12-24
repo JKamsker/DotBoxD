@@ -75,7 +75,9 @@ shape. It must also rewrite placeholder variable names to scoped variables in th
   final projected value.
 
 Each fragment's `$dotboxd.current` placeholder is rewritten to the scoped variable holding the value flowing
-into that step, input/output shape tags are validated to chain, and the union of the steps' required
+into that step. A step's `Prefix` statements run before its value and may contain loops, branches and host calls;
+the variables they assign are renamed per step, so two steps can use the same names. A prefix cannot return, assign
+`$dotboxd.current`, or read a variable it did not assign. Input/output shape tags are validated to chain, and the union of the steps' required
 capabilities and effects is surfaced in module metadata. The composed module verifies through the normal
 host validator and runs on the interpreter, so a consumer that collected steps from a custom pipeline surface
 can hand-assemble exactly what the build-time hook-chain fusion would have produced.
@@ -131,6 +133,10 @@ The experimental generator recognizes calls where:
 - the marked parameter is an optional-null `IRFunc<TInput, TOutput>` companion;
 - the source parameter is `Func<TInput, bool>` for filters or `Func<TInput, TOutput>` for projections;
 - the argument is an expression-bodied lambda with one parameter;
+
+Hook and subscription chains go further: a `Select` lambda may have a statement body, be `async`, and take the
+context as a second parameter. Its statements are lowered the same way as a server extension's and end up in the
+step's `Prefix`.
 
 It emits generated step factory classes plus interceptors. The older `[LowerToIr(...)]` parameter plus
 `LoweredPipelineStep` overload shape remains supported as legacy generator plumbing during migration.
