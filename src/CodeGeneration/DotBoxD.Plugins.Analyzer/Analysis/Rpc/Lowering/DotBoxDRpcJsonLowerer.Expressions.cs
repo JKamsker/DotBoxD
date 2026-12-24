@@ -22,6 +22,12 @@ internal sealed partial class DotBoxDRpcJsonLowerer
             return ApplyNumericConversion(expression, constant);
         }
 
+        // The compiler reports a conversion of (x) for x as well, so x is converted already.
+        if (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            return LowerExpression(parenthesized.Expression);
+        }
+
         var lowered = TryLowerSimpleExpression(expression) ??
                       TryLowerStructuredExpression(expression) ??
                       throw new NotSupportedException($"Server extension expression '{expression}' is not supported.");
@@ -48,7 +54,6 @@ internal sealed partial class DotBoxDRpcJsonLowerer
     private string? TryLowerSimpleExpression(ExpressionSyntax expression)
         => expression switch
         {
-            ParenthesizedExpressionSyntax parenthesized => LowerExpression(parenthesized.Expression),
             AwaitExpressionSyntax awaited => LowerExpression(awaited.Expression),
             IdentifierNameSyntax identifier => LowerIdentifier(identifier),
             PrefixUnaryExpressionSyntax unary => LowerUnary(unary),

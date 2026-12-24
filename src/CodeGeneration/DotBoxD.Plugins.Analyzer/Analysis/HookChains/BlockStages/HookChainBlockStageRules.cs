@@ -44,7 +44,7 @@ internal static class HookChainBlockStageRules
                call => model.GetConstantValue(call, cancellationToken).HasValue);
 
     // The server completes every call before the next statement, so a call that is not awaited would behave differently
-    // there. Only a Select that returns the call itself may leave the await out.
+    // there. (A Select that returns the call itself was bound as one that awaits it.)
     private static void RequireAwaitedCalls(HookChainBoundBlock stage, CancellationToken cancellationToken)
     {
         foreach (var call in stage.Block.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -55,7 +55,7 @@ internal static class HookChainBlockStageRules
                 parent = parent.Parent;
             }
 
-            if (parent is not (AwaitExpressionSyntax or MemberAccessExpressionSyntax or ReturnStatementSyntax) &&
+            if (parent is not (AwaitExpressionSyntax or MemberAccessExpressionSyntax) &&
                 stage.Model.GetTypeInfo(call, cancellationToken).Type is { Name: "Task" or "ValueTask" } type &&
                 type.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks")
             {

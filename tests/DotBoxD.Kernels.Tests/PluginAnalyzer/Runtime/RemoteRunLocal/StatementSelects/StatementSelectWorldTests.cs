@@ -130,17 +130,26 @@ public sealed class StatementSelectWorldTests
     }
 
     [Theory]
-    [InlineData("Select<long>(async (e, ctx) => { return await ctx.World.GetValueAsync(e.MonsterId); })")]
-    [InlineData("Select<long>(async (e, ctx) => await ctx.World.GetValueAsync(e.MonsterId))")]
-    [InlineData("Select<long>((e, ctx) => { return e.Distance; })")]
-    public void An_explicit_type_argument_decides_the_projected_type(string select)
+    [InlineData("Select<long>(async (e, ctx) => { return await ctx.World.GetValueAsync(e.MonsterId); })", "long", 3L)]
+    [InlineData("Select<long>(async (e, ctx) => await ctx.World.GetValueAsync(e.MonsterId))", "long", 3L)]
+    [InlineData("Select<long>((e, ctx) => { return e.Distance; })", "long", 4L)]
+    [InlineData("Select<long>((e, ctx) => { return (e.Distance); })", "long", 4L)]
+    [InlineData("Select<long>((e, ctx) => { long twice = (e.Distance + (e.Distance)); return twice; })", "long", 8L)]
+    [InlineData("Select((e, ctx) => { return ctx.World.GetValueAsync(e.MonsterId); })", "int", 3)]
+    [InlineData("Select((e, ctx) => { var id = \"beta\"; return (ctx.World.GetValueAsync(id)); })", "int", 2)]
+    [InlineData("Select(async (e, ctx) => { await ctx.World.GetValueAsync(e.MonsterId); return nameof(ctx.World); })",
+        "string", "World")]
+    [InlineData("Select(async (e, ctx) => { return nameof(ctx.World.GetValueAsync) + nameof(e.Distance); })",
+        "string", "GetValueAsyncDistance")]
+    public async Task A_select_pushes_the_value_its_source_returns(string select, string type, object value)
     {
         var assembly = HookChainRuntimeTestCompiler.Compile(
             GeneratedServerSource.Replace($"Select({Lambda})", select, StringComparison.Ordinal),
             enableInterceptors: true);
 
         var package = HookChainRuntimeTestCompiler.PackageFrom(assembly);
-        Assert.Equal("long", Assert.Single(package.Manifest.Subscriptions).ProjectedType);
+        Assert.Equal(type, Assert.Single(package.Manifest.Subscriptions).ProjectedType);
+        Assert.Equal(value, await PushAsync(package, assembly));
     }
 
     [Fact]
@@ -157,6 +166,12 @@ public sealed class StatementSelectWorldTests
     }
 
     private static async Task<Expected> RunAsync(PluginPackage package, Assembly assembly)
+    {
+        dynamic enriched = await PushAsync(package, assembly);
+        return new Expected(enriched.Id, string.Join(",", (List<string>)enriched.Kept), enriched.Total);
+    }
+
+    private static async Task<object> PushAsync(PluginPackage package, Assembly assembly)
     {
         Exception? fault = null;
         byte[]? pushed = null;
@@ -186,11 +201,10 @@ public sealed class StatementSelectWorldTests
 
         Assert.Null(fault);
         Assert.NotNull(pushed);
-        dynamic enriched = assembly.GetTypes()
+        return assembly.GetTypes()
             .Single(static type => type.Name.EndsWith("PluginPackage", StringComparison.Ordinal))
             .GetMethod("ReadProjectedPayload")!
             .Invoke(null, [new ReadOnlyMemory<byte>(pushed)])!;
-        return new Expected(enriched.Id, string.Join(",", (List<string>)enriched.Kept), enriched.Total);
     }
 
     private static BindingDescriptor Tags()

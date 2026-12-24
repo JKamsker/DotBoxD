@@ -161,6 +161,34 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
     }
 
     [Theory]
+    [InlineData("(e, ctx) => ctx.Host<IAsyncTags>().GetValueAsync(e.Zone)")]
+    [InlineData("(e, ctx) => { return ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); }")]
+    [InlineData("async (e, ctx) => { return await ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); }")]
+    public async Task Returning_a_call_hands_on_its_result(string select)
+    {
+        var source = HostPrelude + $$"""
+
+            public interface IAsyncTags
+            {
+                [HostBinding("host.probe.getValue", "probe.read.value", SandboxEffect.Cpu | SandboxEffect.HostStateRead)]
+                System.Threading.Tasks.ValueTask<int> GetValueAsync(string id);
+            }
+
+            public static class DirectReturnUsage
+            {
+                public static void Configure(RemoteHookRegistry hooks)
+                    => hooks.On<Ev.EncounterEvent>().Where(e => e.Distance <= 4)
+                        .Select({{select}})
+                        .RunLocal((value, ctx) => { });
+            }
+            """;
+
+        var payload = await PushFirstMatchingHosted(source, Matching, Filtered);
+
+        Assert.Equal(42, DecodeReflective<int>(payload));
+    }
+
+    [Theory]
     [InlineData("return nameof(e.Health);", false)]
     [InlineData("return nameof(e) + e.Zone;", false)]
     [InlineData("var health = e.Health; return e.Zone;", true)]
