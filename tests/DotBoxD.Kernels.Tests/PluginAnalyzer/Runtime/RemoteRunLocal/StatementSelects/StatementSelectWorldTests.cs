@@ -129,6 +129,20 @@ public sealed class StatementSelectWorldTests
             await RunAsync(HookChainRuntimeTestCompiler.PackageFrom(assembly), assembly));
     }
 
+    [Theory]
+    [InlineData("Select<long>(async (e, ctx) => { return await ctx.World.GetValueAsync(e.MonsterId); })")]
+    [InlineData("Select<long>(async (e, ctx) => await ctx.World.GetValueAsync(e.MonsterId))")]
+    [InlineData("Select<long>((e, ctx) => { return e.Distance; })")]
+    public void An_explicit_type_argument_decides_the_projected_type(string select)
+    {
+        var assembly = HookChainRuntimeTestCompiler.Compile(
+            GeneratedServerSource.Replace($"Select({Lambda})", select, StringComparison.Ordinal),
+            enableInterceptors: true);
+
+        var package = HookChainRuntimeTestCompiler.PackageFrom(assembly);
+        Assert.Equal("long", Assert.Single(package.Manifest.Subscriptions).ProjectedType);
+    }
+
     [Fact]
     public void One_awaited_call_needs_no_statement_body()
     {

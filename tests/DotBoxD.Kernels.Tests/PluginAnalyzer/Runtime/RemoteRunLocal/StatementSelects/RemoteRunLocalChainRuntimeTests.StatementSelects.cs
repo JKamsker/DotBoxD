@@ -160,6 +160,26 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         Assert.Equal(5, ((I32Value)wrapped.Fields[1]).Value);
     }
 
+    [Theory]
+    [InlineData("return nameof(e.Health);", false)]
+    [InlineData("return nameof(e) + e.Zone;", false)]
+    [InlineData("var health = e.Health; return e.Zone;", true)]
+    public void Naming_a_property_does_not_read_it(string body, bool reads)
+    {
+        var package = LowerToPackage(HostPrelude + $$"""
+
+            public sealed record GuardedEvent([property: Capability("event.read.health")] int Health, string Zone);
+
+            public static class GuardedSelectUsage
+            {
+                public static void Configure(RemoteHookRegistry hooks)
+                    => hooks.On<GuardedEvent>().Select(e => { {{body}} }).RunLocal((value, ctx) => { });
+            }
+            """);
+
+        Assert.Equal(reads, package.Manifest.RequiredCapabilities.Contains("event.read.health"));
+    }
+
     [Fact]
     public async Task The_generated_step_composes_like_the_generated_chain()
     {

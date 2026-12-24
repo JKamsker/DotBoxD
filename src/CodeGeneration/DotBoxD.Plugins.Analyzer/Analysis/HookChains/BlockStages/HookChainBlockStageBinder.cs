@@ -46,11 +46,24 @@ internal static class HookChainBlockStageBinder
         var bound = model;
         if (worldType is not null || lambda.Block is null || !ParametersAreKnown(lambda, model, cancellationToken))
         {
-            var source = LambdaSource(lambda, element, context, inputType, contextType, worldType);
-            (lambda, bound) = BindOnTheSide(lambda, source, model);
+            var original = lambda;
+            (lambda, bound) = BindOnTheSide(original, Source(returnType: null), model);
+            if (ExplicitOutputType(stage, model, cancellationToken) is { } explicitType)
+            {
+                // Select<long>(…) decides what the lambda returns, so that its value is converted as at the call site.
+                var isTask = original.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) ||
+                    HookChainStageBody.IsValueTask(ReturnType(lambda, bound, cancellationToken));
+                (lambda, bound) = BindOnTheSide(
+                    original,
+                    Source(isTask ? DotBoxDGenerationNames.TypeNames.GlobalValueTask + "<" + explicitType + ">" : explicitType),
+                    model);
+            }
+
+            string Source(string? returnType)
+                => LambdaSource(original, returnType, element, context, inputType, contextType, worldType);
         }
 
-        var returnType = (bound.GetSymbolInfo(lambda, cancellationToken).Symbol as IMethodSymbol)?.ReturnType;
+        var returnType = ReturnType(lambda, bound, cancellationToken);
         var isAsync = lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
         return new HookChainBoundBlock(
             lambda.Block!,
@@ -62,6 +75,15 @@ internal static class HookChainBlockStageBinder
             OutputType(returnType, isAsync, context is not null),
             isAsync || HookChainStageBody.IsValueTask(returnType));
     }
+
+    private static ITypeSymbol? ReturnType(LambdaExpressionSyntax lambda, SemanticModel model, CancellationToken cancellationToken)
+        => (model.GetSymbolInfo(lambda, cancellationToken).Symbol as IMethodSymbol)?.ReturnType;
+
+    private static string? ExplicitOutputType(HookChainStage stage, SemanticModel model, CancellationToken cancellationToken)
+        => stage.Invocation.Expression is MemberAccessExpressionSyntax { Name: GenericNameSyntax select } &&
+           model.GetTypeInfo(select.TypeArgumentList.Arguments[0], cancellationToken).Type is { TypeKind: not TypeKind.Error } type
+            ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+            : null;
 
     private static ITypeSymbol OutputType(ITypeSymbol? returnType, bool isAsync, bool hasContext)
     {
@@ -108,6 +130,7 @@ internal static class HookChainBlockStageBinder
 
     private static string LambdaSource(
         LambdaExpressionSyntax lambda,
+        string? returnType,
         string element,
         string? context,
         ITypeSymbol inputType,
@@ -115,7 +138,8 @@ internal static class HookChainBlockStageBinder
         ITypeSymbol? worldType)
     {
         var builder = new StringBuilder();
-        builder.Append(lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) ? "async (" : "(");
+        builder.Append(lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) ? "async " : string.Empty)
+            .Append(returnType).Append(" (");
         AppendParameter(builder, inputType, element);
         if (context is not null)
         {
