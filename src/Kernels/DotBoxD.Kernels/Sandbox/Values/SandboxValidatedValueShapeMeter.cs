@@ -10,14 +10,16 @@ internal static class SandboxValidatedValueShapeMeter
         string bindingId,
         ResourceLimits? limits = null,
         CancellationToken cancellationToken = default,
-        ResourceMeter? meter = null)
+        ResourceMeter? meter = null,
+        SandboxFlatTypeShapePlan? plan = null)
         => MeasureCore(
             value,
             expectedType,
             ValidationFailure.BindingReturn(bindingId),
             limits,
             cancellationToken,
-            meter);
+            meter,
+            plan);
 
     public static ValueShape Measure(
         SandboxValue value,
@@ -41,16 +43,16 @@ internal static class SandboxValidatedValueShapeMeter
         ValidationFailure failure,
         ResourceLimits? limits,
         CancellationToken cancellationToken,
-        ResourceMeter? meter)
+        ResourceMeter? meter,
+        SandboxFlatTypeShapePlan? plan = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Flat records and lists of the plan's exact member classes answer here; every other value (and every
         // error) takes the unchanged checks below. A collection is never a scalar or a non-empty empty collection,
         // so skipping those two checks for a planned value changes nothing.
-        SandboxFlatTypeShapePlan? plan = null;
         if (value is RecordValue or ListValue)
         {
-            plan = SandboxFlatTypeShapePlan.For(expectedType);
+            plan ??= SandboxFlatTypeShapePlan.For(expectedType);
             if (plan.TryMeasureFlat(value, limits, out var plannedShape))
             {
                 return plannedShape;

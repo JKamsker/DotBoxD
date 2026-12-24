@@ -1,10 +1,7 @@
-using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 
 namespace DotBoxD.Kernels.Runtime;
-
-using DotBoxD.Kernels;
 
 internal static partial class CompiledBindingDispatcher
 {
@@ -22,228 +19,104 @@ internal static partial class CompiledBindingDispatcher
 
     public static SandboxValue CallBinding(SandboxContext context, string id, SandboxValue[] args)
     {
-        var descriptor = context.GetBindingDescriptor(id);
-        using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor);
-        try
-        {
-            ValidateArguments(descriptor, args);
-            context.ChargeBindingCall(descriptor);
-            EnsureAsyncGrant(context, descriptor);
-        }
-        catch (SandboxRuntimeException ex)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, ex.Error.Code);
-            throw;
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw;
-        }
-        catch (Exception)
-        {
-            throw BindingFailure(context, descriptor, auditInvocation);
-        }
-
+        var slot = context.GetBindingSlot(id);
+        using var grantClock = context.BeginBindingGrantClockScope();
+        using var auditInvocation = context.BeginBindingAuditInvocation(slot.Descriptor);
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
+            ValidateArguments(slot, args);
+            context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
-            using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
-            var value = AwaitBinding(context, descriptor.Invoke(context, args, timeout.Token), timeout.Token);
-            context.Checkpoint();
-            value = context.ChargeBindingReturn(descriptor, value);
-            context.EnsureRequiredBindingSuccessAudit(descriptor, auditInvocation);
-            return value;
+            using var returnCredits = context.BeginBindingReturnCreditScope(slot.Descriptor.ReturnType);
+            var pending = slot.Descriptor.Invoke(context, args, timeout.Token);
+            return CompleteCall(context, slot, auditInvocation, pending, timeout.Token);
         }
-        catch (SandboxRuntimeException ex)
+        catch (Exception exception)
         {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, ex.Error.Code);
+            if (BindingCallFailures.Resolve(context, slot.Descriptor, auditInvocation, timeout, exception) is { } error)
+            {
+                throw error;
+            }
+
             throw;
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw;
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            var error = new SandboxError(SandboxErrorCode.Timeout, $"binding '{id}' timed out");
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, error.Code);
-            throw new SandboxRuntimeException(error);
-        }
-        catch (Exception)
-        {
-            throw BindingFailure(context, descriptor, auditInvocation);
-        }
-        finally
-        {
-            timeout.Dispose();
         }
     }
 
-    public static SandboxValue CallBinding1(
-        SandboxContext context,
-        string id,
-        SandboxValue arg0)
+    public static SandboxValue CallBinding1(SandboxContext context, string id, SandboxValue arg0)
     {
-        var descriptor = context.GetBindingDescriptor(id);
-        using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, FlowsAuditAmbiently(descriptor));
-        try
+        var slot = context.GetBindingSlot(id);
+        if (slot.ResolvedInvoker is { } invoker)
         {
-            ValidateArguments(descriptor, arg0);
-            context.ChargeBindingCall(descriptor);
-            EnsureAsyncGrant(context, descriptor);
-        }
-        catch (SandboxRuntimeException ex)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, ex.Error.Code);
-            throw;
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw;
-        }
-        catch (Exception)
-        {
-            throw BindingFailure(context, descriptor, auditInvocation);
+            return CompiledResolvedBindingCalls.Call(context, slot, invoker, arg0);
         }
 
+        using var grantClock = context.BeginBindingGrantClockScope();
+        using var auditInvocation = context.BeginBindingAuditInvocation(slot.Descriptor, FlowsAuditAmbiently(slot));
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
+            ValidateArguments(slot, arg0);
+            context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
-            using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
-            var pending = Invoke(context, descriptor, auditInvocation, arg0, timeout.Token);
-            var value = AwaitBinding(context, pending, timeout.Token);
-            context.Checkpoint();
-            value = context.ChargeBindingReturn(descriptor, value);
-            context.EnsureRequiredBindingSuccessAudit(descriptor, auditInvocation);
-            return value;
+            using var returnCredits = context.BeginBindingReturnCreditScope(slot.Descriptor.ReturnType);
+            var pending = Invoke(context, slot, auditInvocation, arg0, timeout.Token);
+            return CompleteCall(context, slot, auditInvocation, pending, timeout.Token);
         }
-        catch (SandboxRuntimeException ex)
+        catch (Exception exception)
         {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, ex.Error.Code);
+            if (BindingCallFailures.Resolve(context, slot.Descriptor, auditInvocation, timeout, exception) is { } error)
+            {
+                throw error;
+            }
+
             throw;
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw;
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            var error = new SandboxError(SandboxErrorCode.Timeout, $"binding '{id}' timed out");
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, error.Code);
-            throw new SandboxRuntimeException(error);
-        }
-        catch (Exception)
-        {
-            throw BindingFailure(context, descriptor, auditInvocation);
-        }
-        finally
-        {
-            timeout.Dispose();
         }
     }
 
-    public static SandboxValue CallBinding2(
-        SandboxContext context,
-        string id,
-        SandboxValue arg0,
-        SandboxValue arg1)
+    public static SandboxValue CallBinding2(SandboxContext context, string id, SandboxValue arg0, SandboxValue arg1)
     {
-        var descriptor = context.GetBindingDescriptor(id);
-        using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, FlowsAuditAmbiently(descriptor));
-        try
+        var slot = context.GetBindingSlot(id);
+        if (slot.ResolvedInvoker is { } invoker)
         {
-            ValidateArguments(descriptor, arg0, arg1);
-            context.ChargeBindingCall(descriptor);
-            EnsureAsyncGrant(context, descriptor);
-        }
-        catch (SandboxRuntimeException ex)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, ex.Error.Code);
-            throw;
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw;
-        }
-        catch (Exception)
-        {
-            throw BindingFailure(context, descriptor, auditInvocation);
+            return CompiledResolvedBindingCalls.Call(context, slot, invoker, arg0, arg1);
         }
 
+        using var grantClock = context.BeginBindingGrantClockScope();
+        using var auditInvocation = context.BeginBindingAuditInvocation(slot.Descriptor, FlowsAuditAmbiently(slot));
         var timeout = default(BindingWallTimeTokenLease);
         try
         {
+            ValidateArguments(slot, arg0, arg1);
+            context.AdmitBindingCall(slot);
             timeout = context.CreateBindingWallTimeToken();
-            using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
-            var pending = Invoke(context, descriptor, auditInvocation, arg0, arg1, timeout.Token);
-            var value = AwaitBinding(context, pending, timeout.Token);
-            context.Checkpoint();
-            value = context.ChargeBindingReturn(descriptor, value);
-            context.EnsureRequiredBindingSuccessAudit(descriptor, auditInvocation);
-            return value;
+            using var returnCredits = context.BeginBindingReturnCreditScope(slot.Descriptor.ReturnType);
+            var pending = Invoke(context, slot, auditInvocation, arg0, arg1, timeout.Token);
+            return CompleteCall(context, slot, auditInvocation, pending, timeout.Token);
         }
-        catch (SandboxRuntimeException ex)
+        catch (Exception exception)
         {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, ex.Error.Code);
+            if (BindingCallFailures.Resolve(context, slot.Descriptor, auditInvocation, timeout, exception) is { } error)
+            {
+                throw error;
+            }
+
             throw;
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw;
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            var error = new SandboxError(SandboxErrorCode.Timeout, $"binding '{id}' timed out");
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, error.Code);
-            throw new SandboxRuntimeException(error);
-        }
-        catch (Exception)
-        {
-            throw BindingFailure(context, descriptor, auditInvocation);
-        }
-        finally
-        {
-            timeout.Dispose();
         }
     }
 
-    internal static void EnsureAsyncGrant(SandboxContext context, BindingDescriptor descriptor)
-    {
-        if (!descriptor.IsAsync || context.AsyncEnabled)
-        {
-            return;
-        }
-
-        throw new SandboxRuntimeException(new SandboxError(
-            SandboxErrorCode.PermissionDenied,
-            $"binding '{descriptor.Id}' requires the '{RuntimeCapabilityIds.Async}' capability"));
-    }
-
-    internal static SandboxRuntimeException BindingFailure(
+    internal static SandboxValue CompleteCall(
         SandboxContext context,
-        BindingDescriptor descriptor,
-        BindingAuditInvocation auditInvocation)
+        BindingCallSlot slot,
+        BindingAuditInvocation auditInvocation,
+        ValueTask<SandboxValue> pending,
+        CancellationToken timeoutToken)
     {
-        if (context.CancellationToken.IsCancellationRequested)
-        {
-            context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, SandboxErrorCode.Cancelled);
-            throw new OperationCanceledException(context.CancellationToken);
-        }
-
-        var error = new SandboxError(SandboxErrorCode.BindingFailure, $"binding '{descriptor.Id}' failed");
-        context.EnsureRequiredBindingFailureAudit(descriptor, auditInvocation, error.Code);
-        return new SandboxRuntimeException(error);
+        var value = AwaitBinding(context, pending, timeoutToken);
+        context.Checkpoint();
+        value = context.ChargeBindingReturn(slot, value);
+        context.EnsureRequiredBindingSuccessAudit(slot.Descriptor, auditInvocation);
+        return value;
     }
 
     internal static SandboxValue AwaitBinding(
@@ -283,7 +156,6 @@ internal static partial class CompiledBindingDispatcher
             _pump = previous;
         }
     }
-
 }
 
 internal interface ICompiledAwaitPump

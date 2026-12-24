@@ -45,19 +45,18 @@ internal readonly struct BindingInvocationArguments
 
     // Framework invokers that take the call's audit sink explicitly need no AsyncLocal invocation flow; this
     // must agree with the invoker Invoke picks for the same shape.
-    public bool FlowsAuditAmbiently(BindingDescriptor descriptor)
-        => _shape is not (InvocationShape.Single or InvocationShape.Pair) ||
-           descriptor.Invoke.Target is not IExplicitAuditBindingInvoker;
+    public bool FlowsAuditAmbiently(BindingCallSlot slot)
+        => _shape is not (InvocationShape.Single or InvocationShape.Pair) || slot.ExplicitAuditInvoker is null;
 
     public ValueTask<SandboxValue> Invoke(
         SandboxContext context,
-        BindingDescriptor descriptor,
+        BindingCallSlot slot,
         BindingAuditInvocation auditInvocation,
         CancellationToken cancellationToken)
-        => FlowsAuditAmbiently(descriptor)
-            ? InvokeAmbient(context, descriptor, cancellationToken)
+        => FlowsAuditAmbiently(slot)
+            ? InvokeAmbient(context, slot.Descriptor, cancellationToken)
             : InvokeExplicit(
-                (IExplicitAuditBindingInvoker)descriptor.Invoke.Target!,
+                slot.ExplicitAuditInvoker!,
                 context,
                 auditInvocation.AuditSink(context),
                 cancellationToken);

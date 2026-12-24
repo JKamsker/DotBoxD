@@ -16,7 +16,7 @@ public sealed class SandboxHostCompiledNoAuditStatePoolAllocationTests
     private const double MinimumFreshBytesPerRun = 500;
     // +8 B since the resource meter keeps a coarse TickCount64 window for amortised deadline checks.
     private const double MaximumFreshBytesPerRun = 528;
-    private const double ExpectedStateSavingsBytesPerRun = 328;
+    private const double ExpectedStateSavingsBytesPerRun = 320;
     private const double MeasurementNoiseBytesPerRun = 2;
     private const long MinimumSecondaryActivationBytes = 1_100;
     private const long MaximumSecondaryActivationBytes = 1_200;

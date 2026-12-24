@@ -13,8 +13,7 @@ public sealed partial class SandboxContext : IDisposable
     private string? _lastCapabilityId;
     private DateTimeOffset _lastCapabilityClock;
     private CapabilityGrant? _lastCapabilityGrant;
-    private string? _lastBindingId;
-    private BindingDescriptor? _lastBindingDescriptor;
+    private BindingCallSlots? _bindingSlots;
     private SandboxRunId? _runId;
     private IAuditSink? _audit;
     private int _callDepth;
@@ -181,21 +180,27 @@ public sealed partial class SandboxContext : IDisposable
             $"capability {capabilityId} is not granted"));
     }
 
-    internal BindingDescriptor GetBindingDescriptor(string id)
+    internal BindingDescriptor GetBindingDescriptor(string id) => GetBindingSlot(id).Descriptor;
+
+    /// <summary>The run's resolved slot of the registered binding <paramref name="id"/>.</summary>
+    internal BindingCallSlot GetBindingSlot(string id)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_lastBindingDescriptor is { } descriptor &&
-            string.Equals(_lastBindingId, id, StringComparison.Ordinal))
-        {
-            return descriptor;
-        }
-
-        descriptor = Bindings.GetDescriptor(id);
-        _lastBindingId = id;
-        _lastBindingDescriptor = descriptor;
-        return descriptor;
+        return _bindingSlots?.Find(id) ?? AddBindingSlot(id, Bindings.GetDescriptor(id));
     }
 
+    /// <summary>
+    /// The slot of <paramref name="descriptor"/>, or null when it is not the registry's own descriptor: a host may
+    /// charge any descriptor, and that one must neither be cached under a registered id nor skip a check.
+    /// </summary>
+    internal BindingCallSlot? FindBindingSlot(BindingDescriptor descriptor)
+        => _bindingSlots?.Find(descriptor) ??
+           (Bindings.TryGetDescriptor(descriptor.Id, out var registered) && ReferenceEquals(registered, descriptor)
+               ? AddBindingSlot(descriptor.Id, descriptor)
+               : null);
+
+    private BindingCallSlot AddBindingSlot(string id, BindingDescriptor descriptor)
+        => (_bindingSlots ??= new BindingCallSlots()).Add(id, new BindingCallSlot(Policy, AllowedBindingIds, descriptor));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ChargeFuel(long amount)

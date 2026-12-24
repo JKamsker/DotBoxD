@@ -98,6 +98,12 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
     internal bool TrySealSuccess()
         => _destination.TrySealBindingInvocationSuccess(this);
 
+    /// <summary>
+    /// <see cref="TrySealSuccess"/> without the destination's lock, for an invocation that does not flow ambiently and
+    /// whose invoker has completed: that invoker was the only writer that ever held this sink, and it is done.
+    /// </summary>
+    internal bool TrySealCompletedCall() => TrySealSuccessUnderLock();
+
     internal void EnsureFailure(SandboxErrorCode errorCode)
         => _destination.EnsureBindingInvocationFailure(this, errorCode);
 

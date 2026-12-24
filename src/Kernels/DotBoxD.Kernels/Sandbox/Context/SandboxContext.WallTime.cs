@@ -28,6 +28,7 @@ public sealed partial class SandboxContext : IDisposable
     internal void ReleaseExecutionResources()
     {
         ClearCompiledReturnValidation();
+        _bindingSlots = null;
         Interlocked.Exchange(ref _sharedWallTimeToken, null)?.Dispose();
     }
 
