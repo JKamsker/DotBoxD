@@ -39,22 +39,32 @@ public sealed class ArenaWorldAccess : IArenaWorld
         // The handle lives in the connection's instance registry until the plugin disposes it, so its id is checked here:
         // an unbounded id would let 1 024 handles hold gigabytes.
         public IDot Get(string dotId)
-            => gate.Metered(ArenaCapabilities.DotHandle, "Dots.Get", _ => dotId is { Length: > 0 and <= MaxDotIdLength }
+        {
+            using var call = gate.Metered(ArenaCapabilities.DotHandle, "Dots.Get");
+            return dotId is { Length: > 0 and <= MaxDotIdLength }
                 ? new DotHandle(gate, dotId)
-                : throw new ArgumentException("Dot ids are 1-" + MaxDotIdLength + " characters.", nameof(dotId)));
+                : throw new ArgumentException("Dot ids are 1-" + MaxDotIdLength + " characters.", nameof(dotId));
+        }
 
         public ValueTask<List<string>> NearbyAsync(string observerId, int radius)
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.DotNearby, "Dots.NearbyAsync",
-                _ => gate.Snapshot.Nearby(observerId, radius).Select(d => d.Id).ToList()));
+        {
+            using var call = gate.Metered(ArenaCapabilities.DotNearby, "Dots.NearbyAsync");
+            return ValueTask.FromResult(gate.Snapshot.Nearby(observerId, radius, static (in DotState dot) => dot.Id));
+        }
 
         public ValueTask<DotPublicState> GetPublicAsync(string dotId)
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.DotPublic, "Dots.GetPublicAsync",
-                _ => ArenaGatekeeper.Public(gate.Snapshot, dotId)));
+        {
+            using var call = gate.Metered(ArenaCapabilities.DotPublic, "Dots.GetPublicAsync");
+            return ValueTask.FromResult(ArenaGatekeeper.Public(gate.Snapshot, dotId));
+        }
 
         public ValueTask<bool> RevealBandAsync(string targetId, string observerId)
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.ScanReveal, "Dots.RevealBandAsync", caller =>
-                gate.Services.Perks.IsOwnedBy(ScanHints.ScannerPerk, caller.PluginName) &&
-                gate.Services.Hints.Reveal(gate.Snapshot, observerId, targetId, gate.Services.Perks.IsActive)));
+        {
+            using var call = gate.Metered(ArenaCapabilities.ScanReveal, "Dots.RevealBandAsync");
+            return ValueTask.FromResult(
+                gate.Services.Perks.IsOwnedBy(ScanHints.ScannerPerk, call.Caller.PluginName) &&
+                gate.Services.Hints.Reveal(gate.Snapshot, observerId, targetId, gate.Services.Perks.IsActive));
+        }
     }
 
     private sealed class DotHandle(ArenaGatekeeper gate, string id) : IDot
@@ -62,8 +72,10 @@ public sealed class ArenaWorldAccess : IArenaWorld
         public string Id { get; } = id;
 
         public ValueTask<DotPublicState> GetPublicAsync()
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.DotPublic, "Dot.GetPublicAsync",
-                _ => ArenaGatekeeper.Public(gate.Snapshot, Id)));
+        {
+            using var call = gate.Metered(ArenaCapabilities.DotPublic, "Dot.GetPublicAsync");
+            return ValueTask.FromResult(ArenaGatekeeper.Public(gate.Snapshot, Id));
+        }
 
         public ValueTask<int> GetExactPowerAsync()
         {
@@ -81,13 +93,18 @@ public sealed class ArenaWorldAccess : IArenaWorld
         private const int MaxSenseBatch = 256;
 
         public ValueTask<BotSelf> GetSelfAsync(string botId)
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.BotSelf, "Bots.GetSelfAsync", caller =>
-                gate.Services.Bots.Owns(caller.PluginName, botId)
+        {
+            using var call = gate.Metered(ArenaCapabilities.BotSelf, "Bots.GetSelfAsync");
+            return ValueTask.FromResult(gate.Services.Bots.Owns(call.Caller.PluginName, botId)
                 ? ArenaGatekeeper.Self(gate.Snapshot, botId)
-                : new BotSelf(botId, 0, 0, 0, false, false, 0)));
+                : new BotSelf(botId, 0, 0, 0, false, false, 0));
+        }
 
         public ValueTask<List<BotSense>> SenseBatchAsync(List<string> botIds, int radius)
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.BotSense, "Bots.SenseBatchAsync", caller => Sense(caller, botIds, radius)));
+        {
+            using var call = gate.Metered(ArenaCapabilities.BotSense, "Bots.SenseBatchAsync");
+            return ValueTask.FromResult(Sense(call.Caller, botIds, radius));
+        }
 
         private List<BotSense> Sense(PluginGrants caller, List<string> botIds, int radius)
         {
@@ -101,7 +118,7 @@ public sealed class ArenaWorldAccess : IArenaWorld
                     continue;
                 }
 
-                var nearby = snapshot.Nearby(botId, radius).Select(d => ArenaGatekeeper.Public(d)).ToList();
+                var nearby = snapshot.Nearby(botId, radius, ArenaGatekeeper.Public);
                 result.Add(new BotSense(ArenaGatekeeper.Self(snapshot, botId), nearby));
             }
 
@@ -109,8 +126,10 @@ public sealed class ArenaWorldAccess : IArenaWorld
         }
 
         public ValueTask<int> SubmitIntentsAsync(List<BotIntent> intents)
-            => ValueTask.FromResult(gate.Metered(ArenaCapabilities.BotIntent, "Bots.SubmitIntentsAsync",
-                caller => gate.Services.Bots.Submit(caller.PluginName, intents)));
+        {
+            using var call = gate.Metered(ArenaCapabilities.BotIntent, "Bots.SubmitIntentsAsync");
+            return ValueTask.FromResult(gate.Services.Bots.Submit(call.Caller.PluginName, intents));
+        }
     }
 
 }

@@ -56,6 +56,28 @@ public sealed class WorldAccessAuthorizationTests
     }
 
     [Fact]
+    public async Task Only_direct_rpc_calls_charge_their_host_time_to_the_plugin()
+    {
+        var fixture = await ServerFixture.CreateAsync(("a", 100, 100, 100));
+        var sandbox = new ArenaWorldAccess(fixture.Services, static () => CallerContext.Current, countRpc: false);
+        using (CallerContext.Enter(new PluginGrants("bots", ServerFixture.AllPublic)))
+        {
+            await sandbox.Dots.NearbyAsync("a", 300);
+        }
+
+        Assert.Equal(0, fixture.Metrics.For("bots").HostCallTicks);
+
+        var rpc = fixture.RpcWorld("bots", ServerFixture.AllPublic);
+        await rpc.Dots.NearbyAsync("a", 300);
+        var afterSuccess = fixture.Metrics.For("bots").HostCallTicks;
+        Assert.True(afterSuccess > 0);
+
+        // A call that fails in its own work is still charged for the time it took.
+        Assert.Throws<ArgumentException>(() => rpc.Dots.Get(""));
+        Assert.True(fixture.Metrics.For("bots").HostCallTicks > afterSuccess);
+    }
+
+    [Fact]
     public async Task Bots_can_only_read_and_steer_their_own_bots()
     {
         var fixture = await ServerFixture.CreateAsync(("a", 100, 100, 100));
