@@ -37,7 +37,15 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     public WorkerRpcChannel(Stream input, Stream output, CapabilitySession authenticatedSession,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
         : this(input, output, maxFrameBytes, maxFramesPerSecond)
-        => _authenticatedSession = authenticatedSession ?? throw new ArgumentNullException(nameof(authenticatedSession));
+    {
+        if (authenticatedSession is null)
+        {
+            DisposeAfterAuthenticationValidationFailure();
+            throw new ArgumentNullException(nameof(authenticatedSession));
+        }
+
+        _authenticatedSession = authenticatedSession;
+    }
 
     /// <summary>The host session this channel was authenticated for; null on the worker side.</summary>
     public CapabilitySession? AuthenticatedSession => _authenticatedSession;
@@ -95,6 +103,18 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
                 MessageFramer.TryReadFrame(data, out _, out _, out _, out _),
             _ => false
         };
+    }
+
+    private void DisposeAfterAuthenticationValidationFailure()
+    {
+        try
+        {
+            DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // Preserve the caller-facing validation failure when cleanup also fails.
+        }
     }
 
     public async ValueTask DisposeAsync()
