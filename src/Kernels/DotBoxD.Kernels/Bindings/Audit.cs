@@ -28,25 +28,6 @@ public static class BindingAuditKinds
     public const string PluginMessage = "PluginMessage";
 }
 
-internal sealed class OwnedAuditEventSnapshot(IList<SandboxAuditEvent> list)
-    : ReadOnlyCollection<SandboxAuditEvent>(list);
-
-public interface IAuditSink
-{
-    long EventsWritten { get; }
-
-    void Write(SandboxAuditEvent auditEvent);
-
-    bool HasBindingAuditSince(
-        BindingDescriptor descriptor,
-        long checkpoint,
-        bool success,
-        SandboxErrorCode? expectedErrorCode,
-        SandboxRunId runId,
-        string moduleHash,
-        string policyHash);
-}
-
 public sealed class InMemoryAuditSink : IAuditSink
 {
     private static readonly IReadOnlyList<SandboxAuditEvent> EmptySnapshot =
@@ -120,9 +101,20 @@ public sealed class InMemoryAuditSink : IAuditSink
         }
     }
 
+    /// <summary>Appends an event framework code created for this one append, numbering it in place.</summary>
+    internal void WriteOwned(SandboxAuditEvent auditEvent)
+    {
+        var events = GetOrCreateEvents();
+        lock (events)
+        {
+            AppendOwnedUnderLock(events, auditEvent);
+        }
+    }
+
     internal void WriteBindingInvocation(
         BindingAuditInvocationSink invocation,
-        SandboxAuditEvent auditEvent)
+        SandboxAuditEvent auditEvent,
+        bool owned)
     {
         ArgumentNullException.ThrowIfNull(auditEvent);
 
@@ -134,7 +126,15 @@ public sealed class InMemoryAuditSink : IAuditSink
                 return;
             }
 
-            AppendUnderLock(events, auditEvent);
+            if (owned)
+            {
+                AppendOwnedUnderLock(events, auditEvent);
+            }
+            else
+            {
+                AppendUnderLock(events, auditEvent);
+            }
+
             invocation.RecordTerminalEvidenceUnderLock(auditEvent);
         }
     }
@@ -159,7 +159,7 @@ public sealed class InMemoryAuditSink : IAuditSink
             {
                 // This factory reads only immutable context metadata and the clock;
                 // it cannot re-enter the audit sink while its event gate is held.
-                AppendUnderLock(events, invocation.CreateRequiredFailureAudit(errorCode));
+                AppendOwnedUnderLock(events, invocation.CreateRequiredFailureAudit(errorCode));
                 invocation.RecordFailureEvidenceUnderLock(errorCode);
             }
 
@@ -234,10 +234,18 @@ public sealed class InMemoryAuditSink : IAuditSink
         return Interlocked.CompareExchange(ref _events, created, null) ?? created;
     }
 
+    // A caller-supplied event is copied so the caller's instance never changes.
     private void AppendUnderLock(List<SandboxAuditEvent> events, SandboxAuditEvent auditEvent)
     {
         var sequence = ++_sequence;
         events.Add(auditEvent with { SequenceNumber = sequence });
+    }
+
+    // An owned event is unpublished until this append, so numbering it in place is the same as copying it.
+    private void AppendOwnedUnderLock(List<SandboxAuditEvent> events, SandboxAuditEvent auditEvent)
+    {
+        auditEvent.AssignOwnedSequenceNumber(++_sequence);
+        events.Add(auditEvent);
     }
 
     private static int StartIndexAfter(long checkpoint, int eventCount)

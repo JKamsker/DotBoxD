@@ -11,9 +11,30 @@ public sealed partial class SandboxContext : IDisposable
     internal long AuditCheckpoint(BindingDescriptor descriptor)
         => descriptor.AuditLevel == AuditLevel.None ? 0 : AuditCheckpoint();
 
+    /// <summary>
+    /// Starts one binding call's required audit. The sink's event count, which costs an AsyncLocal lookup and a
+    /// lock, is read only when a custom sink needs it as the checkpoint: an in-memory invocation sink records its
+    /// own terminal evidence and never reads the checkpoint.
+    /// </summary>
     internal BindingAuditInvocation BeginBindingAuditInvocation(
         BindingDescriptor descriptor,
-        long checkpoint)
+        bool flowsAmbiently = true)
+    {
+        if (descriptor.AuditLevel == AuditLevel.None)
+        {
+            return new BindingAuditInvocation(0);
+        }
+
+        var audit = _audit ?? InitializeAudit();
+        return audit is InMemoryAuditSink inMemoryAudit
+            ? new BindingAuditInvocation(0, new BindingAuditInvocationSink(this, inMemoryAudit, descriptor, flowsAmbiently))
+            : new BindingAuditInvocation(AuditCheckpoint());
+    }
+
+    internal BindingAuditInvocation BeginBindingAuditInvocation(
+        BindingDescriptor descriptor,
+        long checkpoint,
+        bool flowsAmbiently = true)
     {
         if (descriptor.AuditLevel == AuditLevel.None)
         {
@@ -33,7 +54,7 @@ public sealed partial class SandboxContext : IDisposable
 
         return new BindingAuditInvocation(
             checkpoint,
-            new BindingAuditInvocationSink(this, inMemoryAudit, descriptor));
+            new BindingAuditInvocationSink(this, inMemoryAudit, descriptor, flowsAmbiently));
     }
 
     public void EnsureRequiredBindingSuccessAudit(BindingDescriptor descriptor, long checkpoint)
@@ -83,7 +104,7 @@ public sealed partial class SandboxContext : IDisposable
             return;
         }
 
-        Audit.Write(CreateRequiredBindingFailureAudit(descriptor, errorCode));
+        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode));
     }
 
     internal void EnsureRequiredBindingFailureAudit(

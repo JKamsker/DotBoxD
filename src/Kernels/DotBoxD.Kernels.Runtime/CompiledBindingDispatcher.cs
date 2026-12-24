@@ -23,9 +23,8 @@ internal static partial class CompiledBindingDispatcher
     public static SandboxValue CallBinding(SandboxContext context, string id, SandboxValue[] args)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, auditCheckpoint);
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor);
         try
         {
             ValidateArguments(descriptor, args);
@@ -90,9 +89,8 @@ internal static partial class CompiledBindingDispatcher
         SandboxValue arg0)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, auditCheckpoint);
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, FlowsAuditAmbiently(descriptor));
         try
         {
             ValidateArguments(descriptor, arg0);
@@ -119,9 +117,7 @@ internal static partial class CompiledBindingDispatcher
         {
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
-            var pending = descriptor.Invoke.Target is IOneArgumentBindingInvoker fastInvoker
-                ? fastInvoker.Invoke(context, arg0, timeout.Token)
-                : descriptor.Invoke(context, [arg0], timeout.Token);
+            var pending = Invoke(context, descriptor, auditInvocation, arg0, timeout.Token);
             var value = AwaitBinding(context, pending, timeout.Token);
             context.Checkpoint();
             value = context.ChargeBindingReturn(descriptor, value);
@@ -161,9 +157,8 @@ internal static partial class CompiledBindingDispatcher
         SandboxValue arg1)
     {
         var descriptor = context.GetBindingDescriptor(id);
-        var auditCheckpoint = context.AuditCheckpoint(descriptor);
         using var grantClock = context.BeginBindingGrantClockScope(context.Policy.BindingGrantClock);
-        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, auditCheckpoint);
+        using var auditInvocation = context.BeginBindingAuditInvocation(descriptor, FlowsAuditAmbiently(descriptor));
         try
         {
             ValidateArguments(descriptor, arg0, arg1);
@@ -190,9 +185,7 @@ internal static partial class CompiledBindingDispatcher
         {
             timeout = context.CreateBindingWallTimeToken();
             using var returnCredits = context.BeginBindingReturnCreditScope(descriptor.ReturnType);
-            var pending = descriptor.Invoke.Target is ITwoArgumentBindingInvoker fastInvoker
-                ? fastInvoker.Invoke(context, arg0, arg1, timeout.Token)
-                : descriptor.Invoke(context, new[] { arg0, arg1 }, timeout.Token);
+            var pending = Invoke(context, descriptor, auditInvocation, arg0, arg1, timeout.Token);
             var value = AwaitBinding(context, pending, timeout.Token);
             context.Checkpoint();
             value = context.ChargeBindingReturn(descriptor, value);
