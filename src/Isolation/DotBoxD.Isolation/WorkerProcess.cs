@@ -96,7 +96,14 @@ public sealed class WorkerProcess : IAsyncDisposable
 
         lock (_processGate)
         {
-            return Volatile.Read(ref _disposed) == 0 ? _measureUsage(_process) : null;
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return null;
+            }
+
+            // Disposal can start during the measurement. It kills the tree, so the sample is stale.
+            var usage = _measureUsage(_process);
+            return Volatile.Read(ref _disposed) == 0 ? usage : null;
         }
     }
 
