@@ -79,7 +79,7 @@ public sealed class CapabilityStorageReconcileExpiryTests : IDisposable
         var context = new CapabilityBrokerContext(new CapabilitySession(identity, 1), policy,
             new CapabilityResourceLimits(), null);
 
-        Assert.Throws<CapabilityStorageException>(() => CapabilityStorageRoots.EnsureWritable(context, _root.FullName));
+        Assert.False(CapabilityStorageRoots.IsWritable(context, _root.FullName));
     }
 
     public void Dispose() => _root.Delete(recursive: true);

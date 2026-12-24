@@ -72,69 +72,13 @@ public sealed class CapabilityStorageBroker : IDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
-        var result = new CapabilityStorageReconcileResult(0, 0, 0);
-        var roots = CapabilityStorageRoots.GetWritableRoots(context.Policy);
-        var authorizedRoots = new List<string>(roots.Count);
-        CapabilityStorageException? denied = null;
-        foreach (var root in roots)
+        return await RunAsync(context, "file.reconcile", cancellationToken, async (operation, token) =>
         {
-            if (Directory.Exists(root))
-            {
-                try
-                {
-                    CapabilityStorageRoots.EnsureWritable(context, root);
-                    authorizedRoots.Add(root);
-                }
-                catch (CapabilityStorageException ex)
-                {
-                    denied ??= ex;
-                }
-            }
-        }
-
-        if (authorizedRoots.Count == 0 && denied is not null)
-        {
-            throw denied;
-        }
-
-        foreach (var root in authorizedRoots)
-        {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
-
-            var canonical = CapabilityStorageRoots.Claim(_roots, context, root);
-            var writeLock = WriteLocks.GetOrAdd(canonical, static _ => new SemaphoreSlim(1, 1));
-            await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                // Recheck after waiting: the grant may expire or be revoked while another
-                // reconciliation or write holds the lock.
-                try
-                {
-                    CapabilityStorageRoots.EnsureWritable(context, root);
-                }
-                catch (CapabilityStorageException)
-                {
-                    continue;
-                }
-                using var scope = PinnedDirectory.Pin(root);
-                EnsureSameRoot(scope, canonical);
-                var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
-                result = new CapabilityStorageReconcileResult(
-                    checked(result.RemovedTemporaryFiles + measured.Removed),
-                    checked(result.StoredBytes + measured.Bytes),
-                    checked(result.StoredFiles + measured.Files));
-            }
-            finally
-            {
-                writeLock.Release();
-            }
-        }
-
-        RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
-        return result;
+            operation.Admit();
+            var result = await StorageReconciler.ReconcileAsync(_roots, context, WriteLocks, token).ConfigureAwait(false);
+            RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
+            return result;
+        }).ConfigureAwait(false);
     }
 
     public void Dispose()
@@ -207,19 +151,25 @@ public sealed class CapabilityStorageBroker : IDisposable
 
         operation.Admit();
         var claimedRoot = CapabilityStorageRoots.ClaimGrantRoot(_roots, context, resolved);
-        var (scopePath, scopeIsGrant) = CapabilityStorageQuota.GetQuotaScope(context, resolved);
-        var scopeKey = scopeIsGrant ? CapabilityStorageRoots.Claim(_roots, context, scopePath) : CapabilityStorageRoots.Canonicalize(scopePath);
-        var writeLock = WriteLocks.GetOrAdd(scopeKey, static _ => new SemaphoreSlim(1, 1));
+        var lockKey = CapabilityStorageRoots.Canonicalize(
+            StorageWriteGrants.LockScope(context.Policy, resolved.FullPath, resolved.Directory));
+        var writeLock = WriteLocks.GetOrAdd(lockKey, static _ => new SemaphoreSlim(1, 1));
         await writeLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
             // Expiry and revocation are checked again after the lock wait, immediately before use.
             resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
-            using var scope = PinnedDirectory.Pin(scopePath);
-            EnsureSameRoot(scope, scopeKey);
+            // Only active grants define the quota, so files beneath an expired broader grant are not charged.
+            var activeRoot = StorageWriteGrants.Outermost(context.Policy, resolved.FullPath, DateTimeOffset.UtcNow);
+            var scopeKey = activeRoot is null
+                ? CapabilityStorageRoots.Canonicalize(resolved.Directory)
+                : CapabilityStorageRoots.Claim(_roots, context, activeRoot);
+            using var scope = PinnedDirectory.Pin(activeRoot ?? resolved.Directory);
+            CapabilityStorageRoots.EnsureSameRoot(scope, scopeKey);
             using var directory = PinnedDirectory.Pin(resolved.Directory);
-            CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot ?? (scopeIsGrant ? scopeKey : null), write: true);
-            if (!CapabilityStorageRootRegistry.IsWithinOrEqual(directory.CanonicalPath, scopeKey))
+            CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot ?? (activeRoot is null ? null : scopeKey), write: true);
+            if (!CapabilityStorageRootRegistry.IsWithinOrEqual(directory.CanonicalPath, scopeKey) ||
+                !CapabilityStorageRootRegistry.IsWithinOrEqual(scopeKey, lockKey))
             {
                 throw new CapabilityStorageException("Storage path is outside its quota scope.");
             }
@@ -303,14 +253,6 @@ public sealed class CapabilityStorageBroker : IDisposable
                 new CapabilityAuditEvent(operation.Started, Guid.NewGuid(), context.Session.Identity, context.Session.PolicyVersion,
                     capability, "[private]", allowed, reason, operation.BytesRead, allowed ? operation.BytesWritten : 0,
                     DateTimeOffset.UtcNow - operation.Started));
-        }
-    }
-
-    private static void EnsureSameRoot(PinnedDirectory scope, string canonical)
-    {
-        if (!string.Equals(Path.TrimEndingDirectorySeparator(scope.CanonicalPath), canonical, CapabilityResourcePaths.PathComparison))
-        {
-            throw new CapabilityStorageException("Storage root changed during the operation.");
         }
     }
 

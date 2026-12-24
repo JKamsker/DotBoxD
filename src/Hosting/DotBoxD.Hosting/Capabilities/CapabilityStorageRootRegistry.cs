@@ -123,8 +123,8 @@ public sealed class CapabilityStorageRootRegistry
 
     internal static bool IsWithinOrEqual(string path, string root)
     {
-        var normalizedPath = CapabilityResourcePaths.Normalize(path);
-        var normalizedRoot = CapabilityResourcePaths.Normalize(root);
+        var normalizedPath = CapabilityResourcePaths.Normalize(path).TrimEnd('/');
+        var normalizedRoot = CapabilityResourcePaths.Normalize(root).TrimEnd('/');
         return string.Equals(normalizedPath, normalizedRoot, CapabilityResourcePaths.PathComparison) ||
                normalizedPath.StartsWith(normalizedRoot + "/", CapabilityResourcePaths.PathComparison);
     }

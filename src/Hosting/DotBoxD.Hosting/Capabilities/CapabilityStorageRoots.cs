@@ -1,4 +1,5 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Hosting.Capabilities.Storage;
 using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
@@ -45,30 +46,20 @@ internal static class CapabilityStorageRoots
             : throw new CapabilityStorageException("Storage root belongs to another plugin.");
     }
 
-    /// <summary>Ensures a writable directory grant is still active before maintenance uses it.</summary>
-    public static void EnsureWritable(CapabilityBrokerContext context, string root)
-    {
-        var requested = CapabilityAuthorizer.AuthorizeRequested(context.Policy, context.Session, "file.write");
-        if (!requested.Allowed)
-        {
-            throw new CapabilityStorageException("Storage path is not authorized.");
-        }
+    /// <summary>Checks that a directory grant for exactly this root still authorizes writes.</summary>
+    public static bool IsWritable(CapabilityBrokerContext context, string root)
+        => CapabilityAuthorizer.AuthorizeRequested(context.Policy, context.Session, "file.write").Allowed &&
+           StorageWriteGrants.Directories(context.Policy, DateTimeOffset.UtcNow)
+               .Contains(root, StringComparer.FromComparison(CapabilityResourcePaths.PathComparison));
 
-        var canonicalRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var now = DateTimeOffset.UtcNow;
-        var authorized = context.Policy.Grants.Any(grant =>
-            string.Equals(grant.Id, "file.write", StringComparison.Ordinal) &&
-            grant.IsActive(now) &&
-            (grant.Actions.Contains("write") || grant.Actions.Contains("*")) &&
-            CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal) &&
-            CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) &&
-            string.Equals(
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)),
-                canonicalRoot,
-                CapabilityResourcePaths.PathComparison));
-        if (!authorized)
+    public static CapabilityStorageException NotAuthorized() => new("Storage path is not authorized.");
+
+    /// <summary>Verifies that a pinned root is still the directory that was claimed or locked.</summary>
+    public static void EnsureSameRoot(PinnedDirectory scope, string canonical)
+    {
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(scope.CanonicalPath), canonical, CapabilityResourcePaths.PathComparison))
         {
-            throw new CapabilityStorageException("Storage path is not authorized.");
+            throw new CapabilityStorageException("Storage root changed during the operation.");
         }
     }
 
@@ -103,35 +94,6 @@ internal static class CapabilityStorageRoots
         {
             throw new CapabilityStorageException("Storage path is outside the plugin's private root.");
         }
-    }
-
-    /// <summary>Collects the outermost writable directory grant roots of a policy.</summary>
-    public static IReadOnlyList<string> GetWritableRoots(CapabilityPolicy policy)
-    {
-        var roots = policy.Grants
-            .Where(grant => string.Equals(grant.Id, "file.write", StringComparison.Ordinal) &&
-                CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal) &&
-                (grant.Actions.Contains("write") || grant.Actions.Contains("*")))
-            .Select(grant => CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) ? directory : null)
-            .OfType<string>()
-            .Distinct(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison))
-            .ToArray();
-        var activeRoots = policy.Grants
-            .Where(grant => string.Equals(grant.Id, "file.write", StringComparison.Ordinal) &&
-                grant.IsActive(DateTimeOffset.UtcNow) &&
-                CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal) &&
-                (grant.Actions.Contains("write") || grant.Actions.Contains("*")))
-            .Select(grant => CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) ? directory : null)
-            .OfType<string>()
-            .Select(directory => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)))
-            .Distinct(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison))
-            .ToArray();
-        return roots
-            .Where(root => !activeRoots.Any(other =>
-                !string.Equals(other, root, CapabilityResourcePaths.PathComparison) &&
-                CapabilityStorageRootRegistry.IsWithinOrEqual(root, other)))
-            .Select(root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)))
-            .ToArray();
     }
 
     private sealed class Scope(Action<string>? previous) : IDisposable

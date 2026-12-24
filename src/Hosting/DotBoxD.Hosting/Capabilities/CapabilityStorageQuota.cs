@@ -50,43 +50,6 @@ internal static class CapabilityStorageQuota
         return (nextBytes, stored.Files + (exists ? 0 : 1));
     }
 
-    /// <summary>Returns the outermost writable directory grant covering the file, else its parent directory.</summary>
-    internal static (string Scope, bool IsDirectoryGrant) GetQuotaScope(CapabilityBrokerContext context, CapabilityStoragePath path)
-    {
-        var scope = path.Directory;
-        var isDirectoryGrant = false;
-        // A narrower grant must not create another quota or writer lock inside a granted root.
-        var selectedLength = int.MaxValue;
-        var now = DateTimeOffset.UtcNow;
-        foreach (var grant in context.Policy.Grants)
-        {
-            var resource = CapabilityResourcePaths.Normalize(grant.Resource);
-            if (!MatchesFileWriteCapability(grant.Id) ||
-                !resource.EndsWith("/*", StringComparison.Ordinal) ||
-                !grant.IsActive(now) ||
-                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
-                !CapabilityResourcePaths.Matches(grant.Resource, path.FullPath) ||
-                !CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory))
-            {
-                continue;
-            }
-
-            if (directory.Length < selectedLength)
-            {
-                scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-                selectedLength = directory.Length;
-                isDirectoryGrant = true;
-            }
-        }
-
-        return (scope, isDirectoryGrant);
-    }
-
-    private static bool MatchesFileWriteCapability(string grantId)
-        => string.Equals(grantId, "*", StringComparison.Ordinal) ||
-            string.Equals(grantId, "file.write", StringComparison.Ordinal) ||
-            grantId is "file.*" or "file/*";
-
     /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
     internal static (long Bytes, int Files, int Removed) Measure(
         PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
