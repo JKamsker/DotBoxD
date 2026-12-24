@@ -9,7 +9,7 @@ internal static class UiRecordConstructionValidator
     public static void Validate(BaseObjectCreationExpressionSyntax creation, INamedTypeSymbol type,
         Compilation compilation, CancellationToken token)
     {
-        UiRecordStorageValidator.Validate(type, token);
+        UiRecordStorageValidator.Validate(type, compilation, token);
         var model = compilation.GetSemanticModel(creation.SyntaxTree);
         var constructor = model.GetSymbolInfo(creation, token).Symbol as IMethodSymbol
             ?? throw Unsupported();
