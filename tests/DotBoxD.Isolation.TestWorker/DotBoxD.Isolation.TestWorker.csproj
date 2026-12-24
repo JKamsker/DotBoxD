@@ -10,4 +10,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../../src/Isolation/DotBoxD.Isolation/DotBoxD.Isolation.csproj" />
+  </ItemGroup>
+
 </Project>
