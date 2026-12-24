@@ -37,14 +37,16 @@ public sealed class CapabilityPolicyStore : IDisposable
         {
             ThrowIfDisposed();
             var version = _policies.TryGetValue(identity.Id, out var current) ? checked(current.Version + 1) : 1;
-            current?.RevocationState?.MarkRevoked();
+            policy = new CapabilityPolicy(identity, version, requests, permissions);
             var source = new CancellationTokenSource();
-            policy = new CapabilityPolicy(identity, version, requests, permissions)
+            policy = policy with
             {
                 RevocationToken = source.Token,
                 IssuerId = _issuerId,
                 RevocationState = new CapabilityRevocationState()
             };
+
+            current?.RevocationState?.MarkRevoked();
             _cancellations.TryGetValue(identity.Id, out previous);
             _policies[identity.Id] = policy;
             _cancellations[identity.Id] = source;
