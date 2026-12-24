@@ -166,10 +166,10 @@ public sealed class Fix_PAL_0047_Tests
                 {
                     await _started.WaitAsync(cts.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException exception)
                 {
                     throw new TimeoutException(
-                        $"Only {Volatile.Read(ref _startedCount)} of {expected} plugin sends started before the timeout elapsed.");
+                        $"Only {Volatile.Read(ref _startedCount)} of {expected} plugin sends started before the timeout elapsed.", exception);
                 }
             }
         }

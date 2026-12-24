@@ -120,7 +120,7 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     {
         try
         {
-            stream?.Dispose();
+            stream?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         catch
         {

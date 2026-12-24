@@ -125,11 +125,11 @@ internal sealed class RpcPeerSender : IDisposable
         {
             await _sendLock.WaitAsync(ct).ConfigureAwait(false);
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException exception)
         {
             // DisposeAsync disposed the send lock while this send raced teardown; surface the
             // connection contract rather than leaking ObjectDisposedException to the caller.
-            throw new ServiceConnectionException("Connection closed.");
+            throw new ServiceConnectionException("Connection closed.", exception);
         }
 
         try
@@ -237,10 +237,10 @@ internal sealed class RpcPeerSender : IDisposable
         {
             await _sendLock.WaitAsync(ct).ConfigureAwait(false);
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException exception)
         {
             frame.Dispose();
-            throw new ServiceConnectionException("Connection closed.");
+            throw new ServiceConnectionException("Connection closed.", exception);
         }
         catch
         {
