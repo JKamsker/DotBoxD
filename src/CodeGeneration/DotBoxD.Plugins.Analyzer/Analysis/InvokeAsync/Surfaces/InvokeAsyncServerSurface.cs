@@ -140,13 +140,17 @@ internal static class InvokeAsyncServerSurface
     private static bool IsPluginServerType(ITypeSymbol? type, Compilation compilation)
     {
         if (type is not INamedTypeSymbol named ||
-            compilation.GetTypeByMetadataName(PluginServerInterfaceMetadataName) is not { } pluginServerType)
+            PluginServerInterfaceType(compilation) is not { } pluginServerType)
         {
             return false;
         }
 
         return SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, pluginServerType);
     }
+
+    private static INamedTypeSymbol? PluginServerInterfaceType(Compilation compilation)
+        => compilation.GetTypeByMetadataName(DotBoxDMetadataNames.IRBodyOfAttribute)?
+            .ContainingAssembly.GetTypeByMetadataName(PluginServerInterfaceMetadataName);
 
     private static bool HasExplicitIrInvocationCompanion(IMethodSymbol method, Compilation compilation)
     {
