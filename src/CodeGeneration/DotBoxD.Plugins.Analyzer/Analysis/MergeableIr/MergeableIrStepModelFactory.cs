@@ -1,4 +1,5 @@
 using DotBoxD.Plugins.Analyzer.Analysis.HookChains;
+using DotBoxD.Plugins.Analyzer.Analysis.InvokeAsync;
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering.Expressions;
 using DotBoxD.Plugins.Analyzer.Analysis.Rpc;
@@ -196,7 +197,7 @@ internal static class MergeableIrStepModelFactory
             MergeableIrContractNames.TypeSource(method.ContainingType),
             MergeableIrContractNames.TypeSource(call.Parameter.Type),
             MergeableIrContractNames.TypeSource(method.ReturnType),
-            method.Name,
+            InvokeAsyncSourceIdentifier.Escape(method.Name),
             MethodTypeArguments(method),
             stepFullName,
             call.InterceptionKind,

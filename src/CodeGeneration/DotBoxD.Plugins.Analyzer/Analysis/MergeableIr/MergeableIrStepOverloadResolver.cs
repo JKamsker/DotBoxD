@@ -1,3 +1,4 @@
+using DotBoxD.Plugins.Analyzer.Analysis.InvokeAsync;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -16,7 +17,7 @@ internal static class MergeableIrStepOverloadResolver
             ? string.Empty
             : "<" + string.Join(", ", original.TypeArguments.Select(MergeableIrContractNames.TypeSource)) + ">";
         var call = SyntaxFactory.ParseExpression(
-            $"default({MergeableIrContractNames.TypeSource(original.ContainingType)})!.{original.Name}{typeArguments}" +
+            $"default({MergeableIrContractNames.TypeSource(original.ContainingType)})!.{InvokeAsyncSourceIdentifier.Escape(original.Name)}{typeArguments}" +
             $"(default({MergeableIrContractNames.GlobalLoweredPipelineStep})!)");
 
         // The interceptor sees neither the caller's private members, so position 0 is outside every type, nor

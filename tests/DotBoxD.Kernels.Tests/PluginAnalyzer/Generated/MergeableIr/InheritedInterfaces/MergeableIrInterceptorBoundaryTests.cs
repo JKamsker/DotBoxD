@@ -27,6 +27,19 @@ public sealed partial class MergeableIrStepGeneratorTests
     [Theory]
     [InlineData(StepMembers)]
     [InlineData(BodyMembers)]
+    public void Interceptor_escapes_a_keyword_method_name(string members)
+        => AssertLowered($$"""
+            public sealed class Pipeline<T> { {{members.Replace("Where(", "@if(", StringComparison.Ordinal)}} }
+
+            public static class Usage
+            {
+                public static object Call(Pipeline<int> pipeline) => pipeline.@if(item => item > 0);
+            }
+            """);
+
+    [Theory]
+    [InlineData(StepMembers)]
+    [InlineData(BodyMembers)]
     public void Interceptor_cannot_use_a_type_parameter_of_the_caller(string members)
         => AssertDiagnosed($$"""
             public sealed class Outer<X> { public sealed class Pipeline<T> { {{members}} } }
