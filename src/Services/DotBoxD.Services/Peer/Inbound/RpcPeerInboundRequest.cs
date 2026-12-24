@@ -52,6 +52,13 @@ internal readonly struct RpcPeerInboundRequest
     public CancellationToken CancellationToken =>
         RequestCts?.Token ?? CancellationToken.None;
 
+    /// <summary>
+    /// The token for the response write. Cancelling a started write closes the connection, so a request that a
+    /// grant expiry can cancel finishes it.
+    /// </summary>
+    public CancellationToken WriteToken =>
+        GrantExpiry is null ? CancellationToken : CancellationToken.None;
+
     public bool IsCancellationRequested =>
         RequestCts?.IsCancellationRequested == true;
 

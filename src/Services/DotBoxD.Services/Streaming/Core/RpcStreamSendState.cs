@@ -1,4 +1,5 @@
 using DotBoxD.Services.Diagnostics;
+using DotBoxD.Services.Peer;
 
 namespace DotBoxD.Services.Streaming.Core;
 
@@ -11,6 +12,7 @@ internal sealed class RpcStreamSendState : IDisposable
 
     private readonly CancellationTokenSource _cts;
     private readonly CancellationToken _token;
+    private readonly RpcGrantExpiry? _grantExpiry;
     // Never disposed. A pump waiting here is woken by cancellation, and it finishes that wait on another thread.
     // Disposing the semaphore in between drops the waiter from its list, and SemaphoreSlim then waits for a release
     // that can no longer come: the pump would hang, never send its terminal frame, and leave the remote side's
@@ -24,18 +26,31 @@ internal sealed class RpcStreamSendState : IDisposable
     private int _removalClaimed;
     private int _terminalState;
 
-    public RpcStreamSendState(int streamId, CancellationToken ownerToken)
+    public RpcStreamSendState(int streamId, CancellationToken ownerToken, RpcGrantExpiry? grantExpiry = null)
     {
         StreamId = streamId;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ownerToken);
         _token = _cts.Token;
+        _grantExpiry = grantExpiry;
     }
 
     public int StreamId { get; }
 
     public CancellationToken Token => _token;
 
-    public bool IsCancellationRequested => _token.IsCancellationRequested;
+    // The handler's token can end the source just before this stream's linked token follows, so an expiry counts at once.
+    public bool IsCancellationRequested => _token.IsCancellationRequested || GrantExpired;
+
+    /// <summary>
+    /// The token for frame writes. A cancelled write may leave a partial frame, which closes the connection, so a
+    /// stream that a grant expiry can end finishes the write it started.
+    /// </summary>
+    public CancellationToken WriteToken => _grantExpiry is null ? _token : CancellationToken.None;
+
+    /// <summary>Whether grant expiry ended the stream while the remote side still waits for a terminal frame.</summary>
+    internal bool OwesGrantExpiredError => GrantExpired && !IsRemoteCanceled;
+
+    private bool GrantExpired => _grantExpiry is { CancelledRequest: true };
 
     public async Task WaitForCreditAsync(CancellationToken ct)
     {
@@ -211,8 +226,8 @@ internal sealed class RpcStreamSendState : IDisposable
         }
     }
 
-    // A canceled wait can abandon a terminal send that still completes. After a remote cancel,
-    // observe its real outcome (its token is canceled) so the acknowledgement is not duplicated.
+    // A canceled wait can abandon a terminal send that still completes. After a remote cancel or a
+    // grant expiry, observe its real outcome so the stream does not get a second terminal frame.
     internal ValueTask<bool> WasTerminalSentAsync(Task? terminal)
     {
         if (terminal is null)
@@ -220,7 +235,7 @@ internal sealed class RpcStreamSendState : IDisposable
             return new ValueTask<bool>(false);
         }
 
-        if (terminal.IsCompleted || !IsRemoteCanceled)
+        if (terminal.IsCompleted || !(IsRemoteCanceled || GrantExpired))
         {
             return new ValueTask<bool>(terminal.IsCompletedSuccessfully);
         }

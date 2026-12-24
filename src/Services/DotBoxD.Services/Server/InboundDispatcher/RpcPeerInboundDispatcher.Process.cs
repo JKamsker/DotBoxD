@@ -65,7 +65,8 @@ internal sealed partial class RpcPeerInboundDispatcher
 
                     try
                     {
-                        await SendResponseFrameAsync(ref response, inbound.CancellationToken).ConfigureAwait(false);
+                        inbound.CancellationToken.ThrowIfCancellationRequested();
+                        await SendResponseFrameAsync(ref response, inbound.WriteToken).ConfigureAwait(false);
                     }
                     catch
                     {
@@ -207,7 +208,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         var registered = false;
         try
         {
-            var outbound = _streams.RegisterOutbound(stream, inbound.CancellationToken);
+            var outbound = _streams.RegisterOutbound(stream, inbound.CancellationToken, inbound.GrantExpiry);
             await using (outbound.ConfigureAwait(false))
             {
                 registered = true;
@@ -216,11 +217,12 @@ internal sealed partial class RpcPeerInboundDispatcher
                 await outbound.WaitAsync().ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!registered || inbound.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!registered || inbound.IsCancellationRequested)
         {
             if (!registered)
             {
                 await streaming.AbandonResponseAsync().ConfigureAwait(false);
+                await ReportExpiryBeforeRegistrationAsync(inbound, stream, ex).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -240,6 +242,16 @@ internal sealed partial class RpcPeerInboundDispatcher
             ReleaseRequest(inbound);
         }
     }
+
+    // A registered stream's pump reports the expiry. A remote cancel seen by the registration was already
+    // acknowledged there and carries no request token.
+    private Task ReportExpiryBeforeRegistrationAsync(
+        RpcPeerInboundRequest inbound,
+        RpcStreamAttachment stream,
+        OperationCanceledException cancellation) =>
+        inbound.GrantExpiry is { CancelledRequest: true } && cancellation.CancellationToken == inbound.CancellationToken
+            ? _streams.SendGrantExpiredAsync(stream.Handle.StreamId)
+            : Task.CompletedTask;
 
     private void ReleaseRequest(RpcPeerInboundRequest inbound)
     {
