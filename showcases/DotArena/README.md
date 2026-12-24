@@ -185,8 +185,9 @@ machine (RPC over their standard-stream pipes), 10 passes per mode, six runs per
 modes within one run. The world, and therefore the neighbour count, changes between runs: about two neighbours per
 bot at 28 bots and about eight at 166.)
 
-**What this shows.** All three modes always produced identical selections. At 28 bots pushdown and batched RPC
-are now in the same range; at 166 bots **batched RPC is still faster**, by roughly 1.5×. Pushdown removes almost
+**What this shows.** All three modes always produced identical selections. **Batched RPC is still faster than
+pushdown** on a local pipe: the median pass took 0.28 ms against 0.49 ms at 28 bots, and 2.9 ms against 4.6 ms at
+166. At 28 bots single runs vary enough that pushdown sometimes wins. Pushdown removes almost
 all round trips, but each bot still costs the kernel several sandboxed host-binding calls (`GetSelfAsync`,
 `NearbyAsync`, `GetPublicAsync` per neighbour), and each call is checked, metered, marshalled and audited. A call
 from a compiled kernel costs about 0.9 µs host-side including the kernel's own work (`--probe-host-binding-calls`
