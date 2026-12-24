@@ -195,6 +195,7 @@ public static void ChargeBindingCallsScaled( SandboxContext context, string id, 
 public static void ChargeBulkFuel(SandboxContext context, long fuelPerUnit, int count)
 public static void ChargeFuel(SandboxContext context, int amount) => context.ChargeFuel(amount)
 public static void ChargeFuel64(SandboxContext context, long amount) => context.ChargeFuel(amount)
+public static void ChargeFuelUnits(SandboxContext context, int units) => context.ChargeFuelUnits(units)
 public static void ChargeLoopIteration(SandboxContext context, int fuelAmount) => context.ChargeLoopIteration(fuelAmount)
 public static void ChargeSandboxValue(SandboxContext context, SandboxValue value) => context.ChargeValue(value)
 public static void ChargeSandboxValues(SandboxContext context, SandboxValue value, int count)

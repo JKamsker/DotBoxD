@@ -178,7 +178,7 @@ public long FileBytesRead => _fileBytesRead
 public long FileBytesWritten { get => _fileBytesWritten; init => _fileBytesWritten = RequireNonNegative(value, nameof(FileBytesWritten)); }
 public long FileBytesWritten => _fileBytesWritten
 public long FuelUsed { get => _fuelUsed; init => _fuelUsed = RequireNonNegative(value, nameof(FuelUsed)); }
-public long FuelUsed { get; private set; }
+public long FuelUsed => _fuel.Used(Limits)
 public long LoopIterations { get => _loopIterations; init => _loopIterations = RequireNonNegative(value, nameof(LoopIterations)); }
 public long LoopIterations { get; private set; }
 public long MaxFuel { get => _maxFuel; init => _maxFuel = RequireNonNegative(value, nameof(MaxFuel)); }

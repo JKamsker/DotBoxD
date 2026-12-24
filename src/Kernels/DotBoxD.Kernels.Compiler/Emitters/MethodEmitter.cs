@@ -44,7 +44,7 @@ internal sealed class MethodEmitter
     public void Emit()
     {
         CompiledMeterEmitter.EnterCall(_il);
-        CompiledMeterEmitter.Fuel(_il, 1);
+        CompiledMeterEmitter.UnfoldedFuel(_il, 1);
         EmitParameters();
         var returned = EmitBlock(_function.Body);
         if (!returned)

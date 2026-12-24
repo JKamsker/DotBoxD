@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 
@@ -16,6 +17,14 @@ public sealed partial class SandboxContext : IDisposable
         return loopIterations <= budget.Limits.MaxLoopIterations &&
                budget.LoopIterations <= budget.Limits.MaxLoopIterations - loopIterations &&
                budget.CanChargeFuel(fuel);
+    }
+
+    /// <summary>Charges as many consecutive one-unit fuel charges as given; see <see cref="ResourceFuelMeter"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ChargeFuelUnits(int units)
+    {
+        CancellationToken.ThrowIfCancellationRequested();
+        Budget.ChargeFuelUnits(units);
     }
 
     internal bool CanBulkChargeFuel(long fuelPerUnit, long units)

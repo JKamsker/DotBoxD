@@ -1,4 +1,5 @@
 using DotBoxD.Kernels.Compiler.Emitters.Cache;
+using DotBoxD.Kernels.Compiler.Emitters.Metering;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Verifier.Generated;
@@ -148,7 +149,7 @@ public sealed class ReflectionEmitSandboxCompiler : ISandboxCompiler
         foreach (var item in reachableFunctions)
         {
             new MethodEmitter(
-                functions[item.Id].GetILGenerator(),
+                new FuelFoldingILGenerator(functions[item.Id].GetILGenerator()),
                 item,
                 methodReferences,
                 functionModels,

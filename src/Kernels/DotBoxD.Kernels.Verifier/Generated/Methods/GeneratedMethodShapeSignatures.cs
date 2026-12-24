@@ -14,6 +14,10 @@ internal static class GeneratedMethodShapeSignatures
         $"{CompiledRuntimeName}.ExitInlineCall({SandboxContextName}):{VoidName}";
     internal static readonly string ChargeFuelSignature =
         $"{CompiledRuntimeName}.ChargeFuel({SandboxContextName},{Int32Name}):{VoidName}";
+    // Merged one-unit charges. Counts as a fuel meter; as ordinary runtime work it still needs the function's own
+    // ChargeFuel before it.
+    internal static readonly string ChargeFuelUnitsSignature =
+        $"{CompiledRuntimeName}.ChargeFuelUnits({SandboxContextName},{Int32Name}):{VoidName}";
     internal static readonly string ChargeLoopIterationSignature =
         $"{CompiledRuntimeName}.ChargeLoopIteration({SandboxContextName},{Int32Name}):{VoidName}";
     internal static readonly string ChargeSandboxValueSignature =
@@ -56,6 +60,7 @@ internal static class GeneratedMethodShapeSignatures
             var member when member == EnterCall => GeneratedMeterState.EnterCall,
             var member when member == ExitCall => GeneratedMeterState.ExitCall,
             var member when member == ChargeFuelSignature => GeneratedMeterState.ChargeFuel,
+            var member when member == ChargeFuelUnitsSignature => GeneratedMeterState.ChargeFuel,
             var member when member == ChargeLoopIterationSignature => GeneratedMeterState.ChargeFuel,
             var member when member == AccumulateLinearI32Signature => GeneratedMeterState.ChargeFuel,
             var member when member == AddModuloBranchDeltasI32LoopRawSignature => GeneratedMeterState.ChargeFuel,
@@ -75,6 +80,7 @@ internal static class GeneratedMethodShapeSignatures
 
     internal static bool IsFuelMeter(string? calledMember)
         => calledMember == ChargeFuelSignature
+           || calledMember == ChargeFuelUnitsSignature
            || calledMember == ChargeLoopIterationSignature
            || calledMember == AccumulateLinearI32Signature
            || calledMember == AddModuloBranchDeltasI32LoopRawSignature
