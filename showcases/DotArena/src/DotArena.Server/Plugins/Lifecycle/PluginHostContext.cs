@@ -20,4 +20,5 @@ public sealed record PluginHostContext(
     ArenaMetrics Metrics,
     Game.SimulationGate Gate,
     WorkerIsolation Isolation,
-    KernelOwners Owners);
+    KernelOwners Owners,
+    TimeSpan SimulatedPing = default);

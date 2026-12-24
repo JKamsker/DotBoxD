@@ -91,7 +91,7 @@ public interface IBotControl
     ValueTask<BotSelf> GetSelfAsync(string botId);
 
     /// <summary>
-    /// Batched sensing (the conventional batched-RPC baseline): for each owned bot, its own state plus the public
+    /// Batched sensing, an endpoint made for exactly the bots plugin (a reference point in the comparison): for each owned bot, its own state plus the public
     /// state of every nearby dot. Unowned ids are skipped.
     /// </summary>
     [HostBinding(ArenaCapabilities.BotSense, SandboxEffect.Cpu | SandboxEffect.Alloc | SandboxEffect.HostStateRead)]

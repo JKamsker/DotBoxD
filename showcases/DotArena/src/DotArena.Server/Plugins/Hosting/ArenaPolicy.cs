@@ -107,10 +107,10 @@ public sealed record ArenaLimits
 
     /// <summary>
     /// Frames per second the host reads from a worker; past it the host waits before reading on, so the worker is
-    /// slowed down. Live play sends under 50; the deliberately chatty per-entity comparison mode sends thousands.
+    /// slowed down. Live play sends under 50; the deliberately chatty simple-API modes send thousands.
     /// Every frame costs the host a decode and a dispatch, so this bounds what a flood of cheap calls can cost.
     /// </summary>
-    public int WorkerFramesPerSecond { get; init; } = 4_000;
+    public int WorkerFramesPerSecond { get; init; } = Contracts.Ipc.PluginWorkerConnection.HostFramesPerSecond;
 
     /// <summary>
     /// Bytes per second the host reads from a worker on average, and in one burst, before it slows the worker down.
