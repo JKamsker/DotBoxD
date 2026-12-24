@@ -14,10 +14,10 @@ public sealed class UiHandlerGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        Register(context, "DotBoxD.UI.Authoring.UiLocalHandlerAttribute", remote: false);
-        Register(context, "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute", remote: true);
-        RegisterUnsupportedTargets(context, "DotBoxD.UI.Authoring.UiLocalHandlerAttribute");
-        RegisterUnsupportedTargets(context, "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute");
+        Register(context, UiHandlerAttributeResolver.LocalMetadataName, remote: false);
+        Register(context, UiHandlerAttributeResolver.RemoteMetadataName, remote: true);
+        RegisterUnsupportedTargets(context, UiHandlerAttributeResolver.LocalMetadataName);
+        RegisterUnsupportedTargets(context, UiHandlerAttributeResolver.RemoteMetadataName);
     }
 
     private static void Register(IncrementalGeneratorInitializationContext context, string attribute, bool remote)

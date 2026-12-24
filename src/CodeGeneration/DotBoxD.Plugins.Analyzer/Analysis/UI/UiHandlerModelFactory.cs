@@ -15,12 +15,7 @@ internal static class UiHandlerModelFactory
         var hint = HintName(method.ContainingType.ToDisplayString().Replace("@", string.Empty) + "." + method.Name) + ".Ui.g.cs";
         try
         {
-            var attributeMetadataName = "DotBoxD.UI.Authoring.Ui" + (remote ? "Remote" : "Local") + "HandlerAttribute";
-            if (UiHandlerAttributeResolver.Get(context.SemanticModel.Compilation, attributeMetadataName) is not { } expectedAttribute)
-            { return null; }
-            var attribute = context.Attributes.FirstOrDefault(candidate =>
-                SymbolEqualityComparer.Default.Equals(candidate.AttributeClass, expectedAttribute));
-            if (attribute is null)
+            if (UiHandlerAttributeResolver.Find(context.Attributes, context.SemanticModel.Compilation, remote) is not { } attribute)
             { return null; }
             var facet = remote ? "GenerateEndpoint" : "GenerateKernel";
             if (attribute.NamedArguments.Any(a => a.Key == facet && a.Value.Value is false))
@@ -30,7 +25,7 @@ internal static class UiHandlerModelFactory
             if (HasHandwrittenFacet(method, name, remote, context.SemanticModel.Compilation))
             { return Model(null, null); }
             RequireSourceContainer(syntax);
-            RequireContainer(method);
+            RequireContainer(method, context.SemanticModel.Compilation);
             if (method.ContainingType.GetMembers().OfType<IMethodSymbol>().Count(candidate => HandlerName(candidate) == handlerName) != 1)
             { throw new NotSupportedException("UI handler names must be unique; overloads require distinct route names"); }
             var member = remote ? RemoteMember(method, attribute, name) : LocalMember(method, syntax, context.SemanticModel, token, name);
@@ -122,7 +117,7 @@ internal static class UiHandlerModelFactory
         { throw new NotSupportedException("UI handlers require a partial class or struct"); }
     }
 
-    private static void RequireContainer(IMethodSymbol method)
+    private static void RequireContainer(IMethodSymbol method, Compilation compilation)
     {
         if (method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct))
         { throw new NotSupportedException("UI handlers require a partial class or struct"); }
@@ -132,8 +127,8 @@ internal static class UiHandlerModelFactory
             method.ContainingType.DeclaringSyntaxReferences.Any(r =>
                 r.GetSyntax() is not TypeDeclarationSyntax type || !type.Modifiers.Any(SyntaxKind.PartialKeyword)))
         { throw new NotSupportedException("declare the handler on a top-level non-generic partial class or struct"); }
-        if (method.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiLocalHandlerAttribute") &&
-            method.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute"))
+        if (UiHandlerAttributeResolver.Find(method.GetAttributes(), compilation, remote: false) is not null &&
+            UiHandlerAttributeResolver.Find(method.GetAttributes(), compilation, remote: true) is not null)
         { throw new NotSupportedException("choose exactly one local or remote execution boundary"); }
     }
 

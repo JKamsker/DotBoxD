@@ -29,37 +29,25 @@ internal static class CapabilityHttpBrokerPolicy
             return CapabilityDecision.Denied(session, "HTTP authority is invalid");
         }
 
-        var matched = false;
-        DateTimeOffset? expiresAt = null;
-        foreach (var grant in policy.Grants)
+        var matching = policy.Grants.Where(grant => Covers(grant, id, request, uri, now)).ToArray();
+        if (matching.Length == 0)
         {
-            if (!CapabilityPattern.Matches(grant.Id, id) ||
-                !grant.IsActive(now) ||
-                (!grant.Actions.Contains("*", StringComparer.Ordinal) &&
-                 !grant.Actions.Contains("get", StringComparer.Ordinal)) ||
-                !SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) ||
-                !allowed.Covers(request, uri))
-            {
-                continue;
-            }
-
-            matched = true;
-            if (grant.ExpiresAt is null)
-            {
-                expiresAt = null;
-                break;
-            }
-
-            if (expiresAt is null || grant.ExpiresAt > expiresAt)
-            {
-                expiresAt = grant.ExpiresAt;
-            }
+            return CapabilityDecision.Denied(session, "capability, resource, or action is not granted");
         }
 
-        return matched
-            ? new CapabilityDecision(true, "granted", session.Identity, session.PolicyVersion) { ExpiresAt = expiresAt }
-            : CapabilityDecision.Denied(session, "capability, resource, or action is not granted");
+        // Access lasts as long as any matching grant does; a grant without an expiry never ends it.
+        var expiresAt = Array.Exists(matching, static grant => grant.ExpiresAt is null)
+            ? null
+            : matching.Max(static grant => grant.ExpiresAt);
+        return new CapabilityDecision(true, "granted", session.Identity, session.PolicyVersion) { ExpiresAt = expiresAt };
     }
+
+    private static bool Covers(DotBoxD.Capabilities.CapabilityGrant grant, string id, SafeHttpAuthority request, Uri uri, DateTimeOffset now)
+        => CapabilityPattern.Matches(grant.Id, id) &&
+           grant.IsActive(now) &&
+           (grant.Actions.Contains("*", StringComparer.Ordinal) || grant.Actions.Contains("get", StringComparer.Ordinal)) &&
+           SafeHttpAuthority.TryParseGrant(grant.Resource, out var allowed) &&
+           allowed.Covers(request, uri);
 
     public static CapabilityDecision EnsureCapability(CapabilityBrokerContext context, Uri uri)
     {
