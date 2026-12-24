@@ -192,7 +192,8 @@ The audit buffer drops its oldest entry at capacity and bounds its diagnostic te
 Decisions include an operation, redacted resource, plugin ID, policy version, correlation ID,
 timestamp, outcome and observed bytes or duration when available. Bound downstream sinks too.
 Broker audit reasons are `granted`, `denied: <fixed reason>`, `failed`, `cancelled` (the
-caller's token), `timed out` (the operation deadline) or `revoked`. `Allowed` is true only for a
+caller's token), `timed out` (the operation deadline), `expired` (the admitted HTTP grant expired
+during the request) or `revoked`. `Allowed` is true only for a
 completed operation. Failures never include exception text, paths, URIs or payloads. A sink
 should not throw. If it does, the broker drops the event so it does not replace the
 operation's result or exception.

@@ -17,6 +17,7 @@ internal static class CapabilityOperationOutcome
     public const string Cancelled = "cancelled";
     public const string TimedOut = "timed out";
     public const string Revoked = "revoked";
+    public const string Expired = "expired";
 
     private static long _droppedAuditEvents;
 
@@ -28,11 +29,13 @@ internal static class CapabilityOperationOutcome
     /// <param name="context">Host context, used to recognize revocation.</param>
     /// <param name="callerToken">The caller's own cancellation token.</param>
     /// <param name="denialReason">Returns the broker's fixed denial text for its own denial exceptions.</param>
+    /// <param name="expiryToken">Cancelled when the admitted grant expires during the operation.</param>
     public static string Classify(
         Exception exception,
         CapabilityBrokerContext context,
         CancellationToken callerToken,
-        Func<Exception, string?> denialReason)
+        Func<Exception, string?> denialReason,
+        CancellationToken expiryToken = default)
     {
         if (exception is OperationCanceledException)
         {
@@ -40,6 +43,7 @@ internal static class CapabilityOperationOutcome
                 : context.Session.RevocationToken.IsCancellationRequested ||
                   context.Policy.RevocationToken.IsCancellationRequested ||
                   !CapabilityAuthorizer.IsCurrent(context.Policy, context.Session) ? Revoked
+                : expiryToken.IsCancellationRequested ? Expired
                 : TimedOut;
         }
 
