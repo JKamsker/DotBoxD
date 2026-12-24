@@ -22,6 +22,10 @@ public sealed record CapabilitySession(
 
     /// <summary>Host-owned cancellation signal for policy replacement or revocation.</summary>
     public CancellationToken RevocationToken { get; } = RevocationToken;
+
+    // Lease-created sessions are bound to the exact policy snapshot. This remains internal so
+    // manually-created sessions retain the existing public contract for unmanaged policies.
+    internal object? PolicySnapshot { get; init; }
 }
 
 /// <summary>Result of a capability check, including the policy snapshot that made the decision.</summary>
@@ -48,8 +52,8 @@ public static class CapabilityAuthorizer
         => session is not null && policy is not null && !CapabilityRevocationState.IsRevoked(policy) &&
            IdentityMatches(policy, session) &&
            !policy.Revoked && policy.Version == session.PolicyVersion &&
-           !policy.RevocationToken.IsCancellationRequested &&
-           (!policy.RevocationToken.CanBeCanceled || session.PolicyToken == policy.RevocationToken) &&
+           IsSnapshotCurrent(policy, session) &&
+           IsPolicyTokenCurrent(policy, session) &&
            !session.RevocationToken.IsCancellationRequested;
 
     /// <summary>
@@ -137,6 +141,13 @@ public static class CapabilityAuthorizer
     private static bool IdentityMatches(CapabilityPolicy policy, CapabilitySession session)
         => string.Equals(policy.Identity.Id, session.Identity.Id, StringComparison.Ordinal) &&
            string.Equals(policy.Identity.Version, session.Identity.Version, StringComparison.Ordinal);
+
+    private static bool IsSnapshotCurrent(CapabilityPolicy policy, CapabilitySession session)
+        => session.PolicySnapshot is null || ReferenceEquals(session.PolicySnapshot, policy.SnapshotIdentity);
+
+    private static bool IsPolicyTokenCurrent(CapabilityPolicy policy, CapabilitySession session)
+        => !policy.RevocationToken.IsCancellationRequested &&
+           (!policy.RevocationToken.CanBeCanceled || session.PolicyToken == policy.RevocationToken);
 
     private static bool IsRequested(CapabilityPolicy policy, string capabilityId)
         => policy.Requested.Any(request => string.Equals(request.Id, capabilityId, StringComparison.Ordinal));
