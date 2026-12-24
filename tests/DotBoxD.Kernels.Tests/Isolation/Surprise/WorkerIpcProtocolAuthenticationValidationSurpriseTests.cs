@@ -46,8 +46,8 @@ public sealed class WorkerIpcProtocolAuthenticationValidationSurpriseTests
     [Fact]
     public async Task Valid_authentication_messages_round_trip()
     {
-        var challenge = new WorkerIpcChallenge(Guid.NewGuid(), Identity, 1, new byte[32]);
-        var proof = new WorkerIpcProof(Guid.NewGuid(), Identity, 1, new byte[32]);
+        var challenge = new WorkerIpcChallenge(Guid.NewGuid(), Identity, 1, CreatePayload(1));
+        var proof = new WorkerIpcProof(Guid.NewGuid(), Identity, 1, CreatePayload(33));
 
         await using var challengeStream = new MemoryStream();
         await WorkerIpcProtocol.WriteChallengeAsync(challengeStream, challenge);
@@ -67,6 +67,11 @@ public sealed class WorkerIpcProtocolAuthenticationValidationSurpriseTests
         Assert.Equal(proof.Identity, roundTrippedProof.Identity);
         Assert.Equal(proof.PolicyVersion, roundTrippedProof.PolicyVersion);
         Assert.Equal(proof.Mac, roundTrippedProof.Mac);
+    }
+
+    private static byte[] CreatePayload(int start)
+    {
+        return Enumerable.Range(start, 32).Select(static value => (byte)value).ToArray();
     }
 
     private static PluginIdentity Identity { get; } = new("worker.protocol", "1");
