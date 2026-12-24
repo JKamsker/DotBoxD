@@ -131,7 +131,7 @@ setup.
 
 | Feature | Where |
 |---|---|
-| **Call**: typed RPC from worker to host | `IArenaWorld` (`Contracts/World`), served by `Plugins/Services/ArenaWorldAccess.cs`; bots in per-entity and batched modes |
+| **Call**: typed RPC from worker to host | `IArenaWorld` (`Contracts/World`), served by `Plugins/Services/ArenaWorldAccess.cs`; bots in the simple-API and batch-endpoint modes |
 | **React**: host-filtered event subscription | `plugins/…Bots/Runtime/Reactions.cs`, published by `Game/GameLoop.cs` |
 | **Extend**: server extension (pushdown) | `ScannerKernel`, `TargetSelectionKernel`; installed in `Plugins/Services/ArenaControlService.cs` |
 | Result hooks with host-side composition | `Contracts/Hooks/PerkHooks.cs`, `plugins/…Perks/Perks/PerkRules.cs`, `Plugins/Hosting/PerkHookRules.cs` (answers bounded to ±100, then clamped) |
@@ -161,46 +161,62 @@ bots need to hunt. Treat those two grants as "sees the whole public board"; hidd
 
 ## Execution-mode comparison
 
-The bots plugin can sense in three modes, switchable live from the operator panel:
+A host's author can't foresee what every plugin will need, so a host usually offers a simple API: read a bot, list
+the dots near it, read a dot. A plugin that combines those calls over RPC pays for every round trip. Pushdown lets the
+plugin ship its own logic to the host and combine the same calls there, without the host adding anything for it.
 
-1. **Per-entity RPC**: per bot, `GetSelfAsync` + `NearbyAsync` + one `GetPublicAsync` per neighbour.
-2. **Batched RPC**: one `SenseBatchAsync` per 64 bots. The host returns raw public state, and selection runs in the worker.
-3. **Pushdown**: one `SelectTargetsAsync` per 64 bots. The selection loop runs host-side as sandboxed IR, and only
-   the selections come back.
+The bots plugin can sense in four modes, switchable live from the operator panel:
 
-**Run comparison** pauses the simulation so all three modes see the identical world. It runs a warm-up pass,
-then N timed passes per mode. Each mode's selections get an FNV checksum, and the host marks the run *identical*
-only if every mode produced the same selections. Timings are measured in the bot worker. Round trips are counted
-by the worker; bytes and frames are counted at the host transport.
+1. **Simple API**: per bot, `GetSelfAsync`, then `NearbyAsync`, then one `GetPublicAsync` per neighbour. All bots run
+   at once, but each bot still waits for three round trips in a row.
+2. **Simple API, tuned client**: asks for every bot and its neighbours at once and reads each dot only once. Two
+   round trips in a row remain, because the first answers decide which dots to read.
+3. **Pushdown**: one `SelectTargetsAsync` per 64 bots, sent at once. The plugin's own selection loop runs host-side as
+   sandboxed IR over the same simple calls, and only the selections come back.
+4. **Purpose-built batch endpoint**: one `SenseBatchAsync` per 64 bots, sent at once. The host returns raw public
+   state, and selection runs in the worker. This is a reference point, not a fair alternative: it exists only because
+   this host's author also wrote this plugin and knew exactly what it reads.
 
-Measured on an AMD Ryzen 9 3900X (24 logical CPUs), Linux 6.8, .NET 10, Release, with the workers on the same
-machine (RPC over their standard-stream pipes), 40 comparisons per size across five server starts, 10 passes per
-mode in each. Before the comparisons, the bots sensed live in batched and in pushdown mode for 25 seconds each, so
-both were equally warmed up. Median time per pass, with the middle half of the comparisons in brackets:
+**Run comparison** pauses the simulation so all modes see the identical world. It runs a warm-up pass, then N timed
+passes per mode. Each mode's selections get an FNV checksum, and the host marks the run *identical* only if every mode
+produced the same selections. Timings are measured in the bot worker. Round trips are counted by the worker; bytes and
+frames are counted at the host transport. The worker waits between passes so that DotArena's limit of 4,000 frames per
+second per worker isn't part of the measured time. It waits the same way in live play, so with many bots the
+simple-API modes make decisions less often: a pass at 166 bots uses up about 0.4 s of that limit.
 
-| Bots | Per-entity RPC | Batched RPC | Pushdown |
-|---:|---|---|---|
-| 28 | 4.8 ms (4.2–5.2), 101–150 round trips | 0.18 ms (0.14–0.20), 1 round trip | 0.37 ms (0.28–0.41), 1 round trip |
-| 166 | 296 ms (273–316), 1 057–1 675 round trips | 2.0 ms (1.9–2.1), 3 round trips | 2.8 ms (2.6–3.0), 3 round trips |
+The workers run on the same machine as the host. To see what round trips cost when they don't, start the server with
+`--DotArena:SimulatedPingMs=30`. Every frame between the host and its workers then arrives half a ping later. This
+adds delay only; it does not simulate limited bandwidth, jitter or packet loss.
 
-(Times move between sessions on a shared machine, so compare modes within one run. The world, and therefore the
-neighbour count, changes between runs: about two neighbours per bot at 28 bots and about eight at 166. Pushdown is
-the live default, so without that extra step batched RPC enters a comparison less warmed up, and pushdown looks
-better at 28 bots than it is. The per-entity time at 166 bots is set by DotArena's limit of 4,000 frames per second
-per worker, not by the calls themselves: with that limit lifted, three comparisons took 29–36 ms.)
+Median time per pass on an AMD Ryzen 9 3900X (24 logical CPUs), Linux 6.8, .NET 10, Release, worker isolation off:
 
-**What this shows.** All three modes always produced identical selections. **Batched RPC is still faster than
-pushdown** on a local pipe: within one comparison, pushdown typically took 1.9 times as long at 28 bots and 1.4 times
-as long at 166. It won none of the 40 comparisons at 28 bots and 1 of the 40 at 166. Pushdown removes almost all round
-trips, but each bot still costs the kernel several sandboxed host-binding calls (`GetSelfAsync`, `NearbyAsync`,
-`GetPublicAsync` per neighbour), and each call is checked, metered, marshalled and audited. In isolation
-(`--probe-host-binding-calls`), a call from a compiled kernel costs 0.3–0.4 µs when it returns an integer and
-0.6–0.7 µs when it returns a small record. Pushdown does keep the selection logic and its intermediate data on the
-host: the wire carries one selection per bot instead of every neighbour's public state. This showcase does not measure
-high-latency links, where saving round trips would matter more. Use the operator panel to measure your own setup
-instead of trusting a headline number.
+| Mode | Round trips, 28 / 166 bots | 28 bots, local | 166 bots, local | 28 bots, 30 ms ping | 166 bots, 30 ms ping |
+|---|---|---:|---:|---:|---:|
+| Simple API | 96–177 / 1 236–2 153 | 2.1 ms | 17.0 ms | 94 ms | 107 ms |
+| Simple API, tuned client | 87–110 / 469–491 | 2.0 ms | 6.2 ms | 63 ms | 69 ms |
+| **Pushdown** | 1 / 3 | **0.43 ms** | **2.3 ms** | **31 ms** | **33 ms** |
+| *Reference: purpose-built batch endpoint* | 1 / 3 | 0.26 ms | 1.5 ms | 31 ms | 33 ms |
 
-Earlier versions of this table showed pushdown at 12–17 ms per pass for 28 bots. That was the interpreter: the
+(Local: 32 comparisons per size across four server starts. 30 ms: 15 per size across three. Each comparison ran 10
+passes per mode, after the bots had sensed live in every mode for 20 seconds. Times move between sessions on a shared
+machine, and the world changes between comparisons, so compare modes within one run.)
+
+**What this shows.** Every comparison produced identical selections in all modes.
+
+- **Against the simple API, pushdown was faster in all 94 comparisons.** Over a 30 ms ping it takes one round trip
+  where the simple API needs two or three in a row, so it is 2 to 3 times as fast. A client can
+  only avoid the second wait by guessing which dots to read. On a local pipe pushdown is typically 2.7 to 7 times as
+  fast, because it also saves the cost of the calls themselves.
+- **The purpose-built endpoint shows what is left to gain.** Locally, pushdown typically takes 1.6 to 1.7 times as long: each
+  sandboxed host-binding call is checked, metered, marshalled and audited, which costs 0.3–0.7 µs per call. At 30 ms
+  the difference is typically below a millisecond. To get there, the host's author has to write, secure and
+  maintain an endpoint for each plugin's needs, and ship it before the plugin can use it.
+- **Pushdown isn't free for the host.** The selection logic uses the host's CPU instead of the worker's, which is why
+  it is sandboxed, metered and limited.
+
+Use the operator panel to measure your own setup instead of trusting a headline number.
+
+Early versions of this comparison showed pushdown at 12–17 ms per pass for 28 bots. That was the interpreter: the
 kernel's `list.empty` of the 16-field `BotSelection` record failed compiled-code verification, and the host
 silently fell back to the interpreter on every call. Building `DotArena.slnx` in Release also built the
 framework in Debug. Both are fixed. To time one host-binding call in isolation, run

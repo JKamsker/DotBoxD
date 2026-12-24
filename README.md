@@ -87,7 +87,8 @@ dotnet run -c Release --project samples/GameServer/Examples.GameServer.Server/Ex
 ```
 
 For an interactive demo, [DotArena](showcases/DotArena/README.md) is a small multiplayer arena game whose perks
-and bots are DotBoxD plugins, with an operator panel that compares per-entity RPC, batched RPC and pushdown live.
+and bots are DotBoxD plugins, with an operator panel that compares calling the host's simple API over RPC with
+pushing the plugin's logic into the host.
 
 ## Three interaction modes
 
