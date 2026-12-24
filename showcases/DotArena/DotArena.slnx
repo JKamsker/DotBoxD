@@ -8,6 +8,9 @@
     <Project Path="plugins/DotArena.Plugins.Bots/DotArena.Plugins.Bots.csproj" />
     <Project Path="plugins/DotArena.Plugins.Perks/DotArena.Plugins.Perks.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/DotArena.Reactions/DotArena.Reactions.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/DotArena.Tests/DotArena.Tests.csproj" />
   </Folder>

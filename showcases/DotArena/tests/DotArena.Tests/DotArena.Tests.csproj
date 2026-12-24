@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/DotArena.Engine/DotArena.Engine.csproj" />
     <ProjectReference Include="../../src/DotArena.Server/DotArena.Server.csproj" />
+    <ProjectReference Include="../../benchmarks/DotArena.Reactions/DotArena.Reactions.csproj" />
     <ProjectReference Include="../../plugins/DotArena.Plugins.Bots/DotArena.Plugins.Bots.csproj" />
   </ItemGroup>
 
