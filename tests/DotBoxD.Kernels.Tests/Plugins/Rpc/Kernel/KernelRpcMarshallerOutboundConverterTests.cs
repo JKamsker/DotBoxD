@@ -43,6 +43,44 @@ public sealed class KernelRpcMarshallerOutboundConverterTests
         => AssertSameAsGeneric(new List<FlatDto> { new("a", 1, 2, true, 1.5, Guid.Empty), new("b", 2, 3, false, 2.5, Guid.Empty) });
 
     [Fact]
+    public void Scalars_convert_like_ToSandboxValue()
+    {
+        AssertSameAsGeneric("id");
+        AssertSameAsGeneric(42);
+        AssertSameAsGeneric(42L);
+        AssertSameAsGeneric(true);
+        AssertSameAsGeneric(1.5);
+        AssertSameAsGeneric(2.5f);
+        AssertSameAsGeneric(Guid.NewGuid());
+        AssertSameAsGeneric(TimeSpan.FromSeconds(3));
+        AssertSameAsGeneric(new DateOnly(2026, 12, 21));
+    }
+
+    [Fact]
+    public void List_of_ids_converts_like_ToSandboxValue()
+        => AssertSameAsGeneric(new List<string> { "a", "bb", "" });
+
+    [Fact]
+    public void Null_scalar_fails_like_ToSandboxValue()
+    {
+        var expected = Assert.Throws<ArgumentNullException>(() => KernelRpcMarshaller.ToSandboxValue(null, typeof(string)));
+        var actual = Assert.Throws<ArgumentNullException>(() => KernelRpcMarshaller.OutboundConverterFor(typeof(string))(null));
+
+        Assert.Equal(expected.Message, actual.Message);
+    }
+
+    [Fact]
+    public void Non_finite_double_fails_like_ToSandboxValue()
+    {
+        var expected = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            KernelRpcMarshaller.ToSandboxValue(double.NaN, typeof(double)));
+        var actual = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            KernelRpcMarshaller.OutboundConverterFor(typeof(double))(double.NaN));
+
+        Assert.Equal(expected.Message, actual.Message);
+    }
+
+    [Fact]
     public void Null_string_field_fails_like_ToSandboxValue()
         => AssertSameFailure(new FlatDto(null!, 1, 2, true, 1.5, Guid.Empty));
 

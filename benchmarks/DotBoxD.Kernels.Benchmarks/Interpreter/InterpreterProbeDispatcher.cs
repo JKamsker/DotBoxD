@@ -22,6 +22,12 @@ internal static class InterpreterProbeDispatcher
             return true;
         }
 
+        if (args.Contains("--probe-flat-binding-return", StringComparer.OrdinalIgnoreCase))
+        {
+            Validation.FlatBindingReturnProbe.Run();
+            return true;
+        }
+
         if (args.Contains("--probe-interpreter-binding-arity", StringComparer.OrdinalIgnoreCase))
         {
             await InterpreterBindingArityProbe.RunAsync();

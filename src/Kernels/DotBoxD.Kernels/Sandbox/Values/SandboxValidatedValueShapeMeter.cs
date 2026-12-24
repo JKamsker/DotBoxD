@@ -44,6 +44,19 @@ internal static class SandboxValidatedValueShapeMeter
         ResourceMeter? meter)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Flat records and lists of the plan's exact member classes answer here; every other value (and every
+        // error) takes the unchanged checks below. A collection is never a scalar or a non-empty empty collection,
+        // so skipping those two checks for a planned value changes nothing.
+        SandboxFlatTypeShapePlan? plan = null;
+        if (value is RecordValue or ListValue)
+        {
+            plan = SandboxFlatTypeShapePlan.For(expectedType);
+            if (plan.TryMeasureFlat(value, limits, out var plannedShape))
+            {
+                return plannedShape;
+            }
+        }
+
         if (SandboxValidatedScalarShapeMeter.TryMeasureScalar(value, expectedType, failure, limits, out var scalarShape))
         {
             return scalarShape;
@@ -59,7 +72,7 @@ internal static class SandboxValidatedValueShapeMeter
             return emptyShape;
         }
 
-        if (!SandboxTypeRules.IsKnownCached(expectedType))
+        if (!(plan ?? SandboxFlatTypeShapePlan.For(expectedType)).IsKnown)
         {
             throw SandboxValidatedValueShapeErrors.Error(failure);
         }

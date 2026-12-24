@@ -32,7 +32,22 @@ public static partial class KernelRpcMarshaller
     }
 
     private static Func<object?, SandboxValue> CreateOutboundConverter(Type type)
-        => TryCreateListConverter(type) ?? TryCreateDtoConverter(type) ?? (value => ToSandboxValue(value, type));
+        => TryCreateScalarConverter(type) ??
+           TryCreateListConverter(type) ??
+           TryCreateDtoConverter(type) ??
+           (value => ToSandboxValue(value, type));
+
+    // For a non-null value of a scalar-table type, ToSandboxValue reaches the table entry directly: its nullable branch
+    // only takes Nullable<T>, which is never a key. Lists of ids reuse this per element instead of that dispatch.
+    private static Func<object?, SandboxValue>? TryCreateScalarConverter(Type type)
+    {
+        if (!ScalarToSandboxConverters.TryGetValue(type, out var convert))
+        {
+            return null;
+        }
+
+        return value => value is null ? ToSandboxValue(value, type) : convert(value);
+    }
 
     // ToSandboxValue handles nullable, scalar, date, decimal, framework-struct and enum types before it
     // looks at lists or DTOs; all of those are value types or scalars, so excluding them keeps its order.
