@@ -10,8 +10,10 @@
         pack, and only downloads + attests artifacts (no source checkout / build / test);
       - the pack job does NOT carry OIDC/attestation write permissions;
       - publishing to NuGet.org is gated to the canonical repo on a real tag;
-      - main-branch CI prerelease publishing is gated to the canonical repo and only
-        publishes packages produced by its pack job;
+      - main-branch prerelease publishing is gated to green push runs of ci.yml on the
+        canonical main branch and only publishes packages produced by that run;
+      - both publish jobs use NuGet.org trusted publishing (OIDC, production environment),
+        and ci.yml itself holds no publish credentials;
       - provenance attestation covers both .nupkg and .snupkg with a pinned action;
       - CI gates run the release-readiness checklist evidence gate in require-complete mode;
       - the line-length guard is not abused to run local dotnet tools.
@@ -67,7 +69,7 @@ function Get-CiWorkflowJobBlock([string] $jobId) {
 }
 
 $ciPackJob = Get-CiWorkflowJobBlock "pack-packages"
-$ciPublishJob = Get-CiWorkflowJobBlock "publish-nuget"
+$ciPublishJob = Get-WorkflowJobBlock "publish-ci"
 $ciGatesJob = Get-CiWorkflowJobBlock "gates"
 
 # 1. Every action reference must be pinned to a full commit SHA.
@@ -172,24 +174,25 @@ if ($ciPackJob -notmatch "(?m)^\s{4}needs:\s+\[build-test,\s*gates,\s*coverage\]
     throw "CI pack job must depend on build-test, gates, and coverage before producing publishable packages."
 }
 
-if ($ciPackJob -match "bitwarden/sm-action@" -or $ciPackJob -match "dotnet\s+nuget\s+push") {
-    throw "CI pack job must not fetch publish credentials or push packages."
+if ($ciWorkflow -match "(?m)^\s+id-token:\s+write\s*$" -or $ciWorkflow -match "NuGet/login@" -or $ciWorkflow -match "dotnet\s+nuget\s+push") {
+    throw "CI workflow must not obtain publish credentials or push packages; release.yml owns publishing."
 }
 
-if ($ciPublishJob -notmatch "(?m)^\s{4}needs:\s+pack-packages\s*$") {
-    throw "CI publish job must depend on the pack-packages artifact job."
+foreach ($condition in @(
+    "github.event_name == 'workflow_run' &&",
+    "github.repository == 'JKamsker/DotBoxD' &&",
+    "github.event.workflow_run.conclusion == 'success' &&",
+    "github.event.workflow_run.event == 'push' &&",
+    "github.event.workflow_run.head_branch == 'main' &&",
+    "github.event.workflow_run.head_repository.full_name == github.repository"
+)) {
+    if (-not $ciPublishJob.Contains($condition)) {
+        throw "CI publish job must be gated on: $condition"
+    }
 }
 
-if ($ciPublishJob -notmatch "github\.event_name\s*==\s*'push'") {
-    throw "CI publish job must be gated to push events."
-}
-
-if ($ciPublishJob -notmatch "github\.repository\s*==\s*'JKamsker/DotBoxD'") {
-    throw "CI publish job must be gated to the canonical repository (github.repository == 'JKamsker/DotBoxD')."
-}
-
-if ($ciPublishJob -notmatch "github\.ref\s*==\s*'refs/heads/main'") {
-    throw "CI publish job must be gated to the main branch."
+if (-not $ciPublishJob.Contains('run-id: ${{ github.event.workflow_run.id }}')) {
+    throw "CI publish job must download packages from the ci run that triggered it."
 }
 
 if ($ciPublishJob -match "(?im)^\s+uses:\s+actions/checkout@") {
@@ -208,7 +211,19 @@ if ($ciPublishJob -notmatch "dotnet\s+nuget\s+push\s+`"artifacts/packages/\*\.nu
     throw "CI publish job must push the downloaded .nupkg files from artifacts/packages."
 }
 
-# 8. The line guard must not install, restore, or execute dotnet local tools.
+# 8. Both publish jobs must use trusted publishing instead of a stored API key.
+foreach ($job in @($publishJob, $ciPublishJob)) {
+    if ($job -notmatch "(?m)^\s{4}environment:\s+production\s*$" -or
+        $job -notmatch "(?m)^\s{6}id-token:\s+write\s*$" -or
+        $job -notmatch "NuGet/login@[0-9a-fA-F]{40}") {
+        throw "Publish jobs must use NuGet trusted publishing (environment: production, id-token: write, SHA-pinned NuGet/login)."
+    }
+    if ($job -match "secrets\.") {
+        throw "Publish jobs must not read stored secrets; NuGet credentials come from OIDC."
+    }
+}
+
+# 9. The line guard must not install, restore, or execute dotnet local tools.
 if ($lineGuard -match "(?im)^\s*&?\s*dotnet\s+(tool\s+(install|restore|run)|new\s+tool-manifest)\b") {
     throw "Release line guard must not install, restore, or execute dotnet local tools."
 }

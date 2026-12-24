@@ -1,8 +1,9 @@
 name: ci
 
 # Continuous integration: builds + tests on the validated OSes, runs the carried
-# security/quality gate scripts, and publishes main-branch prerelease NuGet packages
-# only after those checks pass. Also exposed as a reusable workflow so release.yml can
+# security/quality gate scripts, and packs prerelease NuGet packages only after those checks
+# pass. Publishing lives in release.yml, the only workflow NuGet.org trusts: it picks up the
+# packages of every green main-branch push run. Also exposed as a reusable workflow so release.yml can
 # require a full green CI run before a tagged stable/prerelease release is allowed to publish.
 
 on:
@@ -1273,47 +1274,3 @@ jobs:
             artifacts/packages/*.snupkg
           if-no-files-found: error
           retention-days: 30
-
-  publish-nuget:
-    name: Publish to NuGet.org
-    needs: pack-packages
-    runs-on: ubuntu-latest
-    # Publish only from the canonical repo on a push to main: never from PRs,
-    # forks, release branches, workflow_dispatch, or reusable workflow calls.
-    if: >-
-      github.event_name == 'push' &&
-      github.repository == 'JKamsker/DotBoxD' &&
-      github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-
-    steps:
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: nuget-packages
-          path: artifacts/packages
-
-      # NuGet API key is fetched from Bitwarden Secrets Manager. The BW_ACCESS_TOKEN
-      # secret only lives on the canonical JKamsker/DotBoxD repository, and the
-      # job condition above prevents untrusted refs from reaching this step.
-      - name: Fetch NuGet API key from Bitwarden
-        uses: bitwarden/sm-action@14f92f1d294ae3c2b6a3845d389cd2c318b0dfd8 # v2.2.0
-        with:
-          access_token: ${{ secrets.BW_ACCESS_TOKEN }}
-          base_url: https://vault.bitwarden.eu
-          secrets: |
-            265b2fb6-2cf0-4859-9bc8-b24c00ab4378 > NUGET_API_KEY
-
-      - name: Push to NuGet.org
-        run: >-
-          dotnet nuget push "artifacts/packages/*.nupkg"
-          --api-key "$NUGET_API_KEY"
-          --source https://api.nuget.org/v3/index.json
-          --skip-duplicate
-          && echo "Published version: ${{ needs.pack-packages.outputs.version }}"
