@@ -7,7 +7,7 @@ using DotBoxD.Kernels.Sandbox;
 namespace DotBoxD.Kernels.Benchmarks.Validation;
 
 /// <summary>
-/// Times <see cref="SandboxContext.ChargeBindingReturn"/> for the flat returns host DTO bindings produce: a record of
+/// Times <see cref="SandboxContext.ChargeBindingReturn(BindingDescriptor, SandboxValue)"/> for the flat returns host DTO bindings produce: a record of
 /// scalars and text (a DotArena dot) and a short list of ids. Every binding call pays this once.
 /// </summary>
 internal static class FlatBindingReturnProbe

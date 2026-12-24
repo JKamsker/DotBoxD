@@ -157,9 +157,10 @@ public sealed record SandboxPolicy(
     // Binding calls check grants against this: GrantClock, or a fixed value when no grant has an expiry (checks then
     // cannot depend on the time, so a call skips reading the clock). A racy first computation is idempotent.
     internal DateTimeOffset BindingGrantClock
-        => (_grantExpiry != 0 ? _grantExpiry : _grantExpiry = _grants.Any(g => g?.ExpiresAt is not null) ? 2 : 1) == 2
-            ? GrantClock
-            : DateTimeOffset.MinValue;
+        => HasExpiringGrants ? GrantClock : DateTimeOffset.MinValue;
+
+    internal bool HasExpiringGrants
+        => (_grantExpiry != 0 ? _grantExpiry : _grantExpiry = _grants.Any(g => g?.ExpiresAt is not null) ? 2 : 1) == 2;
 
     public bool GrantsCapability(string capabilityId)
     {

@@ -8,6 +8,13 @@ public sealed partial class SandboxContext : IDisposable
 
     public bool AsyncEnabled => Policy.GrantsCapability(RuntimeCapabilityIds.Async, EffectiveGrantClock);
 
+    /// <summary>
+    /// Freezes the grant clock for one binding call. When no grant has an expiry there is nothing to freeze: every
+    /// check gives the same answer at any time (see <see cref="SandboxPolicy.BindingGrantClock"/>).
+    /// </summary>
+    internal BindingGrantClockScope BeginBindingGrantClockScope()
+        => Policy.HasExpiringGrants ? BeginBindingGrantClockScope(Policy.GrantClock) : default;
+
     internal BindingGrantClockScope BeginBindingGrantClockScope(DateTimeOffset now)
     {
         var previous = _bindingGrantClock;
@@ -15,15 +22,18 @@ public sealed partial class SandboxContext : IDisposable
         return new BindingGrantClockScope(this, previous);
     }
 
-    private DateTimeOffset EffectiveGrantClock => _bindingGrantClock ?? Policy.GrantClock;
+    private DateTimeOffset EffectiveGrantClock => _bindingGrantClock ?? Policy.BindingGrantClock;
 
     internal readonly struct BindingGrantClockScope(
-        SandboxContext context,
+        SandboxContext? context,
         DateTimeOffset? previous) : IDisposable
     {
         public void Dispose()
         {
-            context._bindingGrantClock = previous;
+            if (context is not null)
+            {
+                context._bindingGrantClock = previous;
+            }
         }
     }
 }
