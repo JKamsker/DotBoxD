@@ -83,6 +83,30 @@ public sealed class CapabilityStorageReconcileLockTests : IDisposable
     }
 
     [Fact]
+    public async Task ReconcileWaitsForAWriterThatOnlyHasTheNestedGrant()
+    {
+        var nested = _root.CreateSubdirectory("nested");
+        StorageLinkTestSupport.CreateDirectoryLink(Path.Combine(_root.FullName, "link"), nested.FullName);
+        var context = Context("reconcile.below",
+            new Grant("file.write", _root.FullName + "/*", ["write"]),
+            new Grant("file.write", nested.FullName + "/*", ["write"]),
+            new Grant("file.write", _root.FullName + "/link/*", ["write"]),
+            new Grant("file.write", _root.FullName + "/missing/*", ["write"]));
+        var temporary = await CreateTemporaryAsync(nested.FullName);
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        Task<CapabilityStorageReconcileResult> reconcile;
+        using (await StorageWriteLocks.AcquireAsync([nested.FullName], default))
+        {
+            reconcile = broker.ReconcileAsync(context).AsTask();
+            Assert.False(reconcile.IsCompleted);
+            Assert.True(File.Exists(temporary));
+        }
+
+        Assert.Equal(1, (await reconcile).RemovedTemporaryFiles);
+    }
+
+    [Fact]
     public async Task ReconcileAuthorizesEveryDeletion()
     {
         await CreateTemporaryAsync(_root.FullName);

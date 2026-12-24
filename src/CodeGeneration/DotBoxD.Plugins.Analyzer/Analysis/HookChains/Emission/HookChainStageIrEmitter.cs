@@ -66,7 +66,8 @@ internal static class HookChainStageIrEmitter
         builder.Append("            ").Append(StringArray(model.Effects)).AppendLine(");");
         builder.AppendLine();
         AppendGeneratedAttributes(builder, model.GeneratedAttributeSource, "    ");
-        builder.Append("    public static ").Append(model.IRFuncType).Append(" CreateIRFunc");
+        // Internal, because the payload type can be internal. Only the interceptor calls it.
+        builder.Append("    internal static ").Append(model.IRFuncType).Append(" CreateIRFunc");
         if (model.IRFuncTypeParameters is { Length: > 0 } typeParameters)
         {
             builder.Append('<').Append(typeParameters).Append('>');

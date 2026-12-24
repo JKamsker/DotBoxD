@@ -8,12 +8,12 @@ internal static class RpcGeneratedClientAccessibility
     {
         if (ContainsFileLocalType(type))
         {
-            throw new NotSupportedException($"{description} is file-local and cannot be named from generated code.");
+            throw new NotSupportedException($"{description} is file-local and cannot be named from generated client code.");
         }
 
         if (!IsAccessible(type))
         {
-            throw new NotSupportedException($"{description} must be accessible from generated code.");
+            throw new NotSupportedException($"{description} must be accessible from generated client code.");
         }
     }
 

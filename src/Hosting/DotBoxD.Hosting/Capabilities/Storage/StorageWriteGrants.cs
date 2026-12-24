@@ -40,13 +40,43 @@ internal static class StorageWriteGrants
     /// They always include the directory itself, which is the quota scope without an active directory grant.
     /// </summary>
     public static IReadOnlyList<string> LockScopes(CapabilityPolicy policy, string directory)
+        => LockOrder(CoveringScopes(policy, directory));
+
+    /// <summary>
+    /// Returns the locks for a change to a whole directory tree: those of the directory and those of
+    /// every granted directory below it, where a policy without the outer grant may be writing.
+    /// </summary>
+    public static IReadOnlyList<string> TreeLockScopes(CapabilityPolicy policy, string directory)
+        => LockOrder(CoveringScopes(policy, directory).Concat(Directories(policy)
+            .Where(granted => CapabilityStorageRootRegistry.IsWithinOrEqual(granted, directory))
+            .Select(TryCanonicalize)
+            .OfType<string>()));
+
+    private static IEnumerable<string> CoveringScopes(CapabilityPolicy policy, string directory)
         => Directories(policy)
             .Where(granted => CapabilityStorageRootRegistry.IsWithinOrEqual(directory, granted))
             .Append(directory)
-            .Select(CapabilityStorageRoots.Canonicalize)
-            .Distinct(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison))
-            .OrderBy(static scope => scope.Length)
-            .ToArray();
+            .Select(CapabilityStorageRoots.Canonicalize);
+
+    // One order for all callers, so that operations with overlapping locks cannot deadlock.
+    private static IReadOnlyList<string> LockOrder(IEnumerable<string> scopes)
+    {
+        var comparer = StringComparer.FromComparison(CapabilityResourcePaths.PathComparison);
+        return scopes.Distinct(comparer).OrderBy(static scope => scope.Length).ThenBy(static scope => scope, comparer).ToArray();
+    }
+
+    // A missing directory or a link cannot be pinned, so no write below it can be in progress.
+    private static string? TryCanonicalize(string directory)
+    {
+        try
+        {
+            return CapabilityStorageRoots.Canonicalize(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CapabilityStorageException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Returns the directory of a <c>/*</c> resource. Relative, UNC and non-canonical directories can

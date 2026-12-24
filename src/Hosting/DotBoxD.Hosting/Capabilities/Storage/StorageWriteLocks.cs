@@ -6,7 +6,8 @@ namespace DotBoxD.Hosting.Capabilities.Storage;
 /// Process-wide writer locks. Quota calculation and commit are one operation across broker instances.
 /// An operation locks every granted directory that covers its target, including expired grants. Two
 /// policies of one plugin therefore share a lock whenever they share a covering directory, even when
-/// only one of them also has a broader or expired grant. A lock exists only while it is held or awaited.
+/// only one of them also has a broader or expired grant. Reconciling a directory also locks the granted
+/// directories below it. A lock exists only while it is held or awaited.
 /// </summary>
 internal static class StorageWriteLocks
 {
@@ -22,10 +23,9 @@ internal static class StorageWriteLocks
         }
     }
 
-    /// <summary>Locks the canonical directories, which must be ordered outermost first.</summary>
+    /// <summary>Locks the canonical directories, which must be in the order of <see cref="StorageWriteGrants"/>.</summary>
     public static async ValueTask<Lease> AcquireAsync(IReadOnlyList<string> directories, CancellationToken cancellationToken)
     {
-        // All directories cover one target, so they form a chain and every caller uses the same order.
         var lease = new Lease();
         try
         {

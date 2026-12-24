@@ -29,7 +29,7 @@ internal static class StorageReconciler
                 continue;
             }
 
-            var lockKeys = StorageWriteGrants.LockScopes(context.Policy, root);
+            var lockKeys = StorageWriteGrants.TreeLockScopes(context.Policy, root);
             using (await StorageWriteLocks.AcquireAsync(lockKeys, cancellationToken).ConfigureAwait(false))
             {
                 // The grant may expire or be revoked while another operation holds the lock.

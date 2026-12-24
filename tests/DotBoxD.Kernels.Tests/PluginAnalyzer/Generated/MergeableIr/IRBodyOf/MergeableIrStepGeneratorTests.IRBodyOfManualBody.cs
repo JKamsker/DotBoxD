@@ -127,4 +127,31 @@ public sealed partial class MergeableIrStepGeneratorTests
         Assert.Single(result.Diagnostics, diagnostic => diagnostic.Id == "DBXK100");
         Assert.DoesNotContain("LoweredPipelineStep_", GeneratedHintNames(result), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Generator_lowers_a_body_for_an_internal_payload()
+    {
+        var result = RunGeneratorAndAssertCompiles("""
+            using System;
+            using DotBoxD.Abstractions;
+
+            namespace Sample;
+
+            internal sealed record Payload(int Value);
+
+            internal sealed class Pipeline
+            {
+                public int Where(
+                    Func<Payload, bool> predicate,
+                    [IRBodyOf(nameof(predicate))] IRFunc<Payload, bool>? body = null) => 0;
+            }
+
+            internal static class Usage
+            {
+                public static int Call(Pipeline pipeline) => pipeline.Where(payload => payload.Value > 0);
+            }
+            """);
+
+        Assert.Contains("LoweredPipelineStep_", GeneratedHintNames(result), StringComparison.Ordinal);
+    }
 }

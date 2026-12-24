@@ -108,6 +108,8 @@ internal static class MergeableIrStepModelFactory
         var receiverType = ReceiverType(invocation, model, cancellationToken);
         var generatedAttributeSource = ExperimentalAttributeSource.FromTypesWithSharedSupportedPlatform(
             receiverType,
+            call.Method.ContainingType,
+            call.Method.ReturnType,
             call.InputType,
             call.OutputType);
         var capabilities = new SortedSet<string>(StringComparer.Ordinal);
@@ -180,10 +182,7 @@ internal static class MergeableIrStepModelFactory
 
         var interceptorReceiverType = method.ContainingType;
         if (call.InterceptionKind == MergeableIrInterceptionKind.LoweredPipelineStepOverload &&
-            !MergeableIrStepOverloadResolver.HasCompatibleOverload(
-                interceptorReceiverType,
-                method,
-                model.Compilation))
+            !MergeableIrStepOverloadResolver.HasCompatibleOverload(invocation, method, model))
         {
             throw new NotSupportedException(
                 $"receiver type '{interceptorReceiverType.Name}' must expose a compatible '{method.Name}(LoweredPipelineStep)' overload.");

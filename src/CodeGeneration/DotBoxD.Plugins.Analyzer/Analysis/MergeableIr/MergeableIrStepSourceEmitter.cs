@@ -49,7 +49,8 @@ internal static class MergeableIrStepSourceEmitter
         if (model.IRFuncType is not null)
         {
             AppendGeneratedAttributes(builder, model.GeneratedAttributeSource, "    ");
-            builder.Append("    public static ").Append(model.IRFuncType).AppendLine(" CreateIRFunc()");
+            // Internal, because the payload type can be internal. Only the interceptor calls it.
+            builder.Append("    internal static ").Append(model.IRFuncType).AppendLine(" CreateIRFunc()");
             builder.Append("        => ").Append(model.IRFuncType).AppendLine(".FromStep(Create());");
             builder.AppendLine();
         }
