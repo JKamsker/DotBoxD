@@ -47,7 +47,7 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         }
         catch (InvalidDataException)
         {
-            await DisposeAsync().ConfigureAwait(false);
+            await DisposeAfterProtocolFailureAsync().ConfigureAwait(false);
             throw;
         }
         if (frame.Length == 0)
@@ -64,7 +64,7 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         if (_received.Count >= _maxFramesPerSecond || !IsUnaryFrame(frame.Memory))
         {
             frame.Dispose();
-            await DisposeAsync().ConfigureAwait(false);
+            await DisposeAfterProtocolFailureAsync().ConfigureAwait(false);
             throw new InvalidDataException("Worker frame is malformed, unsupported or over budget.");
         }
 
@@ -96,6 +96,18 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         finally
         {
             await _reader.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask DisposeAfterProtocolFailureAsync()
+    {
+        try
+        {
+            await DisposeAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // A cleanup failure must not replace the detected protocol violation.
         }
     }
 }
