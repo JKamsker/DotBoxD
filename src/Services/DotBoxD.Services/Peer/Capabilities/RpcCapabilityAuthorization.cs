@@ -40,19 +40,19 @@ internal sealed class RpcCapabilityAuthorization
 
     /// <summary>
     /// Authorizes a request and returns the registry its handler must use, or <see langword="null"/>
-    /// when denied. A grant expiry cancels <paramref name="requestCancellation"/>, which ends the
+    /// when denied. A grant expiry cancels the request through <paramref name="grantExpiry"/>, which ends the
     /// handler and any response stream it opened.
     /// </summary>
     public IInstanceRegistry? Admit(
         RpcRequest request,
         IServiceDispatcher dispatcher,
         IInstanceRegistry registry,
-        CancellationTokenSource? requestCancellation)
+        RpcGrantExpiry? grantExpiry)
     {
         var resource = ResolveResource(request);
         var decision = Authorize(request, dispatcher, resource);
         if (decision is null ||
-            (decision.ExpiresAt is { } expiresAt && !RpcGrantExpiry.TrySchedule(expiresAt, requestCancellation)))
+            (decision.ExpiresAt is { } expiresAt && grantExpiry?.TrySchedule(expiresAt) != true))
         {
             return null;
         }

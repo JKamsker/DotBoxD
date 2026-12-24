@@ -1,6 +1,7 @@
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
+using DotBoxD.Services.Peer;
 using DotBoxD.Services.Peer.Inbound;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
@@ -172,7 +173,8 @@ internal sealed partial class RpcPeerInboundDispatcher
             requestCts,
             dispatcher,
             requiresStreamingContext,
-            receivers is null ? null : new RpcRequestInboundStreams(_streams, receivers));
+            receivers is null ? null : new RpcRequestInboundStreams(_streams, receivers),
+            CreateGrantExpiry(requestCts));
         return true;
     }
 
@@ -207,6 +209,9 @@ internal sealed partial class RpcPeerInboundDispatcher
             ? CancellationTokenSource.CreateLinkedTokenSource(revocationToken)
             : new CancellationTokenSource();
     }
+
+    private RpcGrantExpiry? CreateGrantExpiry(CancellationTokenSource? requestCts)
+        => _capabilitySession is null || requestCts is null ? null : new RpcGrantExpiry(requestCts);
 
     private bool RequestNeedsCancellationSource(RpcRequest request, bool requiresStreamingContext)
         => !_disableInboundRequestCancellation ||

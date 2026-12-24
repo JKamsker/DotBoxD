@@ -22,8 +22,10 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         {
             ValidateLimits(maxFrameBytes, maxFramesPerSecond);
             _maxFramesPerSecond = maxFramesPerSecond;
-            _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
-            _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
+            // The pipes are private and opened once, so a quiet period must not close them; the worker's
+            // lifetime bounds a stalled frame.
+            _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes, frameReadIdleTimeout: Timeout.InfiniteTimeSpan);
+            _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes, frameReadIdleTimeout: Timeout.InfiniteTimeSpan);
         }
         catch
         {

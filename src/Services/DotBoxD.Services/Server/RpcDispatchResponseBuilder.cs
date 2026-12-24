@@ -83,7 +83,7 @@ internal sealed class RpcDispatchResponseBuilder
         RpcStreamingContext streaming,
         IServiceDispatcher? dispatcher,
         CancellationToken ct,
-        CancellationTokenSource? requestCancellation = null)
+        RpcGrantExpiry? grantExpiry = null)
     {
         using var telemetry = RpcTelemetry.StartServerRequest();
 
@@ -109,7 +109,7 @@ internal sealed class RpcDispatchResponseBuilder
             return new RpcDispatchResult(BuildErrorFrame(messageId, error), stream: null);
         }
 
-        var dispatchRegistry = AdmitCapability(request, dispatcher, registry, requestCancellation);
+        var dispatchRegistry = AdmitCapability(request, dispatcher, registry, grantExpiry);
         if (dispatchRegistry is null)
         {
             await streaming.AbandonResponseAsync().ConfigureAwait(false);
@@ -211,10 +211,10 @@ internal sealed class RpcDispatchResponseBuilder
         RpcRequest request,
         IServiceDispatcher dispatcher,
         IInstanceRegistry registry,
-        CancellationTokenSource? requestCancellation)
+        RpcGrantExpiry? grantExpiry)
         => _capabilityAuthorization is null
             ? registry
-            : _capabilityAuthorization.Admit(request, dispatcher, registry, requestCancellation);
+            : _capabilityAuthorization.Admit(request, dispatcher, registry, grantExpiry);
 
     public Payload BuildProtocolErrorFrame(int messageId, string errorMessage) =>
         BuildErrorFrame(messageId, RpcErrors.Protocol(errorMessage));

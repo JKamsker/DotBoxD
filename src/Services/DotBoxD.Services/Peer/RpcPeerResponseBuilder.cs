@@ -76,7 +76,7 @@ internal sealed class RpcPeerResponseBuilder
         RpcStreamingContext streaming,
         IServiceDispatcher? dispatcher,
         CancellationToken ct,
-        CancellationTokenSource? requestCancellation = null)
+        RpcGrantExpiry? grantExpiry = null)
     {
         if (_rejectInboundCalls)
         {
@@ -87,7 +87,7 @@ internal sealed class RpcPeerResponseBuilder
                 stream: null));
         }
 
-        return _inner.BuildAsync(request, messageId, payload, _registry, streaming, dispatcher, ct, requestCancellation);
+        return _inner.BuildAsync(request, messageId, payload, _registry, streaming, dispatcher, ct, grantExpiry);
     }
 
     public Payload BuildProtocolErrorFrame(int messageId, string errorMessage) =>

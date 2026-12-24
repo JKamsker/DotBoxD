@@ -119,7 +119,8 @@ Shared identity, version, issuer, grants, actions and expiry participate in the 
 hash. Admission checks current session state on every run including prepared plans. Grant
 expiry uses real UTC time, independent of the IR logical clock. Authorization reports the
 matched grant's expiry. An RPC call admitted before expiry is cancelled at expiry, including its
-handler, response stream or `IAsyncEnumerable` and the producer behind it. Policy-bound peers
+handler, response stream or `IAsyncEnumerable` and the producer behind it. If no response was
+sent yet, the caller gets the capability-denied error. Policy-bound peers
 therefore always allocate request cancellation state. Installed kernels recheck their grants
 and expiry before every event delivery and callback. The storage and HTTP brokers recheck expiry
 after admission, scope-lock and DNS waits, immediately before the file is opened or the request

@@ -15,7 +15,8 @@ internal readonly struct RpcPeerInboundRequest
         CancellationTokenSource? requestCts,
         IServiceDispatcher? dispatcher,
         bool requiresStreamingContext,
-        RpcRequestInboundStreams? inboundStreams = null)
+        RpcRequestInboundStreams? inboundStreams = null,
+        RpcGrantExpiry? grantExpiry = null)
     {
         Frame = frame;
         Request = request;
@@ -25,6 +26,7 @@ internal readonly struct RpcPeerInboundRequest
         Dispatcher = dispatcher;
         RequiresStreamingContext = requiresStreamingContext;
         InboundStreams = inboundStreams;
+        GrantExpiry = grantExpiry;
     }
 
     public RpcFrame Frame { get; }
@@ -44,6 +46,9 @@ internal readonly struct RpcPeerInboundRequest
     /// <summary>The request's registered inbound streams, retired when the request ends; null when it has none.</summary>
     public RpcRequestInboundStreams? InboundStreams { get; }
 
+    /// <summary>Ends the request when its grant expires; null when the peer has no capability session.</summary>
+    public RpcGrantExpiry? GrantExpiry { get; }
+
     public CancellationToken CancellationToken =>
         RequestCts?.Token ?? CancellationToken.None;
 
@@ -59,5 +64,6 @@ internal readonly struct RpcPeerInboundRequest
             RequestCts,
             Dispatcher,
             RequiresStreamingContext,
-            InboundStreams);
+            InboundStreams,
+            GrantExpiry);
 }

@@ -50,7 +50,7 @@ internal sealed partial class RpcPeerInboundDispatcher
                     streaming,
                     inbound.Dispatcher,
                     inbound.CancellationToken,
-                    inbound.RequestCts).ConfigureAwait(false);
+                    inbound.GrantExpiry).ConfigureAwait(false);
                 try
                 {
                     var responseStream = response.Stream;
@@ -89,23 +89,19 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
         catch (OperationCanceledException) when (inbound.IsCancellationRequested)
         {
-            // Cancelled work sends no response frame.
+            // Work the caller cancelled sends no response frame, but at grant expiry the caller still waits.
+            if (inbound.GrantExpiry is { CancelledRequest: true })
+            {
+                await RetireAsync(inbound).ConfigureAwait(false);
+                await SendErrorSafelyAsync(inbound.MessageId, RpcErrors.CapabilityDenied()).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
             _dispatchError(inbound, ex);
             RpcDiagnostics.Report("Inbound request dispatch failed", ex);
-            try
-            {
-                using var errorFrame = _responseBuilder.BuildErrorFrame(
-                    inbound.MessageId,
-                    RpcErrors.FromException(ex, _exceptionTransformer));
-                await _sendAsync(errorFrame.Memory, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort error response.
-            }
+            await SendErrorSafelyAsync(inbound.MessageId, RpcErrors.FromException(ex, _exceptionTransformer))
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -113,6 +109,19 @@ internal sealed partial class RpcPeerInboundDispatcher
             {
                 ReleaseRequest(inbound);
             }
+        }
+    }
+
+    private async Task SendErrorSafelyAsync(int messageId, RpcError error)
+    {
+        try
+        {
+            using var errorFrame = _responseBuilder.BuildErrorFrame(messageId, error);
+            await _sendAsync(errorFrame.Memory, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort error response.
         }
     }
 
@@ -238,6 +247,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         // readers its handler abandoned, so their bytes return to the stream budget and pipe pumps finish.
         inbound.InboundStreams?.Retire();
         _activeInbound.Remove(inbound.MessageId, inbound.RequestCts);
+        inbound.GrantExpiry?.Dispose();
         inbound.RequestCts?.Dispose();
     }
 }
