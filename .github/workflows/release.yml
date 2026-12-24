@@ -4,14 +4,22 @@ name: release
 # reuses the full ci.yml (build + test on all OSes + every gate) and every downstream job
 # depends on it. Versions are taken straight from the tag (vX.Y.Z -> X.Y.Z); a tag with a
 # prerelease suffix (vX.Y.Z-rc.1) flows through to a prerelease NuGet package + GitHub release.
+#
+# Also publishes the main-branch prereleases (X.Y.Z-ci.N): when a push run of ci.yml on main goes
+# green, `publish-ci` pushes the packages that run built. Both paths live in this file because the
+# NuGet.org trusted publishing policy is bound to release.yml + the `production` environment.
 
 on:
   push:
     tags: ['v*']
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -30,6 +38,8 @@ jobs:
   # Full CI must be green before anything is packed/published.
   verify:
     name: Verify (reuse CI)
+    # workflow_run events only publish what ci already verified; skipping this skips the tag path.
+    if: github.event_name != 'workflow_run'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
@@ -134,8 +144,10 @@ jobs:
     # Only ever publish from the canonical repo on a real version tag. Never from forks,
     # PRs, branches, or workflow_dispatch.
     if: github.event_name == 'push' && github.repository == 'JKamsker/DotBoxD' && startsWith(github.ref, 'refs/tags/v')
+    environment: production
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -148,18 +160,63 @@ jobs:
           name: packages
           path: artifacts/packages
 
-      # NuGet API key is fetched from Bitwarden Secrets Manager (same setup as the original
-      # ShaRPC repo). The repo provides the BW_ACCESS_TOKEN secret; the access token only
-      # lives on the canonical JKamsker/DotBoxD repo, so forks/PRs cannot publish.
-      - name: Fetch NuGet API key from Bitwarden
-        uses: bitwarden/sm-action@14f92f1d294ae3c2b6a3845d389cd2c318b0dfd8 # v2.2.0
+      # Trusted publishing: exchange the job's GitHub OIDC token for a short-lived NuGet API key.
+      - name: Log in to NuGet.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
-          access_token: ${{ secrets.BW_ACCESS_TOKEN }}
-          base_url: https://vault.bitwarden.eu
-          secrets: |
-            265b2fb6-2cf0-4859-9bc8-b24c00ab4378 > NUGET_API_KEY
+          user: Weirdo
 
       - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >-
+          dotnet nuget push "artifacts/packages/*.nupkg"
+          --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
+
+  publish-ci:
+    name: Publish main prerelease to NuGet.org
+    runs-on: ubuntu-latest
+    # Only packages built by a green push run of ci.yml on the canonical main branch. The event
+    # check keeps out pull requests, including those from a fork branch that is named main.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'JKamsker/DotBoxD' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    environment: production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download packages from the ci run
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: nuget-packages
+          path: artifacts/packages
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # Trusted publishing: exchange the job's GitHub OIDC token for a short-lived NuGet API key.
+      - name: Log in to NuGet.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: Weirdo
+
+      - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: >-
           dotnet nuget push "artifacts/packages/*.nupkg"
           --api-key "$NUGET_API_KEY"
