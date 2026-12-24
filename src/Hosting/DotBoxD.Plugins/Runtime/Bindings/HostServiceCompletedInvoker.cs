@@ -43,7 +43,8 @@ internal static class HostServiceCompletedInvokerFactory
         }
     }
 
-    private static LinqExpression CompletedBody(LinqExpression call, Type returnType, LinqExpression result)
+    /// <summary>Wraps a call so that it stores the payload, or the pending task, and reports which one it is.</summary>
+    public static LinqExpression CompletedBody(LinqExpression call, Type returnType, LinqExpression result)
     {
         var completed = LinqExpression.Constant(true);
         var none = LinqExpression.Constant(null, typeof(object));

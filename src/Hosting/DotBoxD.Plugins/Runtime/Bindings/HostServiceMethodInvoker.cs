@@ -8,7 +8,9 @@ namespace DotBoxD.Hosting.Execution;
 /// Invokes one host-service method binding. Besides the general argument-list entry point it implements the
 /// runtime's one- and two-argument invoker shapes, so compiled kernels and the interpreter can call it without
 /// building an argument list, and a call that completes synchronously returns without an async state machine or a
-/// boxed task. Checks, marshalling and auditing are the same on every path.
+/// boxed task. For plain scalar parameters those entry points read the arguments straight from their sandbox values
+/// (see <see cref="HostServiceCallTarget.TypedInvoker"/>) instead of building an object array. Checks, marshalling
+/// and auditing are the same on every path.
 /// </summary>
 internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITwoArgumentBindingInvoker
 {
@@ -60,6 +62,12 @@ internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITw
         try
         {
             var startedAt = Begin(context, cancellationToken);
+            if (_callTarget.TypedInvoker is HostServiceTypedInvoker1 typed)
+            {
+                var completed = typed(_target, arg0, out var result);
+                return Finish(context, completed, result, FirstArgument(arg0), startedAt, cancellationToken);
+            }
+
             object?[] values = [KernelRpcMarshaller.FromSandboxValue(arg0, parameterTypes[0])];
             return Call(context, values, startedAt, cancellationToken);
         }
@@ -84,6 +92,12 @@ internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITw
         try
         {
             var startedAt = Begin(context, cancellationToken);
+            if (_callTarget.TypedInvoker is HostServiceTypedInvoker2 typed)
+            {
+                var completed = typed(_target, arg0, arg1, out var result);
+                return Finish(context, completed, result, FirstArgument(arg0), startedAt, cancellationToken);
+            }
+
             object?[] values =
             [
                 KernelRpcMarshaller.FromSandboxValue(arg0, parameterTypes[0]),
@@ -110,22 +124,40 @@ internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITw
         object?[] values,
         DateTimeOffset startedAt,
         CancellationToken cancellationToken)
-        => _callTarget.TryInvokeCompleted(_target, values, out var result)
-            ? new ValueTask<SandboxValue>(Complete(context, result, values, startedAt))
-            : CallAsync(context, result, values, startedAt, cancellationToken);
+    {
+        var completed = _callTarget.TryInvokeCompleted(_target, values, out var result);
+        return Finish(context, completed, result, values.Length > 0 ? values[0] : null, startedAt, cancellationToken);
+    }
+
+    private ValueTask<SandboxValue> Finish(
+        SandboxContext context,
+        bool completed,
+        object? result,
+        object? firstArgument,
+        DateTimeOffset startedAt,
+        CancellationToken cancellationToken)
+        => completed
+            ? new ValueTask<SandboxValue>(Complete(context, result, firstArgument, startedAt))
+            : CallAsync(context, result, firstArgument, startedAt, cancellationToken);
+
+    // The audit records the first argument as the CLR value the method received; only a string changes the record.
+    private object? FirstArgument(SandboxValue arg0)
+        => arg0 is StringValue text && _callTarget.ParameterTypes[0] == typeof(string)
+            ? text.Value
+            : KernelRpcMarshaller.FromSandboxValue(arg0, _callTarget.ParameterTypes[0]);
 
     private async ValueTask<SandboxValue> CallAsync(
         SandboxContext context,
         object? pending,
-        object?[] values,
+        object? firstArgument,
         DateTimeOffset startedAt,
         CancellationToken cancellationToken)
     {
         var payload = await _callTarget.ReadReturnAsync(pending, cancellationToken).ConfigureAwait(false);
-        return Complete(context, payload, values, startedAt);
+        return Complete(context, payload, firstArgument, startedAt);
     }
 
-    private SandboxValue Complete(SandboxContext context, object? payload, object?[] values, DateTimeOffset startedAt)
+    private SandboxValue Complete(SandboxContext context, object? payload, object? firstArgument, DateTimeOffset startedAt)
     {
         var value = _marshalReturn is null ? SandboxValue.Unit : _marshalReturn(payload);
         HostServiceBindingFactory.WriteAudit(
@@ -134,7 +166,7 @@ internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITw
             _scope.RequiredCapability,
             _effects,
             startedAt,
-            values.Length > 0 ? values[0] : null);
+            firstArgument);
         return value;
     }
 }
