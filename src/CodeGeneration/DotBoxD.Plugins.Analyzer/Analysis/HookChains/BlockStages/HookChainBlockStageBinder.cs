@@ -42,11 +42,11 @@ internal static class HookChainBlockStageBinder
 
         var contextType = HookChainStageLambdaReader.ContextType(stage.Lambda, context, model, cancellationToken);
         var worldType = GeneratedWorldType(contextType, model.Compilation);
-        var lambda = stage.Lambda;
+        var original = stage.Lambda;
+        var lambda = original;
         var bound = model;
         if (worldType is not null || lambda.Block is null || !ParametersAreKnown(lambda, model, cancellationToken))
         {
-            var original = lambda;
             (lambda, bound) = BindOnTheSide(original, Source(returnType: null), model);
             if (ExplicitOutputType(stage, model, cancellationToken) is { } explicitType)
             {
@@ -58,9 +58,13 @@ internal static class HookChainBlockStageBinder
                     Source(isTask ? DotBoxDGenerationNames.TypeNames.GlobalValueTask + "<" + explicitType + ">" : explicitType),
                     model);
             }
+        }
 
-            string Source(string? returnType)
-                => LambdaSource(original, returnType, element, context, inputType, contextType, worldType);
+        if (!lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) &&
+            HookChainStageBody.IsValueTask(ReturnType(lambda, bound, cancellationToken)))
+        {
+            // Returning a call's task hands on the call's result, which is what awaiting it here says.
+            (lambda, bound) = BindOnTheSide(original, Source(returnType: null, awaitsResult: true), model);
         }
 
         var returnType = ReturnType(lambda, bound, cancellationToken);
@@ -73,7 +77,10 @@ internal static class HookChainBlockStageBinder
             contextType,
             inputType,
             OutputType(returnType, isAsync, context is not null),
-            isAsync || HookChainStageBody.IsValueTask(returnType));
+            isAsync);
+
+        string Source(string? returnType, bool awaitsResult = false)
+            => LambdaSource(original, returnType, awaitsResult, element, context, inputType, contextType, worldType);
     }
 
     private static ITypeSymbol? ReturnType(LambdaExpressionSyntax lambda, SemanticModel model, CancellationToken cancellationToken)
@@ -102,7 +109,7 @@ internal static class HookChainBlockStageBinder
             return returnType;
         }
 
-        return isAsync || HookChainStageBody.IsValueTask(returnType)
+        return isAsync
             ? output
             : throw new NotSupportedException("a Select that returns a Task must be async, or return a ValueTask.");
     }
@@ -131,6 +138,7 @@ internal static class HookChainBlockStageBinder
     private static string LambdaSource(
         LambdaExpressionSyntax lambda,
         string? returnType,
+        bool awaitsResult,
         string element,
         string? context,
         ITypeSymbol inputType,
@@ -138,7 +146,7 @@ internal static class HookChainBlockStageBinder
         ITypeSymbol? worldType)
     {
         var builder = new StringBuilder();
-        builder.Append(lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) ? "async " : string.Empty)
+        builder.Append(awaitsResult || lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) ? "async " : string.Empty)
             .Append(returnType).Append(" (");
         AppendParameter(builder, inputType, element);
         if (context is not null)
@@ -158,7 +166,13 @@ internal static class HookChainBlockStageBinder
         builder.Append(") => ");
         if (lambda.Block is null)
         {
-            return builder.Append("{ return ").Append(body.ToFullString()).Append("; }").ToString();
+            return builder.Append(awaitsResult ? "{ return await (" : "{ return (")
+                .Append(body.ToFullString()).Append("); }").ToString();
+        }
+
+        if (awaitsResult)
+        {
+            body = new AwaitedReturnRewriter().Visit(body);
         }
 
         return builder.Append(body.ToFullString()).ToString();
@@ -214,12 +228,34 @@ internal static class HookChainBlockStageBinder
     private sealed class WorldRewriter(string context) : CSharpSyntaxRewriter
     {
         public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+            => IsWorld(node)
+                ? SyntaxFactory.IdentifierName(WorldParameter).WithTriviaFrom(node)
+                : base.VisitMemberAccessExpression(node);
+
+        // nameof(ctx.World) is the name written in the source, not the one the world has here.
+        public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
             => node is
+            {
+                Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" },
+                ArgumentList.Arguments: { Count: 1 } arguments
+            } && IsWorld(arguments[0].Expression)
+                ? SyntaxFactory.LiteralExpression(
+                    SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(WorldMember)).WithTriviaFrom(node)
+                : base.VisitInvocationExpression(node);
+
+        private bool IsWorld(ExpressionSyntax expression)
+            => expression is MemberAccessExpressionSyntax
             {
                 Expression: IdentifierNameSyntax receiver,
                 Name.Identifier.ValueText: WorldMember
-            } && string.Equals(receiver.Identifier.ValueText, context, StringComparison.Ordinal)
-                ? SyntaxFactory.IdentifierName(WorldParameter).WithTriviaFrom(node)
-                : base.VisitMemberAccessExpression(node);
+            } && string.Equals(receiver.Identifier.ValueText, context, StringComparison.Ordinal);
+    }
+
+    private sealed class AwaitedReturnRewriter : CSharpSyntaxRewriter
+    {
+        public override SyntaxNode? VisitReturnStatement(ReturnStatementSyntax node)
+            => node.Expression is { } value
+                ? node.WithExpression(SyntaxFactory.ParseExpression("await (" + value.ToFullString() + ")"))
+                : node;
     }
 }

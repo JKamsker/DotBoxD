@@ -12,6 +12,7 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         "unaliased local")]
     [InlineData("(e, ctx) => { ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); return e.Distance; }", "must await")]
     [InlineData("(e, ctx) => { var value = ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); return e.Distance; }", "must await")]
+    [InlineData("async (e, ctx) => { return ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); }", "must await")]
     public void A_select_body_that_cannot_run_on_the_server_says_why(string select, string reason)
     {
         var source = HostPrelude.Replace("using System;", "using System;\nusing System.Collections.Generic;") + $$"""
