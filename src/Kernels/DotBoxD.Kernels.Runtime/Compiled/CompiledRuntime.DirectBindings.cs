@@ -36,6 +36,13 @@ public static partial class CompiledRuntime
     public static bool StringEqualsRawCharged(SandboxContext context, SandboxValue left, SandboxValue right)
         => context.ChargedValueEquals((StringValue)left, (StringValue)right);
 
+    /// <summary>
+    /// <paramref name="units"/> consecutive one-unit <see cref="ChargeFuel"/> calls in one: the same fuel total and,
+    /// when the budget runs out, the same reported usage (one past the limit, not the whole amount past it).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void ChargeFuelUnits(SandboxContext context, int units) => context.ChargeFuelUnits(units);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void ChargeFuel64(SandboxContext context, long amount) => context.ChargeFuel(amount);
 

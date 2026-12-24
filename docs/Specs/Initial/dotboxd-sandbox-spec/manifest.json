@@ -119,13 +119,13 @@
     },
     {
       "path": "spec/10-compiled-mode.md",
-      "sha256": "83fb993960d1158c77e22c4a5781066f1a7f8b53426e4b77dd6b85bd07e7218c",
-      "bytes": 9439
+      "sha256": "46b3dc400ad1bb05fcb85ff8793f1d48f6944fc9191d7cd2ba673dd6173e8e95",
+      "bytes": 10543
     },
     {
       "path": "spec/11-generated-code-verifier.md",
-      "sha256": "17f8304555e3617d6780a70494c1ea651a1fe15b56fab7145d22494eb6a78499",
-      "bytes": 8204
+      "sha256": "e2344edfadb60bca4f387517e5ee4be031bc50122887bb30d7ef5358e857c1b8",
+      "bytes": 8970
     },
     {
       "path": "spec/12-resource-limits.md",
@@ -149,7 +149,7 @@
     },
     {
       "path": "spec/16-public-api.md",
-      "sha256": "f460af6af7cd300913e00c19bbd0e74f5d5624a16bddcbb3012345c39f213f1e",
+      "sha256": "3951189529bc35a08aa8d1b5e65e306a202ee5022225318c44c500641d071d56",
       "bytes": 25888
     },
     {

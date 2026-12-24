@@ -1,4 +1,3 @@
-using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox.Values;
 
 namespace DotBoxD.Kernels.Sandbox;
@@ -189,12 +188,15 @@ public sealed record GuidValue(System.Guid Value) : SandboxValue
 
 public sealed record RecordValue : SandboxValue
 {
-    private IReadOnlyList<SandboxValue> _fields;
+    private readonly OwnedSnapshot _fields;
 
     public RecordValue(IReadOnlyList<SandboxValue> Fields)
         => _fields = Snapshot(Fields);
 
     public IReadOnlyList<SandboxValue> Fields { get => _fields; init => _fields = Snapshot(value); }
+
+    /// <summary>The same fields without the interface dispatch, for the runtime's field reads.</summary>
+    internal ReadOnlySpan<SandboxValue> FieldSpan => _fields.Span;
 
     /// <summary>
     /// Constructs a record value over an array the caller has just allocated, fully populated, and will
@@ -207,7 +209,7 @@ public sealed record RecordValue : SandboxValue
         return new(new OwnedSnapshot(fields));
     }
 
-    private static IReadOnlyList<SandboxValue> Snapshot(IReadOnlyList<SandboxValue> fields)
+    private static OwnedSnapshot Snapshot(IReadOnlyList<SandboxValue> fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
         if (fields.Count == 0)
@@ -220,8 +222,9 @@ public sealed record RecordValue : SandboxValue
             return owned;
         }
 
-        var snapshot = ModelCopy.List(fields);
-        return SandboxValueCollectionValidation.RequireList(snapshot, nameof(fields));
+        var snapshot = fields.ToArray();
+        SandboxValueCollectionValidation.RequireArray(snapshot, nameof(fields));
+        return new OwnedSnapshot(snapshot);
     }
 
     private sealed class OwnedSnapshot(SandboxValue[] fields) : IReadOnlyList<SandboxValue>
@@ -229,6 +232,8 @@ public sealed record RecordValue : SandboxValue
         public SandboxValue this[int index] => fields[index];
 
         public int Count => fields.Length;
+
+        public ReadOnlySpan<SandboxValue> Span => fields;
 
         public IEnumerator<SandboxValue> GetEnumerator()
             => ((IEnumerable<SandboxValue>)fields).GetEnumerator();

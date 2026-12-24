@@ -37,9 +37,9 @@ public static partial class CompiledRuntime
 
     private static SandboxValue RecordField(SandboxContext context, SandboxValue record, int index)
     {
-        var fields = AsRecordReadOnly(record).Fields;
-        context.ChargeFuel(SandboxCollectionFuel.Read(fields.Count));
-        if ((uint)index >= (uint)fields.Count)
+        var fields = AsRecordReadOnly(record).FieldSpan;
+        context.ChargeFuel(SandboxCollectionFuel.Read(fields.Length));
+        if ((uint)index >= (uint)fields.Length)
         {
             throw InvalidInput("record field index is out of range");
         }

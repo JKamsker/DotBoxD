@@ -218,7 +218,7 @@ internal sealed class ExpressionEmitter
             return;
         }
 
-        if (PureBindingCallEmitter.TryEmit(call, _il, e => EmitAs(e, StackKind.Boxed)))
+        if (PureBindingCallEmitter.TryEmit(call, _il, EmitAs))
         {
             return;
         }

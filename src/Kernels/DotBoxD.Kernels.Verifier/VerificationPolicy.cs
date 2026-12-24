@@ -50,6 +50,7 @@ public sealed record VerificationPolicy(
             },
             new HashSet<string>(StringComparer.Ordinal) {
                 RuntimeMember("ChargeFuel", $"{SandboxContextName},{Int32Name}", VoidName),
+                RuntimeMember("ChargeFuelUnits", $"{SandboxContextName},{Int32Name}", VoidName),
                 RuntimeMember("ChargeLoopIteration", $"{SandboxContextName},{Int32Name}", VoidName),
                 RuntimeMember("AccumulateLinearI32", $"{SandboxContextName},{Int32Name},{Int32Name},{Int32Name},{Int32Name}", Int32Name),
                 RuntimeMember("CanBulkChargeLoopIterations", $"{SandboxContextName},{Int32Name},{Int32Name}", BooleanName),
@@ -217,6 +218,12 @@ public sealed record VerificationPolicy(
                 RuntimeMember("RecordGetI64Raw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", Int64Name),
                 RuntimeMember("RecordGetF64Raw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", DoubleName),
                 RuntimeMember("RecordGetBoolRaw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", BooleanName),
+                RuntimeMember("RecordGetMetered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", SandboxValueName),
+                RuntimeMember("RecordGetI32Metered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", Int32Name),
+                RuntimeMember("RecordGetI64Metered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", Int64Name),
+                RuntimeMember("RecordGetF64Metered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", DoubleName),
+                RuntimeMember("RecordGetBoolMetered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", BooleanName),
+                RuntimeMember("ListGetMetered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", SandboxValueName),
                 RuntimeMember("CallBinding", $"{SandboxContextName},{StringName},{SandboxValueArrayName}", SandboxValueName),
                 RuntimeMember("CallBinding1", $"{SandboxContextName},{StringName},{SandboxValueName}", SandboxValueName),
                 RuntimeMember("CallBinding2", $"{SandboxContextName},{StringName},{SandboxValueName},{SandboxValueName}", SandboxValueName),
@@ -229,7 +236,7 @@ public sealed record VerificationPolicy(
                 "System.GC", "System.Delegate", "System.IServiceProvider",
                 "System.Linq.Expressions.", "Microsoft.CSharp."
             },
-            RuntimeFacadeIdentityDefaults(), "dotboxd-verifier-13");
+            RuntimeFacadeIdentityDefaults(), "dotboxd-verifier-15");
 
     public bool IsMemberAllowed(string memberSignature)
     {
