@@ -63,7 +63,7 @@ public sealed class ArenaRuntime : IAsyncDisposable
         KernelWiring.RegisterEvents(Server);
         perkRules.Attach(Server, Owners);
 
-        var context = new PluginHostContext(Server, Index, Services, Panels, Limits, Metrics, Gate, Isolation, Owners);
+        var context = new PluginHostContext(Server, Index, Services, Panels, Limits, Metrics, Gate, Isolation, Owners, options.SimulatedPing);
         Plugins = [.. options.EffectivePlugins().Select(p => new PluginSupervisor(
             context,
             new PluginDefinition(p.Name, p.Project, p.DllPath, p.Grants)))];

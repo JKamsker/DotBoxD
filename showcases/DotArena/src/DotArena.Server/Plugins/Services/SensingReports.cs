@@ -14,7 +14,7 @@ internal static class SensingReports
 
     /// <summary>The report with every number in a displayable range, or <see langword="null"/> if it is not usable.</summary>
     public static SensingReport? Sane(SensingReport? report)
-        => report is { Mode: >= SensingModes.PerEntityRpc and <= SensingModes.Pushdown } &&
+        => report is not null && SensingModes.IsKnown(report.Mode) &&
            double.IsFinite(report.ElapsedMs) && report.ElapsedMs >= 0
             ? report with
             {

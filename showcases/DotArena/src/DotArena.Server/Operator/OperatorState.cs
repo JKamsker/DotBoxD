@@ -43,6 +43,7 @@ public sealed class OperatorState(ArenaRuntime runtime)
                 paused = runtime.Gate.IsPaused,
                 pauseReason = runtime.Gate.Reason,
                 isolation = runtime.Isolation.Status,
+                simulatedPingMs = runtime.Options.SimulatedPingMs,
                 entities = Entities(),
                 ticks = runtime.Metrics.Ticks(TimeSpan.FromSeconds(10)),
                 targetTickRate = runtime.World.Config.TickRate,

@@ -40,6 +40,16 @@ public sealed class DotArenaOptions
     public global::DotArena.Server.Plugins.Lifecycle.WorkerIsolationMode WorkerIsolation { get; set; } =
         global::DotArena.Server.Plugins.Lifecycle.WorkerIsolationMode.Required;
 
+    /// <summary>
+    /// Ping to simulate between the host and its plugin workers, in milliseconds (0 to 1000, default 0: the plain
+    /// local pipe). For seeing what round trips cost a plugin that runs on another machine.
+    /// </summary>
+    public int SimulatedPingMs { get; set; }
+
+    internal TimeSpan SimulatedPing => SimulatedPingMs is >= 0 and <= 1000
+        ? TimeSpan.FromMilliseconds(SimulatedPingMs)
+        : throw new InvalidOperationException("DotArena:SimulatedPingMs must be between 0 and 1000.");
+
     public List<PluginOptions> Plugins { get; set; } = [];
 
     public IReadOnlyList<PluginOptions> EffectivePlugins()

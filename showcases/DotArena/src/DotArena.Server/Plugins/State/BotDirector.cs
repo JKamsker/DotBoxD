@@ -55,7 +55,7 @@ public sealed partial class BotDirector(
     }
 
     public void SetMode(int mode)
-        => Volatile.Write(ref _mode, mode is >= SensingModes.PerEntityRpc and <= SensingModes.Pushdown ? mode : SensingModes.Pushdown);
+        => Volatile.Write(ref _mode, SensingModes.IsKnown(mode) ? mode : SensingModes.Pushdown);
 
     public int RegisterBehaviors(string owner, IReadOnlyList<string> behaviors)
     {
@@ -217,8 +217,8 @@ public sealed partial class BotDirector(
 
         var reports = results.Where(r => r is not null).Take(8).ToArray();
         var equal = reports.Select(r => (r.Checksum, r.Selections)).Distinct().Count() == 1;
-        var status = reports.Length < 3
-            ? $"failed: only {reports.Length} of 3 modes completed (see plugin log and faults)"
+        var status = reports.Length < SensingModes.All.Count
+            ? $"failed: only {reports.Length} of {SensingModes.All.Count} modes completed (see plugin log and faults)"
             : equal ? "complete: all modes produced identical selections" : "complete: OUTPUTS DIFFER";
         metrics.LastComparison = new ComparisonResult(id, status, world.Snapshot.Dots.Count, reports, DateTimeOffset.Now);
         metrics.PluginLog.Add($"{owner}: comparison #{id} {status}");

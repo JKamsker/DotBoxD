@@ -88,9 +88,8 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
     {
         var ids = _assignments.Select(a => a.BotId).ToArray();
         var iterations = Math.Clamp(directive.ComparisonIterations, 1, 50);
-        int[] modes = [SensingModes.PerEntityRpc, SensingModes.BatchedRpc, SensingModes.Pushdown];
-        var reports = new List<SensingReport>(modes.Length);
-        foreach (var mode in modes)
+        var reports = new List<SensingReport>(SensingModes.All.Count);
+        foreach (var mode in SensingModes.All)
         {
             try
             {
@@ -109,7 +108,7 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
     private async Task<SensingReport> MeasureAsync(int mode, string[] ids, int iterations, int radius)
     {
         // Warm-up pass (JIT, plan caches, pipe buffers) is excluded from the measurement window.
-        await Sensors.RunAsync(server, mode, ids, radius);
+        await StayWithinFrameLimitAsync(await Sensors.RunAsync(server, mode, ids, radius));
         var elapsed = 0.0;
         var roundTrips = 0;
         SensingPass? last = null;
@@ -118,11 +117,17 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
             last = await Sensors.RunAsync(server, mode, ids, radius);
             elapsed += last.ElapsedMs;
             roundTrips += last.RoundTrips;
+            await StayWithinFrameLimitAsync(last);
         }
 
         return new SensingReport(mode, ids.Length, iterations, roundTrips, elapsed,
             last!.Selections.Count, BotTargeting.Checksum(last.Selections));
     }
+
+    // The host slows down a worker that sends too many frames. Waiting between passes until this one's calls no longer
+    // count against that limit keeps the limit out of the measurement: each pass costs what its calls cost.
+    private static Task StayWithinFrameLimitAsync(SensingPass pass)
+        => Task.Delay(TimeSpan.FromSeconds(1.1 * pass.RoundTrips / PluginWorkerConnection.HostFramesPerSecond));
 
     /// <summary>
     /// Live sensing in the operator's mode. If a pushdown call fails (e.g. a sandbox budget is exhausted), this

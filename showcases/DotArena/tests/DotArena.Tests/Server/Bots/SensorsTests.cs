@@ -1,0 +1,72 @@
+using DotArena.Contracts;
+using DotArena.Contracts.Ipc;
+using DotArena.Plugins.Bots.Sensing;
+
+namespace DotArena.Tests.Server.Bots;
+
+/// <summary>
+/// The sensing modes a worker can run without a server extension select the same targets and count the calls they
+/// make. (Pushdown needs an installed kernel; the smoke run compares all modes.)
+/// </summary>
+public sealed class SensorsTests
+{
+    private const int Radius = 400;
+
+    [Fact]
+    public async Task Direct_modes_select_the_same_targets()
+    {
+        var (world, ids) = await WorldAsync();
+
+        var simple = await Sensors.RunAsync(world, SensingModes.PerEntityRpc, ids, Radius);
+        var tuned = await Sensors.RunAsync(world, SensingModes.TunedPerEntityRpc, ids, Radius);
+        var batched = await Sensors.RunAsync(world, SensingModes.BatchedRpc, ids, Radius);
+
+        Assert.Equal(ids, simple.Selections.Select(s => s.BotId));
+        Assert.Contains(simple.Selections, s => s.TargetId.Length > 0);
+        Assert.Equal(simple.Selections, tuned.Selections);
+        Assert.Equal(simple.Selections, batched.Selections);
+    }
+
+    [Fact]
+    public async Task Tuned_client_reads_each_nearby_dot_once()
+    {
+        var (world, ids) = await WorldAsync();
+
+        var simple = await Sensors.RunAsync(world, SensingModes.PerEntityRpc, ids, Radius);
+        var tuned = await Sensors.RunAsync(world, SensingModes.TunedPerEntityRpc, ids, Radius);
+        var batched = await Sensors.RunAsync(world, SensingModes.BatchedRpc, ids, Radius);
+
+        // Two bots and two others, all in range of each other: three neighbours per bot, four different dots in all.
+        Assert.Equal(2 * (2 + 3), simple.RoundTrips);
+        Assert.Equal((2 * 2) + 4, tuned.RoundTrips);
+        Assert.Equal(1, batched.RoundTrips);
+    }
+
+    [Fact]
+    public async Task Comparison_needs_every_mode()
+    {
+        var fixture = await ServerFixture.CreateAsync(("a", 0, 0, 10));
+        fixture.Bots.RegisterBehaviors("bots", ["hunter"]);
+        var reports = SensingModes.All.Select(mode => new SensingReport(mode, 1, 1, 1, 1, 1, 7)).ToArray();
+
+        fixture.Bots.CompleteComparison("bots", fixture.Bots.RequestComparison(), reports[1..]);
+        Assert.StartsWith("failed", fixture.Metrics.LastComparison!.Status, StringComparison.Ordinal);
+
+        fixture.Bots.CompleteComparison("bots", fixture.Bots.RequestComparison(), reports);
+        Assert.Contains("identical", fixture.Metrics.LastComparison!.Status, StringComparison.Ordinal);
+    }
+
+    /// <summary>Two bots of the "bots" plugin and two other dots, all within <see cref="Radius"/> of each other.</summary>
+    private static async Task<(IArenaWorld World, string[] BotIds)> WorldAsync()
+    {
+        var fixture = await ServerFixture.CreateAsync(("near", 60, 0, 10), ("far", 0, 90, 10));
+        fixture.Bots.SetDesired("hunter", 2);
+        fixture.Bots.RegisterBehaviors("bots", ["hunter"]);
+        await fixture.Harness.StepAsync();
+        var ids = fixture.Bots.Assignments("bots").Select(a => a.BotId).ToArray();
+        fixture.Harness.Place(ids[0], 0, 0, 10);
+        fixture.Harness.Place(ids[1], 120, 90, 10);
+        await fixture.Harness.StepAsync();
+        return (fixture.RpcWorld("bots", ServerFixture.AllPublic), ids);
+    }
+}
