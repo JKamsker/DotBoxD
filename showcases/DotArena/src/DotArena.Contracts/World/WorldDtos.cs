@@ -31,7 +31,7 @@ public sealed record BotIntent(string BotId, int MoveX, int MoveY, string Attack
 
 /// <summary>
 /// The output of the representative bot workload: per bot, the selected attack target and the nearest dot.
-/// All three execution modes (per-entity RPC, batched RPC, pushdown) must produce identical selections.
+/// Every execution mode (see <c>SensingModes</c>) must produce identical selections.
 /// </summary>
 public sealed record BotSelection(
     string BotId,

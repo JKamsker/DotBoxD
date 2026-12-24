@@ -82,6 +82,7 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
             new SensingReport(_directive.Mode, ids.Length, 1, pass.RoundTrips, pass.ElapsedMs, pass.Selections.Count,
                 BotTargeting.Checksum(pass.Selections)),
             ct);
+        await StayWithinFrameLimitAsync(pass, ct);
     }
 
     private async Task CompareAsync(BotDirective directive, CancellationToken ct)
@@ -93,7 +94,7 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
         {
             try
             {
-                reports.Add(await MeasureAsync(mode, ids, iterations, directive.SenseRadius));
+                reports.Add(await MeasureAsync(mode, ids, iterations, directive.SenseRadius, ct));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -105,10 +106,10 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
         await registry.CompleteComparisonAsync(directive.ComparisonId, [.. reports], ct);
     }
 
-    private async Task<SensingReport> MeasureAsync(int mode, string[] ids, int iterations, int radius)
+    private async Task<SensingReport> MeasureAsync(int mode, string[] ids, int iterations, int radius, CancellationToken ct)
     {
         // Warm-up pass (JIT, plan caches, pipe buffers) is excluded from the measurement window.
-        await StayWithinFrameLimitAsync(await Sensors.RunAsync(server, mode, ids, radius));
+        await StayWithinFrameLimitAsync(await Sensors.RunAsync(server, mode, ids, radius), ct);
         var elapsed = 0.0;
         var roundTrips = 0;
         SensingPass? last = null;
@@ -117,21 +118,22 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
             last = await Sensors.RunAsync(server, mode, ids, radius);
             elapsed += last.ElapsedMs;
             roundTrips += last.RoundTrips;
-            await StayWithinFrameLimitAsync(last);
+            await StayWithinFrameLimitAsync(last, ct);
         }
 
         return new SensingReport(mode, ids.Length, iterations, roundTrips, elapsed,
             last!.Selections.Count, BotTargeting.Checksum(last.Selections));
     }
 
-    // The host slows down a worker that sends too many frames. Waiting between passes until this one's calls no longer
-    // count against that limit keeps the limit out of the measurement: each pass costs what its calls cost.
-    private static Task StayWithinFrameLimitAsync(SensingPass pass)
-        => Task.Delay(TimeSpan.FromSeconds(1.1 * pass.RoundTrips / PluginWorkerConnection.HostFramesPerSecond));
+    // The host slows down a worker that sends too many frames, and its answers to pushed events then queue behind its
+    // own calls. The host charges a plugin for that wait and stops one that keeps it up. Waiting until this pass's
+    // calls no longer count against the limit avoids both, and keeps the limit out of a comparison's timings.
+    private static Task StayWithinFrameLimitAsync(SensingPass pass, CancellationToken ct)
+        => Task.Delay(TimeSpan.FromSeconds(1.1 * pass.RoundTrips / PluginWorkerConnection.HostFramesPerSecond), ct);
 
     /// <summary>
     /// Live sensing in the operator's mode. If a pushdown call fails (e.g. a sandbox budget is exhausted), this
-    /// tick falls back to the batched RPC baseline instead of leaving the bots idle.
+    /// tick falls back to the purpose-built batch endpoint instead of leaving the bots idle.
     /// </summary>
     private async Task<SensingPass> SenseWithFallbackAsync(string[] ids, CancellationToken ct)
     {
@@ -141,7 +143,7 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
         }
         catch (Exception ex) when (_directive.Mode == SensingModes.Pushdown && !ct.IsCancellationRequested)
         {
-            await TryLogAsync("bots: pushdown failed (" + ex.Message + "); batched RPC fallback this tick", ct);
+            await TryLogAsync("bots: pushdown failed (" + ex.Message + "); batch endpoint fallback this tick", ct);
             return await Sensors.RunAsync(server, SensingModes.BatchedRpc, ids, _directive.SenseRadius);
         }
     }
