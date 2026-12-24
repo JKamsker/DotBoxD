@@ -69,7 +69,31 @@ public sealed class CapabilityStorageBroker : IDisposable
     {
         ArgumentNullException.ThrowIfNull(context);
         var result = new CapabilityStorageReconcileResult(0, 0, 0);
-        foreach (var root in CapabilityStorageRoots.GetWritableRoots(context.Policy))
+        var roots = CapabilityStorageRoots.GetWritableRoots(context.Policy);
+        var authorizedRoots = new List<string>(roots.Count);
+        CapabilityStorageException? denied = null;
+        foreach (var root in roots)
+        {
+            if (Directory.Exists(root))
+            {
+                try
+                {
+                    CapabilityStorageRoots.EnsureWritable(context, root);
+                    authorizedRoots.Add(root);
+                }
+                catch (CapabilityStorageException ex)
+                {
+                    denied ??= ex;
+                }
+            }
+        }
+
+        if (authorizedRoots.Count == 0 && denied is not null)
+        {
+            throw denied;
+        }
+
+        foreach (var root in authorizedRoots)
         {
             if (!Directory.Exists(root))
             {
@@ -81,6 +105,16 @@ public sealed class CapabilityStorageBroker : IDisposable
             await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                // Recheck after waiting: the grant may expire or be revoked while another
+                // reconciliation or write holds the lock.
+                try
+                {
+                    CapabilityStorageRoots.EnsureWritable(context, root);
+                }
+                catch (CapabilityStorageException)
+                {
+                    continue;
+                }
                 using var scope = PinnedDirectory.Pin(root);
                 EnsureSameRoot(scope, canonical);
                 var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
