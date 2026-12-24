@@ -140,6 +140,16 @@ jobs:
         shell: pwsh
         run: ./eng/scripts/check-docs-smoke.ps1 -Configuration Release -SkipLinkValidation
 
+      # End-to-end DotArena showcase: launches both plugin workers, verifies hooks, pushdown, capability
+      # denials, the execution-mode comparison (identical outputs) and kill/restart/stop lifecycle. Workers run
+      # in the OS sandbox on both systems (Linux uses the cgroup delegated above); the run fails if one does not.
+      - name: DotArena showcase smoke
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          dotnet showcases/DotArena/src/DotArena.Server/bin/Release/net10.0/DotArena.Server.dll --smoke
+          if ($LASTEXITCODE -ne 0) { throw "DotArena smoke failed." }
+
   test:
     name: Test (${{ matrix.os }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.os }}
@@ -175,6 +185,7 @@ jobs:
               tests/DotBoxD.Architecture.Tests/DotBoxD.Architecture.Tests.csproj
               tests/DotBoxD.Plugins.Generated.Tests/DotBoxD.Plugins.Generated.Tests.csproj
               samples/GameServer/Examples.GameServer.Plugin.Tests/Examples.GameServer.Plugin.Tests.csproj
+              showcases/DotArena/tests/DotArena.Tests/DotArena.Tests.csproj
               tools/AgentQueue/tests/AgentQueue.Tests/AgentQueue.Tests.csproj
             prebuild: ''
             filter: ''
@@ -208,6 +219,7 @@ jobs:
               tests/DotBoxD.Architecture.Tests/DotBoxD.Architecture.Tests.csproj
               tests/DotBoxD.Plugins.Generated.Tests/DotBoxD.Plugins.Generated.Tests.csproj
               samples/GameServer/Examples.GameServer.Plugin.Tests/Examples.GameServer.Plugin.Tests.csproj
+              showcases/DotArena/tests/DotArena.Tests/DotArena.Tests.csproj
               tools/AgentQueue/tests/AgentQueue.Tests/AgentQueue.Tests.csproj
             prebuild: ''
             filter: ''
@@ -1139,10 +1151,20 @@ jobs:
           dotnet test tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services coverage test run failed (exit $LASTEXITCODE)." }
-          dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-build --no-restore `
-            --filter "Category!=AllocationMeasurement" `
-            --collect "XPlat Code Coverage" --results-directory artifacts/coverage
-          if ($LASTEXITCODE -ne 0) { throw "Kernels coverage test run failed (exit $LASTEXITCODE)." }
+          # One instrumented Kernels testhost grows to ~15 GB (mostly runtime-generated code and in-memory
+          # assemblies, which a GC heap limit does not reclaim), the whole memory of a hosted runner. Three
+          # processes peak at ~9 GB each; check-coverage.ps1 merges their reports.
+          $kernelsBatches = [ordered] @{
+            "analyzer" = "FullyQualifiedName~DotBoxD.Kernels.Tests.PluginAnalyzer"
+            "plugins" = "FullyQualifiedName~DotBoxD.Kernels.Tests.Plugins.|FullyQualifiedName~DotBoxD.Kernels.Tests.Samples."
+            "rest" = "FullyQualifiedName!~DotBoxD.Kernels.Tests.PluginAnalyzer&FullyQualifiedName!~DotBoxD.Kernels.Tests.Plugins.&FullyQualifiedName!~DotBoxD.Kernels.Tests.Samples."
+          }
+          foreach ($batch in $kernelsBatches.GetEnumerator()) {
+            dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-build --no-restore `
+              --filter "Category!=AllocationMeasurement&($($batch.Value))" `
+              --collect "XPlat Code Coverage" --results-directory artifacts/coverage
+            if ($LASTEXITCODE -ne 0) { throw "Kernels coverage test run ($($batch.Key)) failed (exit $LASTEXITCODE)." }
+          }
           dotnet test tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services generator coverage test run failed (exit $LASTEXITCODE)." }

@@ -91,6 +91,9 @@ public sealed class UiSessionInputCancellationDisposalTests
     {
         public async ValueTask<UiInput> ReadAsync(CancellationToken cancellationToken)
         {
+            // Cancellation runs callbacks newest first. The wait is registered before the callback under test, or its
+            // cancellation would resume this method first and the using below would unregister the callback unrun.
+            var wait = Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             using var registration = cancellationToken.Register(() =>
             {
                 entered.TrySetResult();
@@ -98,7 +101,7 @@ public sealed class UiSessionInputCancellationDisposalTests
                 throw new InvalidOperationException("callback sentinel");
             });
             registered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            await wait;
             throw new InvalidOperationException("Input unexpectedly completed");
         }
         public ValueTask MaterializeAsync(UiPackage package, ImmutableArray<UiPropertyValue> values, CancellationToken cancellationToken)

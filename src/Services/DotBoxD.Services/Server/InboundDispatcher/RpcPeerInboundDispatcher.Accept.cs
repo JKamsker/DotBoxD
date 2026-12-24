@@ -3,7 +3,9 @@ using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer.Inbound;
 using DotBoxD.Services.Protocol;
+using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Streaming.Core;
+using DotBoxD.Services.Streaming.Remote;
 using DotBoxD.Services.Transport;
 
 namespace DotBoxD.Services.Server;
@@ -30,6 +32,12 @@ internal sealed partial class RpcPeerInboundDispatcher
             }
 
             return false;
+        }
+
+        if (inbound.Dispatcher is null && inbound.Request.Streams is { Length: > 0 } unresolved)
+        {
+            // Before the not-found answer, so the caller still tracks the senders that must acknowledge the cancel.
+            await _streams.CancelUnresolvedInboundAsync(unresolved, loopCt).ConfigureAwait(false);
         }
 
         if (_queue is null)
@@ -107,10 +115,7 @@ internal sealed partial class RpcPeerInboundDispatcher
             return false;
         }
 
-        if (!RpcStreamValidation.TryValidateInboundHandles(
-            request.Streams,
-            _maxInboundStreamsPerRequest,
-            out protocolError))
+        if (!TryValidateRequestLimits(request, payload, out protocolError))
         {
             return false;
         }
@@ -122,6 +127,11 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
 
         var dispatcher = _responseBuilder.ResolveDispatcher(request, out var requiresStreamingContext);
+        if (!RpcInboundStreamShape.TryValidate(dispatcher, request.MethodName, request.Streams, out protocolError))
+        {
+            return false;
+        }
+
         var requestCts = CreateRequestCancellationSource(request, requiresStreamingContext);
         if (!TryTrackInboundRequest(messageId, requestCts, out protocolError))
         {
@@ -135,6 +145,25 @@ internal sealed partial class RpcPeerInboundDispatcher
             return false;
         }
 
+        RpcStreamReceiver[]? receivers;
+        try
+        {
+            // A request for an unknown or unavailable service is answered with the usual not-found (or
+            // inbound-rejected) error, so its declared streams are never registered or credited; they are
+            // tombstoned instead (CancelUnresolvedInboundAsync) so an empty or failing source's terminal frame is
+            // no violation.
+            receivers = dispatcher is null
+                ? null
+                : _streams.RegisterInbound(request.Streams, requestCts?.Token ?? CancellationToken.None);
+        }
+        catch (ServiceProtocolException ex)
+        {
+            RemoveTrackedInboundRequest(messageId, requestCts);
+            protocolError = ex.Message;
+            protocolException = ex;
+            return false;
+        }
+
         inbound = new RpcPeerInboundRequest(
             frame,
             request,
@@ -142,21 +171,26 @@ internal sealed partial class RpcPeerInboundDispatcher
             payload,
             requestCts,
             dispatcher,
-            requiresStreamingContext);
-        try
+            requiresStreamingContext,
+            receivers is null ? null : new RpcRequestInboundStreams(_streams, receivers));
+        return true;
+    }
+
+    private bool TryValidateRequestLimits(RpcRequest request, ReadOnlyMemory<byte> payload, out string? protocolError)
+    {
+        // Bound decoded size before any argument (or capability check that needs them) is materialized.
+        if (_maxInboundDecodedElements is { } maxElements &&
+            _serializer is IPayloadElementBudget budget &&
+            !budget.IsWithinElementBudget(payload, maxElements))
         {
-            _streams.RegisterInbound(request.Streams, inbound.CancellationToken);
-        }
-        catch (ServiceProtocolException ex)
-        {
-            RemoveTrackedInboundRequest(messageId, requestCts);
-            inbound = default;
-            protocolError = ex.Message;
-            protocolException = ex;
+            protocolError = "Request arguments exceed the inbound decoded element budget.";
             return false;
         }
 
-        return true;
+        return RpcStreamValidation.TryValidateInboundHandles(
+            request.Streams,
+            _maxInboundStreamsPerRequest,
+            out protocolError);
     }
 
     private CancellationTokenSource? CreateRequestCancellationSource(

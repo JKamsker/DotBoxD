@@ -110,9 +110,9 @@ public static partial class KernelRpcBinaryCodec
     {
         value = kind switch
         {
-            KernelRpcValueKind.List => KernelRpcValue.ListFromOwnedItems(ReadItems(ref reader, depth)),
-            KernelRpcValueKind.Record => KernelRpcValue.RecordFromOwnedFields(ReadItems(ref reader, depth)),
-            KernelRpcValueKind.Map => KernelRpcValue.MapFromOwnedEntries(ReadItems(ref reader, depth)),
+            KernelRpcValueKind.List => KernelRpcValue.ListFromOwnedItems(ReadItems(ref reader, kind, depth)),
+            KernelRpcValueKind.Record => KernelRpcValue.RecordFromOwnedFields(ReadItems(ref reader, kind, depth)),
+            KernelRpcValueKind.Map => KernelRpcValue.MapFromOwnedEntries(ReadItems(ref reader, kind, depth)),
             _ => default
         };
         return value.Kind != default;
@@ -140,7 +140,7 @@ public static partial class KernelRpcBinaryCodec
         return KernelRpcValue.Double(value);
     }
 
-    private static KernelRpcValue[] ReadItems(ref Reader reader, int depth)
+    private static KernelRpcValue[] ReadItems(ref Reader reader, KernelRpcValueKind kind, int depth)
     {
         var nextDepth = depth + 1;
         if (nextDepth > MaxDecodeDepth)
@@ -150,6 +150,7 @@ public static partial class KernelRpcBinaryCodec
 
         var count = reader.ReadLength();
         reader.ReserveItems(count);
+        reader.ChargeCollection(kind, count, nextDepth);
         var values = count == 0 ? Array.Empty<KernelRpcValue>() : new KernelRpcValue[count];
         for (var i = 0; i < count; i++)
         {

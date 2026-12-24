@@ -39,6 +39,11 @@ public sealed class ModuleValidator
 
         var diagnostics = new List<SandboxDiagnostic>();
         StructuralValidator.Validate(module, diagnostics, declaredOpaqueIdTypes);
+        if (diagnostics.Count == 0)
+        {
+            CallDepthValidator.Validate(module, diagnostics);
+        }
+
         CatalogBindingSignatureValidator.ValidateCatalog(bindings, diagnostics);
         if (diagnostics.Count > 0)
         {
@@ -67,6 +72,12 @@ public sealed class ModuleValidator
         catch (SandboxValidationException ex)
         {
             diagnostics.AddRange(ex.Diagnostics);
+            return ModuleValidationResult.Failure(diagnostics);
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            diagnostics.Add(new SandboxDiagnostic(
+                "E-IR-DEPTH", "the module's calls and expressions nest too deeply to validate"));
             return ModuleValidationResult.Failure(diagnostics);
         }
 

@@ -93,7 +93,7 @@ internal sealed class FunctionScope
     {
         if (TryResolve(name, out var existing) && existing != type)
         {
-            diagnostics.Add(new SandboxDiagnostic("E-LOCAL-TYPE", $"local '{name}' changes type from {existing} to {type}", Span: span));
+            diagnostics.Add(new SandboxDiagnostic("E-LOCAL-TYPE", $"local '{name}' changes type from {existing.ToDisplayString()} to {type.ToDisplayString()}", Span: span));
             return;
         }
 

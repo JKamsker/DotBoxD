@@ -92,6 +92,13 @@ internal static class RpcErrors
             _ => RpcErrorTypes.ServiceNotFound,
         };
 
+    /// <summary>
+    /// The exception for an error a remote peer reported. Its text is the peer's, so it is cut like the errors this
+    /// peer sends: an untrusted peer cannot make the host hold, log or trace megabytes of error text.
+    /// </summary>
+    public static RemoteServiceException FromRemote(string? message, string? type, string fallbackMessage)
+        => new(Truncate(message ?? fallbackMessage), Truncate(type ?? "Unknown"));
+
     public static string Truncate(string value)
     {
         if (value.Length <= MaxReflectedValueLength)

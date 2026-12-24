@@ -110,7 +110,12 @@ function Assert-CompletedItemEvidence {
         @{
             Text = "Fuel limits implemented."
             Path = "src/Kernels/DotBoxD.Kernels/Model/Resources.cs"
-            Patterns = @("ChargeFuel", "MaxFuel")
+            Patterns = @("ChargeFuel", "ResourceFuelMeter")
+        },
+        @{
+            Text = "Fuel limits implemented."
+            Path = "src/Kernels/DotBoxD.Kernels/Model/ResourceMeter/ResourceFuelMeter.cs"
+            Patterns = @("TryCharge", "MaxFuel", "fuel exhausted")
         },
         @{
             Text = "Safe error model implemented."

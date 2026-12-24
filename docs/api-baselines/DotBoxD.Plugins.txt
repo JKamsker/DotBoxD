@@ -28,6 +28,7 @@ public bool Register<TEvent>( IPluginEventAdapter<TEvent> adapter, InstalledKern
 public bool ResultLocalTerminal { get; init; }
 public bool Succeeded { get; init; }
 public bool TryGet(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
+public bool TryGet(string? kernelIdNamespace, string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
 public bool TryGetOwned(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
 public bool TryGetProjectedPayloadDecoder<TProjected>( out Func<ReadOnlyMemory<byte>, TProjected>? decoder)
 public bool TryResolveErased(string eventName, out IErasedPluginEventAdapter adapter)
@@ -39,6 +40,7 @@ public class HookStage<TEvent, TCurrent, TContext>
 public class ServerExtensionProxy : DispatchProxy
 public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEvent>
 public class SubscriptionStage<TEvent, TCurrent, TContext>
+public const int MaxKernelIdNamespaceLength = 256
 public const string CapabilityId = "host.message.write"
 public const string SendAction = "send"
 public const string SendBindingId = "host.message.send"
@@ -47,6 +49,7 @@ public delegate ValueTask<byte[]> RemoteLocalResultRequest( string subscriptionI
 public Delegate? ProjectedPayloadDecoder { get; }
 public DotBoxD.Capabilities.CapabilitySession? CapabilitySession { get; }
 public DotBoxD.Capabilities.CapabilitySession? CapabilitySession => _executionOptions.CapabilitySession
+public DotBoxD.Plugins.Kernel.InstalledKernel? Kernel { get; init; }
 public double DoubleValue { get; }
 public double ReadDouble()
 public enum IndexPredicateOperator
@@ -94,6 +97,7 @@ public Exception? LastAsyncUpdateError => _pendingLiveUpdates.LastError
 public Exception? LastAsyncUpdateError => Kernel.LastAsyncUpdateError
 public ExecutionMode ActualMode { get; init; }
 public ExecutionMode RequestedMode { get; init; }
+public Func<Kernel.InstalledKernel, bool>? KernelFilter { get; init; }
 public Func<KernelWireTerminal, KernelWireTerminal>? ClassifyOverride { get; init; }
 public Guid ReadGuid()
 public HookPipeline<TEvent, HookContext> On<TEvent>()
@@ -163,15 +167,19 @@ public IDisposable RegisterResult<TContext, TResult>( string subscriptionId, Fun
 public IDisposable RegisterResult<TContext, TResult>( string subscriptionId, Func<TContext, HookContext, TResult> handler) where TResult : struct, IHookResult
 public IEnumerator<InstalledKernel> GetEnumerator() => Snapshot().GetEnumerator()
 public InstalledKernel Get(string pluginId)
+public InstalledKernel Get(string? kernelIdNamespace, string pluginId)
 public InstalledKernel Kernel { get; }
 public int DegreeOfParallelism => _kernels.Length
 public int Int32Value { get; }
 public int ItemCount => (_items ?? EmptyItems).Length
+public int MaxInFlight { get; }
 public int Priority { get; init; }
 public int ReadInt32()
 public int ReadListHeader()
 public int ReadMapHeader()
 public int ReadRecordHeader()
+public int? MaxInstallAttempts { get; init; }
+public int? MaxOwnedKernels { get; init; }
 public interface IErasedPluginEventAdapter
 public interface ILiveSetting
 public interface IServerExtensionClientRegistry :
@@ -193,6 +201,7 @@ public IRFunc<TInput, bool> Filter( Func<IRExpressionBuilder, Expression> build,
 public IRFunc<TInput, TContext, bool> FilterWithContext<TContext>( Func<IRExpressionBuilder, Expression> build, IEnumerable<string>? requiredCapabilities = null, IEnumerable<string>? effects = null)
 public IRFunc<TInput, TContext, TOutput> ProjectionWithContext<TContext, TOutput>( Func<IRExpressionBuilder, Expression> build, IEnumerable<string>? requiredCapabilities = null, IEnumerable<string>? effects = null)
 public IRFunc<TInput, TOutput> Projection<TOutput>( Func<IRExpressionBuilder, Expression> build, IEnumerable<string>? requiredCapabilities = null, IEnumerable<string>? effects = null)
+public KernelExecutionUsage Usage { get; }
 public KernelRegistry Kernels { get; }
 public KernelRpcPayloadReader(ReadOnlySpan<byte> payload)
 public KernelRpcValue GetItem(int index)
@@ -227,9 +236,12 @@ public PluginExecutionObservation? LastExecution => _executionObserver.Last
 public PluginManifest Manifest { get; }
 public PluginPackage Package { get; }
 public PluginServer RegisterEventAdapter<TEvent>(IPluginEventAdapter<TEvent> adapter)
+public PluginSession CreateSession( DotBoxD.Capabilities.CapabilitySession capabilitySession, PluginSessionOptions options)
 public PluginSession CreateSession()
 public PluginSession CreateSession(DotBoxD.Capabilities.CapabilitySession capabilitySession)
+public PluginSession CreateSession(PluginSessionOptions options)
 public readonly record struct EventIndexStats(long Considered, long Prefiltered, long Dispatched)
+public readonly record struct KernelExecutionUsage(long Executions, long Failures, TimeSpan ExecutionTime)
 public readonly record struct KernelWireTerminal( KernelWireKind Kind, string? CallbackSubscriptionId, Type? ResultType, int Priority)
 public readonly record struct WireCallbacks(RemoteLocalPush? LocalPush, RemoteLocalResultRequest? LocalResult)
 public readonly record struct WireResult(Type EventType, string EventName, KernelWireTerminal Terminal)
@@ -512,6 +524,7 @@ public sealed class LiveContext<T> where T : class
 public sealed class LiveSettingStore
 public sealed class LiveValue<T> : ICoercibleLiveSetting
 public sealed class PluginEventAdapterRegistry
+public sealed class PluginSessionOptions
 public sealed class RemoteHookRegistry
 public sealed class RemoteLocalHandlerRegistry
 public sealed class RemoteSubscriptionPipeline<TEvent, TContext>
@@ -520,6 +533,7 @@ public sealed class RemoteSubscriptionRegistry
 public sealed class RemoteSubscriptionStage<TEvent, TCurrent, TContext>
 public sealed class RemoteSubscriptionStage<TEvent, TCurrent>
 public sealed class ResultHookDispatchOptions<TResult> where TResult : struct, IHookResult
+public sealed class SubscriptionOverflowException : Exception
 public sealed class SubscriptionRegistry
 public sealed class TypedInstalledKernel<TSettings> where TSettings : class
 public sealed partial class EventIndexRegistry
@@ -580,6 +594,7 @@ public static KernelRpcValue Map(KernelRpcValue[] entries)
 public static KernelRpcValue Record(KernelRpcValue[] fields)
 public static KernelRpcValue String(string value)
 public static KernelRpcValue Unit()
+public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload, ResourceLimits limits)
 public static KernelRpcValue[] DecodeArguments(ReadOnlyMemory<byte> payload)
 public static object? FromSandboxValue(SandboxValue value, Type type)
 public static partial class KernelRpcBinaryCodec
@@ -588,7 +603,8 @@ public static PluginPackage Create( PluginManifest manifest, SandboxModule modul
 public static PluginPackage Import(string json)
 public static PluginPackage Resolve(Type kernelType)
 public static PluginPackage Resolve<TKernel>() where TKernel : class => Resolve(typeof(TKernel))
-public static PluginServer Create( IPluginMessageSink? messages = null, Action<SandboxHostBuilder>? configureHost = null, SandboxPolicy? defaultPolicy = null, ExecutionMode executionMode = ExecutionMode.Auto, Action<SubscriptionDeliveryFault>? onSubscriptionFault = null, Action<ResultHookFault>? onResultHookFault = null)
+public static PluginServer Create( IPluginMessageSink? messages = null, Action<SandboxHostBuilder>? configureHost = null, SandboxPolicy? defaultPolicy = null, ExecutionMode executionMode = ExecutionMode.Auto, Action<SubscriptionDeliveryFault>? onSubscriptionFault = null, Action<ResultHookFault>? onResultHookFault = null, PluginSessionOptions? sessionOptions = null)
+public static PluginServer Create( IPluginMessageSink? messages, Action<SandboxHostBuilder>? configureHost, SandboxPolicy? defaultPolicy, ExecutionMode executionMode, Action<SubscriptionDeliveryFault>? onSubscriptionFault, Action<ResultHookFault>? onResultHookFault)
 public static PluginServer Create( IPluginMessageSink? messages, Action<SandboxHostBuilder>? configureHost, SandboxPolicy? defaultPolicy, ExecutionMode executionMode, Action<SubscriptionDeliveryFault>? onSubscriptionFault)
 public static ResultHookDispatchOptions<TResult> Default { get; } = new()
 public static ResultHookDispatchOptions<TResult> FailClosedAfter(TimeSpan timeout, TResult result)
@@ -625,12 +641,18 @@ public string? ArtifactHash { get; init; }
 public string? CacheKey { get; init; }
 public string? CallbackSubscriptionId => LocalTerminalIdentity.CallbackSubscriptionId(this)
 public string? CallbackSubscriptionId => Package.CallbackSubscriptionId
+public string? KernelIdNamespace { get; }
+public string? KernelIdNamespace { get; init; }
+public string? KernelIdNamespace => (_ownerId as PluginSession)?.KernelIdNamespace
 public string? MaterializationStatus { get; init; }
 public string? ProjectedType { get; init; }
 public string? ResultType { get; init; }
 public string? RpcEntrypoint { get; init; }
 public string? RuntimeForm { get; init; }
 public SubscriptionDeliveryStage Stage { get; init; }
+public SubscriptionOverflowException()
+public SubscriptionOverflowException(string message, Exception innerException)
+public SubscriptionOverflowException(string message)
 public SubscriptionPipeline<TEvent, HookContext> On<TEvent>()
 public SubscriptionPipeline<TEvent, HookContext> On<TEvent>(IPluginEventAdapter<TEvent> adapter)
 public SubscriptionPipeline<TEvent, TContext> InvokeHostHandler(Action<TEvent, TContext> handler)
@@ -677,10 +699,12 @@ public T As<T>() where T : class => LiveContextProxy<T>.Create(this)
 public T Get<T>(string name)
 public T Value { get; }
 public T Value { get; set; }
+public TimeSpan LocalPushTimeout { get; init; }
 public TimeSpan RemoteHandlerTimeout { get; init; } = TimeSpan.FromSeconds(30)
 public TResult? RemoteTimeoutResult { get; init; }
 public TService ServerExtension<TService>() where TService : class
 public TSettings Value { get; }
+public Type EventType { get; }
 public Type EventType { get; init; }
 public TypedInstalledKernel<TSettings> As<TSettings>() where TSettings : class => new(this)
 public TypedInstalledKernel<TState> Get<TState>(string pluginId) where TState : class

@@ -29,20 +29,29 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
     private readonly InMemoryAuditSink _destination;
     private readonly BindingDescriptor _descriptor;
     private readonly BindingAuditInvocationFlowNode? _previous;
+    private readonly bool _flowsAmbiently;
     private ulong _failureEvidence;
     private bool _hasSuccessEvidence;
     private bool _sealed;
 
+    // flowsAmbiently: whether the invocation becomes the flow's SandboxContext.Audit. Callers pass false only for
+    // framework invokers that write the call's audit through this sink, handed to them explicitly: the sink then
+    // still owns that audit and suppresses its late writes, without the per-call AsyncLocal update.
     internal BindingAuditInvocationSink(
         SandboxContext context,
         InMemoryAuditSink destination,
-        BindingDescriptor descriptor)
+        BindingDescriptor descriptor,
+        bool flowsAmbiently = true)
     {
         _context = context;
         _destination = destination;
         _descriptor = descriptor;
-        _previous = CurrentInvocation.Value;
-        CurrentInvocation.Value = this;
+        _flowsAmbiently = flowsAmbiently;
+        if (flowsAmbiently)
+        {
+            _previous = CurrentInvocation.Value;
+            CurrentInvocation.Value = this;
+        }
     }
 
     internal override BindingAuditInvocationSink Invocation => this;
@@ -51,7 +60,10 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
     public long EventsWritten => _destination.EventsWritten;
 
     public void Write(SandboxAuditEvent auditEvent)
-        => _destination.WriteBindingInvocation(this, auditEvent);
+        => _destination.WriteBindingInvocation(this, auditEvent, owned: false);
+
+    internal void WriteOwned(SandboxAuditEvent auditEvent)
+        => _destination.WriteBindingInvocation(this, auditEvent, owned: true);
 
     public bool HasBindingAuditSince(
         BindingDescriptor descriptor,
@@ -86,11 +98,22 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
     internal bool TrySealSuccess()
         => _destination.TrySealBindingInvocationSuccess(this);
 
+    /// <summary>
+    /// <see cref="TrySealSuccess"/> without the destination's lock, for an invocation that does not flow ambiently and
+    /// whose invoker has completed: that invoker was the only writer that ever held this sink, and it is done.
+    /// </summary>
+    internal bool TrySealCompletedCall() => TrySealSuccessUnderLock();
+
     internal void EnsureFailure(SandboxErrorCode errorCode)
         => _destination.EnsureBindingInvocationFailure(this, errorCode);
 
     internal void Exit()
     {
+        if (!_flowsAmbiently)
+        {
+            return;
+        }
+
         var current = CurrentInvocation.Value;
         if (current is null)
         {
@@ -202,6 +225,12 @@ internal readonly struct BindingAuditInvocation(
 {
     internal long Checkpoint { get; } = checkpoint;
     internal BindingAuditInvocationSink? Sink { get; } = sink;
+
+    /// <summary>
+    /// The sink a binding writes this call's audit to: the invocation itself, or the context's sink when the
+    /// invocation needs no wrapper (no required audit, or a custom sink with its own checkpoint contract).
+    /// </summary>
+    internal IAuditSink AuditSink(SandboxContext context) => Sink ?? context.Audit;
 
     public void Dispose() => Sink?.Exit();
 }

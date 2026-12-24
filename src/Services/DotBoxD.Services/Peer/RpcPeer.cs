@@ -28,6 +28,9 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
     private void CloseOnRevocation()
         => _ = Task.Run(async () => await DisposeAsync().ConfigureAwait(false));
 
+    // A remote that is not reading has, in effect, gone away: drop the connection off the sending thread.
+    private void DropStalledConnection() => _ = Task.Run(_readLoopRunner.DropStalledRemoteAsync);
+
     private readonly IRpcChannel _channel;
     private readonly RpcPeerInboundDispatcher _inbound;
     private readonly RpcPeerOutboundInvoker _outbound;
@@ -51,28 +54,17 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
         _sessionRevocation = options.InboundCapabilitySession?.RevocationToken ?? default;
         _policyRevocation = options.InboundCapabilityPolicy?.RevocationToken ?? default;
         _channel = channel;
-        _sender = new RpcPeerSender(channel, () => Volatile.Read(ref _closed) != 0);
-        var validatedFrameSender = _sender.ValidatedFrameSender;
-        _streams = validatedFrameSender is null
-            ? new RpcStreamManager(
-                serializer,
-                _sender.SendAsync,
-                options.ExceptionTransformer,
-                _sender.SendFrameValueAsync,
-                options.MaxInboundStreamsPerPeer)
-            : new RpcStreamManager(
-                serializer,
-                _sender.SendAsync,
-                options.ExceptionTransformer,
-                validatedFrameSender,
-                options.MaxInboundStreamsPerPeer);
+        var protocolErrors = new Inbound.RpcPeerProtocolViolationGate(options.MaxProtocolErrorsPerSecond, RaiseProtocolError);
+        _sender = new RpcPeerSender(
+            channel, () => Volatile.Read(ref _closed) != 0, options.MaxPendingOutboundFrames, DropStalledConnection);
+        _streams = RpcStreamManager.ForPeer(serializer, _sender, options);
         _inbound = new RpcPeerInboundDispatcher(
             serializer,
             options,
             _streams,
             _sender.SendAsync,
             _sender.SendFrameValueAsync,
-            RaiseProtocolError,
+            protocolErrors.Report,
             RaiseDispatchError);
         _outbound = new RpcPeerOutboundInvoker(
             serializer,
@@ -81,7 +73,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
             _sender.SendAsync,
             _sender.SendFrameValueAsync,
             _streams);
-        var frameProcessor = new RpcPeerFrameProcessor(_inbound, _outbound, _streams, RaiseProtocolError);
+        var frameProcessor = new RpcPeerFrameProcessor(_inbound, _outbound, _streams, protocolErrors);
         _readLoopRunner = new RpcPeerReadLoop(
             channel,
             _inbound,
@@ -108,15 +100,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
             throw new ArgumentNullException(nameof(serializer));
         }
 
-        options ??= new RpcPeerOptions();
-        if (channel is IAuthenticatedRpcChannel { AuthenticatedSession: { } authenticated } &&
-            options.InboundCapabilitySession is { } session && !Equals(authenticated, session))
-        {
-            throw new ArgumentException(
-                "The peer options capability session differs from the session the channel was authenticated for.",
-                nameof(options));
-        }
-
+        options = (options ?? new RpcPeerOptions()).ValidateFor(channel, serializer);
         return new RpcPeer(channel, serializer, options);
     }
 
@@ -134,6 +118,12 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
 
     /// <summary>Test seam: whether disposal has begun.</summary>
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    /// <summary>Test seam: bytes reserved against <see cref="RpcPeerOptions.MaxInboundStreamBufferedBytes"/>.</summary>
+    internal long InboundStreamReservedBytes => _streams.InboundStreamReservedBytes;
+
+    /// <summary>Test seam: inbound streams tombstoned while their sender's terminal frame is still owed.</summary>
+    internal int CanceledInboundStreamCount => _streams.CanceledInboundCount;
 
     /// <summary>
     /// Lets an owning host observe disposal, including a local dispose that intentionally does not

@@ -10,4 +10,6 @@ internal sealed class ExecutionPlanEntrypointMetadata(
     public bool HasAsyncBinding { get; } = hasAsyncBinding;
 
     public bool HasHostBinding { get; } = hasHostBinding;
+
+    public AsyncBindingCompletionHistory AsyncBindingCompletions { get; } = new();
 }

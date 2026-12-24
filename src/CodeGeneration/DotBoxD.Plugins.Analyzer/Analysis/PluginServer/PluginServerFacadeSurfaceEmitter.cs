@@ -44,7 +44,23 @@ internal static class PluginServerFacadeSurfaceEmitter
             "    ",
             "Wire client used by generated server extension clients to invoke installed server-side extension kernels.");
         builder.AppendLine("    public global::DotBoxD.Abstractions.IServerExtensionWireClient WireClient => RequireFacade();");
+        AppendConnectionDocumentation(builder, "    ");
+        builder.Append("    public ").Append(model.ControlServiceType).AppendLine(" ControlPlane => RequireControl();");
+        AppendSessionDocumentation(builder, "    ");
+        builder.AppendLine("    public global::DotBoxD.Services.Peer.RpcPeerSession? Connection { get { ThrowIfDisposed(); return _session; } }");
     }
+
+    private static void AppendConnectionDocumentation(StringBuilder builder, string indent)
+        => PluginServerXmlDocumentation.AppendSummary(
+            builder,
+            indent,
+            "The typed control-plane proxy this facade drives. Plugins may call their own control-service methods on it; it shares the connection of the world proxy. Available after StartAsync.");
+
+    private static void AppendSessionDocumentation(StringBuilder builder, string indent)
+        => PluginServerXmlDocumentation.AppendSummary(
+            builder,
+            indent,
+            "The RPC session this facade connected in StartAsync. Use it to reach further [RpcService] contracts the host provides on the same connection, or to observe Peer.Disconnected. Null before StartAsync and when the facade was built over a caller-supplied control proxy, whose connection the caller owns.");
 
     public static void AppendServerInterface(StringBuilder builder, PluginServerFacadeModel model)
     {
@@ -81,6 +97,10 @@ internal static class PluginServerFacadeSurfaceEmitter
             "    ",
             "Wire client used by generated server extension clients to invoke installed server-side extension kernels.");
         builder.AppendLine("    global::DotBoxD.Abstractions.IServerExtensionWireClient WireClient { get; }");
+        AppendConnectionDocumentation(builder, "    ");
+        builder.Append("    ").Append(model.ControlServiceType).AppendLine(" ControlPlane { get; }");
+        AppendSessionDocumentation(builder, "    ");
+        builder.AppendLine("    global::DotBoxD.Services.Peer.RpcPeerSession? Connection { get; }");
         PluginServerXmlDocumentation.AppendSummary(
             builder,
             "    ",

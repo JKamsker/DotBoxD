@@ -11,7 +11,8 @@ public sealed class ResourceMeterHostCallTrackerTests
     public void Construction_without_limited_host_calls_allocates_only_the_meter()
     {
         const int iterations = 100_000;
-        const int expectedBytesPerMeter = 128;
+        // Includes the deadline's coarse-clock window (8 B) that lets most deadline checks skip the precise clock.
+        const int expectedBytesPerMeter = 136;
         var limits = new ResourceLimits();
 
         for (var i = 0; i < 20_000; i++)

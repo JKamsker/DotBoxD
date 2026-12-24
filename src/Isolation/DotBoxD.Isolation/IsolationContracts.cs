@@ -26,6 +26,29 @@ public sealed record IsolationProfile(
 
     public TimeSpan EffectiveMaxCpuTime => MaxCpuTime ?? TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// CPUs the worker may use at once, for example 0.5 or 2. The OS enforces it whatever the worker does with its
+    /// threads and priorities: a cgroup CPU quota on Linux (which needs the cpu controller in the delegated parent)
+    /// and a Job Object hard rate cap on Windows, as a share of all the machine's processors (it fails to launch
+    /// where Dynamic Fair Share Scheduling forbids rate control). <see langword="null"/> leaves the rate
+    /// unbounded, so a worker that spins every thread, at whatever priority it gives them, competes with the host
+    /// for every core; only <see cref="MaxCpuTime"/> then ends it.
+    /// </summary>
+    public double? MaxCpus { get; init; }
+
+    /// <summary>
+    /// Bytes the worker may store in the sandbox's own scratch space, which is all the writable storage it has
+    /// besides <see cref="AllowedWritePaths"/> (those are the host's to bound). On Linux that is <c>/tmp</c>, a
+    /// tmpfs of this size (rounded down to whole pages, read-only and empty when that leaves nothing) that also
+    /// counts toward <see cref="MaxMemoryBytes"/>. On Windows it is the AppContainer's data folder (the worker's
+    /// <c>TEMP</c>, <c>LOCALAPPDATA</c> and <c>APPDATA</c>): 0 takes away the worker's write access to it, and a
+    /// positive cap is refused, because Windows gives a host without administrator rights no way to bound a
+    /// folder's size that a hostile worker cannot evade. A launch fails if the cap cannot be applied.
+    /// <see langword="null"/> keeps each backend's default: a 16 MiB tmpfs on Linux and a writable, unbounded
+    /// folder on Windows.
+    /// </summary>
+    public long? MaxScratchBytes { get; init; }
+
     public TimeSpan EffectiveMaxLifetime => MaxLifetime ?? TimeSpan.FromMinutes(5);
 
     private static IReadOnlyList<string> SnapshotPaths(IReadOnlyList<string>? paths)

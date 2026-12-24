@@ -6,7 +6,8 @@ namespace DotBoxD.Isolation;
 
 /// <summary>
 /// Windows backend: a Less Privileged AppContainer (by default) with ACL leases, an inherited-handle
-/// allowlist, a private desktop and a Job Object for process, memory, CPU and UI limits.
+/// allowlist, a private desktop, a Job Object for process, memory, CPU and UI limits, and (for a
+/// zero <see cref="IsolationProfile.MaxScratchBytes"/>) a read-only AppContainer data folder.
 /// </summary>
 [SupportedOSPlatform("windows10.0.16299")]
 public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
@@ -26,10 +27,13 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
 
     public WindowsAppContainerOptions Options { get; }
 
-    /// <summary>Windows workers always run without network capabilities, so network access cannot be opted into.</summary>
+    /// <summary>
+    /// Windows workers always run without network capabilities, so network access cannot be opted into, and a
+    /// positive <see cref="IsolationProfile.MaxScratchBytes"/> cannot be enforced (only 0 can).
+    /// </summary>
     public bool IsSupported(IsolationProfile profile)
         => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299) &&
-           profile is { RequireNetworkIsolation: true };
+           profile is { RequireNetworkIsolation: true, MaxScratchBytes: not > 0 };
 
     public ValueTask<WorkerProcess> LaunchAsync(
         WorkerLaunchRequest request,
@@ -43,6 +47,11 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
         {
             throw new WorkerIsolationUnavailableException(
                 "The Windows AppContainer backend always isolates the network; RequireNetworkIsolation=false is not supported.");
+        }
+
+        if (profile.MaxScratchBytes > 0)
+        {
+            throw new WorkerIsolationUnavailableException(WindowsLaunchValidation.PositiveScratchCapMessage);
         }
 
         if (!IsSupported(profile))
@@ -101,6 +110,7 @@ public sealed class WindowsAppContainerBackend : IWorkerIsolationBackend
             var context = new WindowsLeaseContext(
                 Options, stateDirectory, name, WindowsProtectedPaths.Create(stateDirectory), journal);
             acls = WindowsAclLease.Create(profile, appContainer.Sid, context);
+            WindowsScratchFolder.Apply(profile, appContainer, Options.MaxTreeEntries);
             job = WindowsJobObject.Create(profile);
             desktop = Options.UsePrivateDesktop ? WindowsDesktop.Create(appContainer.Sid) : null;
             resources = new WindowsWorkerResources(appContainer, journal, acls, job, desktop);

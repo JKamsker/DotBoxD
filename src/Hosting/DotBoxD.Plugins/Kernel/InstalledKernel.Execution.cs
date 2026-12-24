@@ -9,6 +9,51 @@ namespace DotBoxD.Plugins.Kernel;
 public sealed partial class InstalledKernel
 {
     private CompiledNoAuditRunState? _preparedValueState;
+    private IDisposable? _compiledPin;
+
+    // The host's compiled-code caches are shared and bounded. An installed kernel owns its compiled
+    // executables for its lifetime instead, so other kernels' working sets cannot evict them (forcing a
+    // recompile on this kernel's event path, charged to this kernel); revocation/uninstall releases them.
+    private void PinCompiledExecutables()
+    {
+        if (_executionMode == ExecutionMode.Interpreted)
+        {
+            return;
+        }
+
+        _compiledPin = _host.PinCompiled(_plan);
+        RegisterRevocationCallback(static kernel => Interlocked.Exchange(ref kernel._compiledPin, null)?.Dispose());
+    }
+
+    /// <summary>
+    /// Compiles the kernel's runnable entrypoints during install (Compiled and Auto modes) so the cost is
+    /// paid by the installer, off the event path, and no run ever waits for a compile against its wall-time
+    /// budget. Compile failures are remembered and surface on the first run that needs the entrypoint.
+    /// The host's execution mode always applies; the manifest's declared mode is informational only.
+    /// </summary>
+    internal async ValueTask PrecompileAsync(CancellationToken cancellationToken)
+    {
+        await _host.PrecompilePinnedAsync(_plan, _entrypoints.ShouldHandle, _executionMode, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(_entrypoints.Handle, _entrypoints.ShouldHandle, StringComparison.Ordinal))
+        {
+            await _host.PrecompilePinnedAsync(_plan, _entrypoints.Handle, _executionMode, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (Manifest.RpcEntrypoint is { } rpc &&
+            !string.Equals(rpc, _entrypoints.ShouldHandle, StringComparison.Ordinal) &&
+            !string.Equals(rpc, _entrypoints.Handle, StringComparison.Ordinal))
+        {
+            await _host.PrecompilePinnedAsync(_plan, rpc, _executionMode, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal bool HoldsCompiledPin => Volatile.Read(ref _compiledPin) is not null;
+
+    internal bool IsCompiledPlanPinned => _host.IsCompiledPinned(_plan);
+
+    internal long HostCompiledMaterializationCount => _host.CompiledMaterializationCount;
 
     // The sandbox execution scope ends before a projected payload is handed to the transport.
     internal PluginExecutionCancellation BeginCallback(string eventName, CancellationToken caller)
@@ -55,6 +100,7 @@ public sealed partial class InstalledKernel
             cancellationToken,
             _revocation.Token);
         var reusableNoAuditState = ReusableNoAuditState(entrypoint);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var result = await _host.ExecutePreparedValueInProcessAsync(
                 _plan,
                 entrypoint,
@@ -63,6 +109,7 @@ public sealed partial class InstalledKernel
                 executionCancellation.Token,
                 reusableNoAuditState)
             .ConfigureAwait(false);
+        RecordUsage(started, result.Succeeded);
         var isRevoked = IsRevoked;
         var cancellationCallbackFailed = await RevocationCancellationCallbackFailedAsync(isRevoked).ConfigureAwait(false);
         var terminalResult = isRevoked && !cancellationCallbackFailed ? WithRevokedError(result) : result;

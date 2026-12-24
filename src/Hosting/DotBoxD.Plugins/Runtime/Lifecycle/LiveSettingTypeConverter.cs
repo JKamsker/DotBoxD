@@ -173,6 +173,19 @@ internal static class LiveSettingTypeConverter
         }
     }
 
+    // Live strings are copied into every run's input, so bound them by the kernel policy at update time
+    // rather than letting an oversized value fail (or allocate) on each event.
+    public static void ValidateValue(LiveSettingDefinition definition, object? value, int maxStringLength)
+    {
+        ValidateRangeValue(definition, value);
+        if (value is string text && text.Length > maxStringLength)
+        {
+            throw new SandboxValidationException([
+                new SandboxDiagnostic("DBXK023", $"Live setting '{definition.Name}' exceeds the maximum string length.")
+            ]);
+        }
+    }
+
     public static void ValidateRangeValue(LiveSettingDefinition definition, object? value)
     {
         ValidateRangeDefinition(definition);

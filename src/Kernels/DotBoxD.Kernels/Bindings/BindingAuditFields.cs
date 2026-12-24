@@ -14,12 +14,7 @@ public static class BindingAuditFields
         ArgumentNullException.ThrowIfNull(moduleHash);
         ArgumentNullException.ThrowIfNull(policyHash);
 
-        // Reserve capacity for the two base fields, the optional byte fields, and the
-        // module/policy hashes so the final dictionary is built once with no intermediate copy.
-        var fields = BuildBaseFields(resourceKind, startedAt, deterministic, bytesRead, bytesWritten, extraCapacity: 2);
-        fields["moduleHash"] = moduleHash;
-        fields["policyHash"] = policyHash;
-        return fields;
+        return CreateMap(resourceKind, startedAt, deterministic, bytesRead, bytesWritten, moduleHash, policyHash);
     }
 
     public static IReadOnlyDictionary<string, string> Create(
@@ -28,7 +23,33 @@ public static class BindingAuditFields
         bool deterministic = false,
         long? bytesRead = null,
         long? bytesWritten = null)
-        => BuildBaseFields(resourceKind, startedAt, deterministic, bytesRead, bytesWritten, extraCapacity: 0);
+        => CreateMap(resourceKind, startedAt, deterministic, bytesRead, bytesWritten, moduleHash: null, policyHash: null);
+
+    // One immutable object per audit event instead of a dictionary that SandboxAuditEvent would copy again.
+    private static BindingAuditFieldMap CreateMap(
+        string resourceKind,
+        DateTimeOffset startedAt,
+        bool deterministic,
+        long? bytesRead,
+        long? bytesWritten,
+        string? moduleHash,
+        string? policyHash)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceKind);
+        RequireNonNegativeBytes(bytesRead, "bytesRead");
+        RequireNonNegativeBytes(bytesWritten, "bytesWritten");
+        var durationMs = deterministic ? 0 : ElapsedMs(startedAt);
+        return new BindingAuditFieldMap(
+            resourceKind, durationMs, deterministic, bytesRead, bytesWritten, moduleHash, policyHash);
+    }
+
+    private static void RequireNonNegativeBytes(long? bytes, string key)
+    {
+        if (bytes is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(bytes.Value, key);
+        }
+    }
 
     internal static Dictionary<string, string> CreateMutable(
         string resourceKind,
@@ -85,9 +106,8 @@ public static class BindingAuditFields
     }
 
     private static string DurationMs(DateTimeOffset startedAt)
-    {
-        var elapsed = DateTimeOffset.UtcNow - startedAt;
-        var milliseconds = Math.Max(0, elapsed.TotalMilliseconds);
-        return milliseconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
-    }
+        => ElapsedMs(startedAt).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static double ElapsedMs(DateTimeOffset startedAt)
+        => Math.Max(0, (DateTimeOffset.UtcNow - startedAt).TotalMilliseconds);
 }

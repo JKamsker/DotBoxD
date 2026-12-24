@@ -28,10 +28,13 @@ internal static class LinuxWorkerFilter
         "open_by_handle_at", "name_to_handle_at", "syslog", "personality", "kexec_load",
         "kexec_file_load", "init_module", "finit_module", "delete_module", "acct", "quotactl",
         "quotactl_fd", "swapon", "swapoff", "reboot", "lookup_dcookie",
+        // Kernel objects counted against the host account's per-user quotas, not the worker's cgroup: a worker
+        // holding a few hundred of them would leave the host user none (file watchers, message queues).
+        "inotify_init1", "fanotify_init", "mq_open",
     ];
 
     // Calls that exist only on x64.
-    private static readonly string[] DeniedX64 = ["fork", "vfork", "modify_ldt", "iopl", "ioperm", "uselib"];
+    private static readonly string[] DeniedX64 = ["fork", "vfork", "modify_ldt", "iopl", "ioperm", "uselib", "inotify_init"];
 
     // Newer calls share one number on x64 and arm64. Older libseccomp builds may not know their names.
     private static readonly Dictionary<string, int> UnifiedNumbers = new(StringComparer.Ordinal)

@@ -26,6 +26,8 @@ internal sealed partial class RpcPeerInboundDispatcher
     private readonly bool _disableInboundRequestCancellation;
     private readonly int _maxInboundStreamsPerRequest;
     private readonly int _maxResponseStreams;
+    private readonly TimeSpan _inboundDrainTimeout;
+    private readonly long? _maxInboundDecodedElements;
     private readonly RpcPeerInboundRequestQueue? _queue;
     private TaskCompletionSource<bool>? _activeRequestsDrained;
     private TaskCompletionSource<bool>? _activeStreamsDrained;
@@ -78,6 +80,8 @@ internal sealed partial class RpcPeerInboundDispatcher
         _disableInboundRequestCancellation = options.DisableInboundRequestCancellation;
         _maxInboundStreamsPerRequest = options.MaxInboundStreamsPerRequest;
         _maxResponseStreams = options.MaxResponseStreamsPerPeer;
+        _inboundDrainTimeout = options.InboundDrainTimeout;
+        _maxInboundDecodedElements = options.MaxInboundDecodedElements;
         if (options.InboundQueueCapacity is not { } capacity)
         {
             return;
@@ -122,10 +126,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         _dispatchers.Add(dispatcher.ServiceName, dispatcher);
     }
 
-    public void Cancel(int messageId)
-    {
-        _activeInbound.Cancel(messageId);
-    }
+    public bool Cancel(int messageId) => _activeInbound.Cancel(messageId);
 
     public async Task StopAsync()
     {
@@ -137,6 +138,47 @@ internal sealed partial class RpcPeerInboundDispatcher
         _loopCancellation.Dispose();
         _activeInbound.CancelAll();
 
+        var drain = DrainAsync();
+        if (_inboundDrainTimeout == Timeout.InfiniteTimeSpan)
+        {
+            await drain.ConfigureAwait(false);
+            return;
+        }
+
+        using (var delayCancellation = new CancellationTokenSource())
+        {
+            var delay = Task.Delay(_inboundDrainTimeout, delayCancellation.Token);
+            if (await Task.WhenAny(drain, delay).ConfigureAwait(false) == drain)
+            {
+                delayCancellation.Cancel();
+                await drain.ConfigureAwait(false);
+            }
+            else
+            {
+                // Handlers that ignore their (already cancelled) token are abandoned so teardown and the
+                // Disconnected event are not held hostage. Their responses fail against the closed sender and
+                // are swallowed by the tracked dispatch; instance cleanup still runs when the drain finishes.
+                AbandonDrain(drain);
+            }
+        }
+    }
+
+    private static void AbandonDrain(Task drain)
+    {
+        RpcDiagnostics.Report(
+            "Inbound handlers did not stop within the drain timeout and were abandoned",
+            new TimeoutException("Inbound drain timed out."));
+        _ = drain.ContinueWith(
+            static completed => RpcDiagnostics.Report(
+                "Abandoned inbound drain failed",
+                completed.Exception!.GetBaseException()),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private async Task DrainAsync()
+    {
         if (_queue is not null)
         {
             await _queue.StopAsync().ConfigureAwait(false);

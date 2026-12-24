@@ -138,6 +138,26 @@ internal static class PluginPackageValidator
         }
     }
 
+    // Every live setting is held (and copied into run input) per installed kernel, so an untrusted
+    // manifest must not be able to declare an unbounded number of them.
+    internal const int MaxLiveSettings = 64;
+
+    /// <summary>Returns <see langword="false"/> (after reporting DBXK025) when a manifest declares too many live settings.</summary>
+    internal static bool ValidateLiveSettingCount(
+        IReadOnlyList<LiveSettingDefinition> liveSettings,
+        List<SandboxDiagnostic> diagnostics)
+    {
+        if (liveSettings.Count <= MaxLiveSettings)
+        {
+            return true;
+        }
+
+        diagnostics.Add(new SandboxDiagnostic(
+            "DBXK025",
+            $"A plugin manifest may declare at most {MaxLiveSettings} live settings; it declares {liveSettings.Count}."));
+        return false;
+    }
+
     internal static void ValidateSetting(LiveSettingDefinition setting, List<SandboxDiagnostic> diagnostics)
     {
         try

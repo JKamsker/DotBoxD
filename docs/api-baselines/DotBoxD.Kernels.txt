@@ -50,6 +50,7 @@ public CapabilityGrant GetCapabilityForResource(string capabilityId)
 public CapabilityGrant GetGrant(string capabilityId)
 public CapabilitySession? CapabilitySession
 public CapabilitySession? CapabilitySession { get; init; }
+public const int MaxDiagnosticsInMessage = 32
 public const int MaxTextLiteralLength = 65_536
 public const SandboxEffect Pure = SandboxEffect.Cpu | SandboxEffect.Alloc
 public const string Async = "dotboxd.runtime.async"
@@ -177,7 +178,7 @@ public long FileBytesRead => _fileBytesRead
 public long FileBytesWritten { get => _fileBytesWritten; init => _fileBytesWritten = RequireNonNegative(value, nameof(FileBytesWritten)); }
 public long FileBytesWritten => _fileBytesWritten
 public long FuelUsed { get => _fuelUsed; init => _fuelUsed = RequireNonNegative(value, nameof(FuelUsed)); }
-public long FuelUsed { get; private set; }
+public long FuelUsed => _fuel.Used(Limits)
 public long LoopIterations { get => _loopIterations; init => _loopIterations = RequireNonNegative(value, nameof(LoopIterations)); }
 public long LoopIterations { get; private set; }
 public long MaxFuel { get => _maxFuel; init => _maxFuel = RequireNonNegative(value, nameof(MaxFuel)); }
@@ -186,6 +187,7 @@ public long NetworkBytesRead => _networkBytesRead
 public long NetworkBytesWritten { get => _networkBytesWritten; init => _networkBytesWritten = RequireNonNegative(value, nameof(NetworkBytesWritten)); }
 public long NetworkBytesWritten => _networkBytesWritten
 public long PolicyVersion { get; init; }
+public long SequenceNumber { get => _sequenceNumber; init => _sequenceNumber = value; }
 public long StringBytes { get => _stringBytes; init => _stringBytes = RequireNonNegative(value, nameof(StringBytes)); }
 public long StringBytes { get; private set; }
 public long? Bytes { get => _bytes; init => _bytes = RequireNonNegative(value, nameof(Bytes)); }
@@ -471,6 +473,7 @@ public string PolicyHash { get; }
 public string PolicyId { get => _policyId; init { _policyId = value; ResetHash(); } }
 public string RelativePath { get => _relativePath; init => _relativePath = SandboxValueNullGuard.RequireNotNull(value, nameof(value)); }
 public string SafeMessage { get; init; }
+public string ToDisplayString(int maxLength = 160)
 public string TypeName { get => _typeName; init => _typeName = SandboxValueNullGuard.RequireNotNull(value, nameof(value)); }
 public string Value { get => _value; init => _value = SandboxValueNullGuard.RequireNotNull(value, nameof(value)); }
 public string Value { get; init; }

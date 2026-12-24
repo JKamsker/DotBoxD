@@ -220,7 +220,10 @@ public static class DotBoxDGeneratedExtensions
 ### One-directional ("client" calls "server")
 
 ```csharp
-// Provider side.
+// Provider side. TcpServerTransport(port) binds to loopback (127.0.0.1) only; binding to
+// other interfaces needs the explicit TcpServerTransport(IPAddress, int) overload. The TCP
+// transport has no authentication or encryption, so a non-loopback bind requires the
+// application to authenticate peers and run over a trusted network or a TLS tunnel.
 await using var host = RpcHost
     .Listen(new TcpServerTransport(5050), new MessagePackRpcSerializer())
     .ForEachPeer(peer => peer.ProvideGameService(new GameService()));

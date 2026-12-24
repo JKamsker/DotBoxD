@@ -61,7 +61,22 @@ public sealed class WindowsPrivateRuntime : IDisposable
     /// <summary>The probe as an ordinary host process (used to simulate host crashes).</summary>
     public static string HostProbe => Path.Combine(AppContext.BaseDirectory, ProbeName + ".dll");
 
-    public void Dispose() => _root?.Delete(recursive: true);
+    // Windows keeps an exited worker's image file in use for a moment, and deleting it then is refused.
+    public void Dispose()
+    {
+        for (var attempt = 0; _root is not null; attempt++)
+        {
+            try
+            {
+                _root.Delete(recursive: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 100 && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+            }
+        }
+    }
 
     private static void CopyTree(string source, string destination)
     {
@@ -92,7 +107,9 @@ internal static class WindowsWorkers
         WindowsAppContainerOptions? options = null,
         int maxProcesses = 1,
         TimeSpan? maxCpuTime = null,
-        long maxMemoryBytes = 512L * 1024 * 1024)
+        long maxMemoryBytes = 512L * 1024 * 1024,
+        double? maxCpus = null,
+        long? maxScratchBytes = null)
     {
         var profile = new IsolationProfile("windows-adversarial",
             AllowedReadPaths: readPaths,
@@ -102,7 +119,9 @@ internal static class WindowsWorkers
             MaxLifetime: Lifetime)
         {
             RequireAuthenticatedIpc = false,
-            MaxCpuTime = maxCpuTime ?? TimeSpan.FromMinutes(1)
+            MaxCpuTime = maxCpuTime ?? TimeSpan.FromMinutes(1),
+            MaxCpus = maxCpus,
+            MaxScratchBytes = maxScratchBytes
         };
         return new WindowsAppContainerBackend(options ?? new WindowsAppContainerOptions()).LaunchAsync(
             new WorkerLaunchRequest(new PluginIdentity(Guid.NewGuid().ToString("N"), "1"), executable, arguments),
@@ -124,10 +143,12 @@ internal static class WindowsWorkers
         WindowsAppContainerOptions? options = null,
         int maxProcesses = 1,
         TimeSpan? maxCpuTime = null,
-        long maxMemoryBytes = 512L * 1024 * 1024)
+        long maxMemoryBytes = 512L * 1024 * 1024,
+        long? maxScratchBytes = null)
     {
         await using var worker = await LaunchAsync(
-            executable, arguments, readPaths, writePaths, options, maxProcesses, maxCpuTime, maxMemoryBytes);
+            executable, arguments, readPaths, writePaths, options, maxProcesses, maxCpuTime, maxMemoryBytes,
+            maxScratchBytes: maxScratchBytes);
         using var output = new StreamReader(worker.StandardOutput);
         var text = output.ReadToEndAsync();
         var drain = worker.StandardError.CopyToAsync(Stream.Null);

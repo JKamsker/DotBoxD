@@ -47,7 +47,7 @@ public sealed partial class InstalledKernel
         Package = package;
         Manifest = package.Manifest;
         InstallId = LocalTerminalIdentity.CreateInstallId();
-        Value = LiveSettingStore.FromDefinitions(Manifest.LiveSettings);
+        Value = LiveSettingStore.FromDefinitions(Manifest.LiveSettings, plan.Budget.MaxStringLength);
         _entrypoints = package.Entrypoints;
         _liveStateSync = new LiveStateSyncRegistry(GetUpdateMode);
         _executionOptions = new SandboxExecutionOptions { Mode = executionMode, SuppressSuccessfulRunSummaryAudit = true };
@@ -55,6 +55,7 @@ public sealed partial class InstalledKernel
         _rpcCallerArgumentCount = _rpcEntrypointFunction is null
             ? 0
             : _rpcEntrypointFunction.Parameters.Count - Manifest.LiveSettings.Count;
+        PinCompiledExecutables();
         if (plan.Policy.CapabilityPolicy is { } policy)
         {
             var session = capabilitySession ?? throw new InvalidOperationException(
@@ -101,6 +102,9 @@ public sealed partial class InstalledKernel
     /// cross-owner id reuse so one plugin cannot replace another plugin's kernel.
     /// </summary>
     public object? OwnerId => _ownerId;
+
+    /// <summary>The installing session's <see cref="PluginSession.KernelIdNamespace"/>; <see langword="null"/> is the shared namespace.</summary>
+    public string? KernelIdNamespace => (_ownerId as PluginSession)?.KernelIdNamespace;
 
     internal void RegisterStateSynchronizer(Type stateType, Action synchronize)
         => _liveStateSync.Register(stateType, synchronize);

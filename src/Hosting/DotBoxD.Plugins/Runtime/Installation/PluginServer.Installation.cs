@@ -39,6 +39,17 @@ public sealed partial class PluginServer
         }
 
         var pool = new InstalledKernelPool(kernels);
+        try
+        {
+            // Every pool member shares one plan, so one precompile pins the executables for all of them.
+            await kernels[0].PrecompileAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            pool.Revoke();
+            throw;
+        }
+
         lock (_poolGate)
         {
             _kernelPools.Add(pool);
@@ -75,13 +86,14 @@ public sealed partial class PluginServer
             .ConfigureAwait(false);
         RpcKernelPackageValidator.ValidatePrepared(package, plan, installPolicy);
         var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner, session);
+        await PrecompileOrRevokeAsync(kernel, cancellationToken).ConfigureAwait(false);
         var replaced = AddKernel(kernel);
         if (replaced is not null)
         {
             RemoveKernelReferences(replaced);
         }
 
-        ClearServerExtensionRegistrations(package.Manifest.PluginId);
+        ClearServerExtensionRegistrations(kernel);
         ThrowIfDisposedAfterRegistration(kernel);
         return kernel;
     }
@@ -106,6 +118,7 @@ public sealed partial class PluginServer
             .ConfigureAwait(false);
         PluginPackageValidator.ValidatePrepared(package, plan, Events, installPolicy);
         var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner, session);
+        await PrecompileOrRevokeAsync(kernel, cancellationToken).ConfigureAwait(false);
         if (deferActivation)
         {
             // Register as a non-current instance only; the caller wires it and then promotes it (which revokes the
@@ -124,6 +137,20 @@ public sealed partial class PluginServer
 
         ThrowIfDisposedAfterRegistration(kernel);
         return kernel;
+    }
+
+    // A kernel that never reaches the registry must still release the compiled executables it pinned.
+    private static async ValueTask PrecompileOrRevokeAsync(InstalledKernel kernel, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await kernel.PrecompileAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            kernel.Revoke();
+            throw;
+        }
     }
 
     private InstalledKernel? AddKernel(InstalledKernel kernel)
@@ -152,7 +179,7 @@ public sealed partial class PluginServer
         }
 
         RemoveKernelReferences(removed);
-        ClearServerExtensionRegistrations(removed.Manifest.PluginId);
+        ClearServerExtensionRegistrations(removed);
     }
 
     /// <summary>
@@ -196,7 +223,7 @@ public sealed partial class PluginServer
     private void DetachReplacedKernel(InstalledKernel replaced)
     {
         RemoveKernelReferences(replaced);
-        ClearServerExtensionRegistrations(replaced.Manifest.PluginId);
+        ClearServerExtensionRegistrations(replaced);
     }
 
     // Dispose flips _disposed under _lifecycleGate before snapshotting the registry, so a kernel registered before

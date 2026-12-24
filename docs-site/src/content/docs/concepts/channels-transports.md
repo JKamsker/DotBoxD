@@ -81,7 +81,7 @@ Grounded aspects:
 | Transport | Reach for it when | Notes |
 |---|---|---|
 | **Named pipes** (`DotBoxD.Transports.NamedPipes`) | Same machine, cross-process IPC | Separate package so TCP-only hosts take no pipe dependency; duplex, so one pipe can both serve and call. See [named-pipe transport](/channels/named-pipe-transport/). |
-| **TCP** (`DotBoxD.Transports.Tcp`) | Cross-host / over the network | Default [quick-start](/channels/quick-start/) transport; faces untrusted networks, so `TcpConnection` ships a slow-loris defense (`DefaultFrameReadIdleTimeout`, 30s). |
+| **TCP** (`DotBoxD.Transports.Tcp`) | Cross-host / over the network | Default [quick-start](/channels/quick-start/) transport. **No authentication or encryption**: `TcpServerTransport(port)` binds to loopback only, and binding to other interfaces (`TcpServerTransport(IPAddress.Any, port)`) is an explicit opt-in that requires the application to authenticate peers and run over a trusted network or a TLS tunnel. Because it may face untrusted networks, `TcpConnection` ships a slow-loris defense (`DefaultFrameReadIdleTimeout`, 30s). |
 | **WebSocket** (you implement it) | Browser clients, Unity WebGL, or HTTP-based connectivity | Not shipped - implement the three interfaces from the [WebSocket guide](/channels/websocket-setup/). |
 | **In-process** (`InMemoryRpcChannel`) | Tests and benchmarks, no OS transport | Shipped in `DotBoxD.Services.Testing`, with `FaultInjectingRpcChannel` for deterministic failures. |
 

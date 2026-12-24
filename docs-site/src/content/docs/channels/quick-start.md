@@ -70,16 +70,26 @@ using DotBoxD.Transports.Tcp;
 
 // A host turns every accepted connection into a peer.
 // Each peer provides your service; the generated ProvideMyService extension wires it up.
+// TcpServerTransport(port) listens on loopback (127.0.0.1) only.
 await using var host = RpcHost
     .Listen(new TcpServerTransport(5050), new MessagePackRpcSerializer())
     .ForEachPeer(peer => peer.ProvideMyService(new MyService()));
 
 await host.StartAsync();
-Console.WriteLine("Server running on port 5050");
+Console.WriteLine("Server running on 127.0.0.1:5050");
 Console.ReadLine();
 
 await host.StopAsync(); // DisposeAsync also stops the host
 ```
+
+:::caution[The TCP transport has no authentication or encryption]
+Any peer that can reach the listening port gets cleartext access to every service the host provides.
+That is why `new TcpServerTransport(port)` binds to `IPAddress.Loopback` only. To accept connections
+from other machines, opt in explicitly with an address - for example
+`new TcpServerTransport(IPAddress.Any, 5050)` - and only do so when your application authenticates
+peers itself and the traffic runs over a trusted network or a TLS tunnel (VPN, SSH tunnel, TLS-terminating
+proxy). For same-machine IPC, prefer the [named-pipe transport](/channels/named-pipe-transport/).
+:::
 
 ## 3. Create the Client
 
@@ -90,7 +100,7 @@ using DotBoxD.Services.Generated;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Transports.Tcp;
 
-var transport = new TcpTransport("localhost", 5050);
+var transport = new TcpTransport("127.0.0.1", 5050); // matches the loopback-only server
 await transport.ConnectAsync();
 
 // Over a connection, an RpcPeer can both provide and get services.

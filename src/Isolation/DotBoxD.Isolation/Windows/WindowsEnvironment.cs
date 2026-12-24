@@ -46,7 +46,9 @@ internal sealed class WindowsEnvironment : IDisposable
                 environment["DOTBOXD_WORKER_AUTH"] = workerAuthenticator.ExportToken();
             }
 
-            environment["LOCALAPPDATA"] = appContainer.FolderPath;
+            // Starting an AppContainer process, Windows appends Packages\<profile>\AC to this value and points TEMP
+            // and TMP below the result. It must therefore be the folder that holds Packages, not the profile's own.
+            environment["LOCALAPPDATA"] = LocalAppDataRoot(appContainer.FolderPath);
             environment["TEMP"] = Path.Combine(appContainer.FolderPath, "Temp");
             environment["TMP"] = environment["TEMP"];
             environment["USERPROFILE"] = appContainer.FolderPath;
@@ -93,9 +95,12 @@ internal sealed class WindowsEnvironment : IDisposable
         }
     }
 
+    /// <summary>The local application data folder above a profile's <c>Packages\&lt;profile&gt;\AC</c> folder.</summary>
+    private static string LocalAppDataRoot(string profileFolder)
+        => Path.GetFullPath(Path.Combine(profileFolder, "..", "..", ".."));
+
     private static bool IsHostVariable(string name)
         => name.Equals("SystemRoot", StringComparison.OrdinalIgnoreCase) ||
            name.Equals("WINDIR", StringComparison.OrdinalIgnoreCase) ||
            name.Equals("PATH", StringComparison.OrdinalIgnoreCase);
-
 }

@@ -70,6 +70,9 @@ public sealed record SandboxPolicy(
     // path is unchanged. Built at most once per distinct policy; reset when the grant list changes.
     private Lazy<CapabilityGrant[]>? _wildcardGrants;
 
+    // 0 = not yet computed, 1 = no grant has an expiry, 2 = some grant does. Reset when the grant list changes.
+    private int _grantExpiry;
+
     public string PolicyId { get => _policyId; init { _policyId = value; ResetHash(); } }
 
     public SandboxEffect AllowedEffects { get => _allowedEffects; init { _allowedEffects = value; ResetHash(); } }
@@ -77,7 +80,7 @@ public sealed record SandboxPolicy(
     public IReadOnlyList<CapabilityGrant> Grants
     {
         get => _grants;
-        init { _grants = ModelCopy.List(value); _grantIndex = null; _wildcardGrants = null; ResetHash(); }
+        init { _grants = ModelCopy.List(value); _grantIndex = null; _wildcardGrants = null; _grantExpiry = 0; ResetHash(); }
     }
 
     public ResourceLimits ResourceLimits { get => _resourceLimits; init { _resourceLimits = value; ResetHash(); } }
@@ -150,6 +153,14 @@ public sealed record SandboxPolicy(
 
     public DateTimeOffset GrantClock
         => Deterministic && LogicalNow is not null ? LogicalNow.Value : HostGrantClock;
+
+    // Binding calls check grants against this: GrantClock, or a fixed value when no grant has an expiry (checks then
+    // cannot depend on the time, so a call skips reading the clock). A racy first computation is idempotent.
+    internal DateTimeOffset BindingGrantClock
+        => HasExpiringGrants ? GrantClock : DateTimeOffset.MinValue;
+
+    internal bool HasExpiringGrants
+        => (_grantExpiry != 0 ? _grantExpiry : _grantExpiry = _grants.Any(g => g?.ExpiresAt is not null) ? 2 : 1) == 2;
 
     public bool GrantsCapability(string capabilityId)
     {

@@ -7,69 +7,74 @@ namespace DotBoxD.Kernels.Runtime;
 
 internal static partial class CompiledBindingDispatcher
 {
-    private static void ValidateArguments(BindingDescriptor descriptor, IReadOnlyList<SandboxValue> args)
+    private static void ValidateArguments(BindingCallSlot slot, IReadOnlyList<SandboxValue> args)
     {
-        if (args.Count != descriptor.Parameters.Count)
+        if (args.Count != slot.Parameters.Length)
         {
-            throw ArgumentCountMismatch(descriptor);
+            throw ArgumentCountMismatch(slot.Descriptor);
         }
 
-        for (var i = 0; i < descriptor.Parameters.Count; i++)
+        for (var i = 0; i < slot.Parameters.Length; i++)
         {
-            if (!TypeMatches(args[i], descriptor.Parameters[i]))
+            if (!TypeMatches(args[i], slot.Parameters[i]))
             {
-                throw ArgumentTypeMismatch(descriptor);
+                throw ArgumentTypeMismatch(slot.Descriptor);
             }
         }
     }
 
-    private static void ValidateArguments(BindingDescriptor descriptor, SandboxValue arg0)
+    internal static void ValidateArguments(BindingCallSlot slot, SandboxValue arg0)
     {
-        if (descriptor.Parameters.Count != 1)
+        if (slot.Parameters.Length != 1)
         {
-            throw ArgumentCountMismatch(descriptor);
+            throw ArgumentCountMismatch(slot.Descriptor);
         }
 
-        if (!TypeMatches(arg0, descriptor.Parameters[0]))
+        if (!TypeMatches(arg0, slot.Parameters[0]))
         {
-            throw ArgumentTypeMismatch(descriptor);
+            throw ArgumentTypeMismatch(slot.Descriptor);
         }
     }
 
-    private static void ValidateArguments(BindingDescriptor descriptor, SandboxValue arg0, SandboxValue arg1)
+    internal static void ValidateArguments(BindingCallSlot slot, SandboxValue arg0, SandboxValue arg1)
     {
-        if (descriptor.Parameters.Count != 2)
+        if (slot.Parameters.Length != 2)
         {
-            throw ArgumentCountMismatch(descriptor);
+            throw ArgumentCountMismatch(slot.Descriptor);
         }
 
-        if (!TypeMatches(arg0, descriptor.Parameters[0]) || !TypeMatches(arg1, descriptor.Parameters[1]))
+        if (!TypeMatches(arg0, slot.Parameters[0]) || !TypeMatches(arg1, slot.Parameters[1]))
         {
-            throw ArgumentTypeMismatch(descriptor);
+            throw ArgumentTypeMismatch(slot.Descriptor);
         }
     }
 
     internal static void ValidateArguments(
-        BindingDescriptor descriptor,
+        BindingCallSlot slot,
         SandboxValue arg0,
         SandboxValue arg1,
         SandboxValue arg2)
     {
-        if (descriptor.Parameters.Count != 3)
+        if (slot.Parameters.Length != 3)
         {
-            throw ArgumentCountMismatch(descriptor);
+            throw ArgumentCountMismatch(slot.Descriptor);
         }
 
-        if (!TypeMatches(arg0, descriptor.Parameters[0]) ||
-            !TypeMatches(arg1, descriptor.Parameters[1]) ||
-            !TypeMatches(arg2, descriptor.Parameters[2]))
+        if (!TypeMatches(arg0, slot.Parameters[0]) ||
+            !TypeMatches(arg1, slot.Parameters[1]) ||
+            !TypeMatches(arg2, slot.Parameters[2]))
         {
-            throw ArgumentTypeMismatch(descriptor);
+            throw ArgumentTypeMismatch(slot.Descriptor);
         }
     }
 
     private static bool TypeMatches(SandboxValue value, SandboxType expected)
     {
+        if (IsCommonScalar(value, expected))
+        {
+            return true;
+        }
+
         if (expected.Arguments.Count == 0)
         {
             return ScalarTypeMatches(value, expected.Name);
@@ -94,6 +99,11 @@ internal static partial class CompiledBindingDispatcher
 
         return false;
     }
+
+    // Nearly every binding argument is an id or a number declared with the shared scalar types.
+    private static bool IsCommonScalar(SandboxValue value, SandboxType expected)
+        => (value is StringValue && ReferenceEquals(expected, SandboxType.String)) ||
+           (value is I32Value && ReferenceEquals(expected, SandboxType.I32));
 
     private static bool IsListType(SandboxType type)
         => type.Name == "List" && type.Arguments.Count == 1;

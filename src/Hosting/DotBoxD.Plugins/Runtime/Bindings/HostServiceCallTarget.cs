@@ -7,6 +7,7 @@ namespace DotBoxD.Hosting.Execution;
 internal sealed class HostServiceCallTarget
 {
     private static readonly ConditionalWeakTable<Type, Func<object?, CancellationToken, ValueTask<object?>>> ReturnReaders = new();
+    private static readonly object NoTypedInvoker = new();
     private static readonly MethodInfo ReadGenericTaskMethod =
         typeof(HostServiceCallTarget).GetMethod(nameof(ReadGenericTaskAsync), BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly MethodInfo ReadGenericValueTaskMethod =
@@ -14,23 +15,62 @@ internal sealed class HostServiceCallTarget
 
     private readonly Func<object?, object?[], object?> _invoke;
     private readonly Func<object?, CancellationToken, ValueTask<object?>> _readReturn;
+    private readonly HostServiceCompletedInvoker? _invokeCompleted;
+    private readonly MethodInfo _method;
+    private object? _typedInvoker;
 
     public HostServiceCallTarget(MethodInfo method)
     {
+        _method = method;
         ReturnType = method.ReturnType;
         ParameterTypes = method.GetParameters()
             .Select(static parameter => parameter.ParameterType)
             .ToArray();
         _invoke = CreateInvoker(method);
         _readReturn = ReturnReaders.GetValue(method.ReturnType, CreateReturnReader);
+        _invokeCompleted = HostServiceCompletedInvokerFactory.Create(method);
     }
 
     public Type ReturnType { get; }
 
     public Type[] ParameterTypes { get; }
 
+    /// <summary>
+    /// A <see cref="HostServiceTypedInvoker1"/> or <see cref="HostServiceTypedInvoker2"/> that takes the sandbox
+    /// arguments directly, built on first use. Null when the method's parameters are not one or two plain scalars.
+    /// </summary>
+    public Delegate? TypedInvoker
+    {
+        get
+        {
+            var invoker = Volatile.Read(ref _typedInvoker);
+            if (invoker is null)
+            {
+                invoker = HostServiceTypedInvokerFactory.Create(_method) ?? NoTypedInvoker;
+                Volatile.Write(ref _typedInvoker, invoker);
+            }
+
+            return invoker as Delegate;
+        }
+    }
+
     public object? Invoke(object? target, object?[] arguments)
         => _invoke(target, arguments);
+
+    /// <summary>
+    /// Invokes the method; returns <see langword="true"/> and the payload when it already completed successfully,
+    /// otherwise <see langword="false"/> and the raw return value for <see cref="ReadReturnAsync"/>.
+    /// </summary>
+    public bool TryInvokeCompleted(object? target, object?[] arguments, out object? result)
+    {
+        if (_invokeCompleted is not null)
+        {
+            return _invokeCompleted(target, arguments, out result);
+        }
+
+        result = _invoke(target, arguments);
+        return false;
+    }
 
     public ValueTask<object?> ReadReturnAsync(object? result, CancellationToken cancellationToken)
         => _readReturn(result, cancellationToken);

@@ -233,6 +233,20 @@ catch
 
 Use the staged form when a failed wire must not revoke a live incumbent package.
 
+When the session serves an untrusted connection, bound what it can install. Each install compiles a kernel under
+a plugin-chosen id, so pass limits to the session (or once to `PluginServer.Create(sessionOptions: ...)` so every
+session the server creates without options gets them, including the ones `PluginConnectionHost` mints):
+
+```csharp
+using var session = server.CreateSession(new PluginSessionOptions
+{
+    MaxOwnedKernels = 16,     // DBXK068 past this; replacing an owned id does not count
+    MaxInstallAttempts = 64,  // DBXK069 past this; failed installs count
+});
+```
+
+Both checks run before the package is validated or compiled.
+
 ## Step 4 - Route by manifest instead of event type
 
 If your host receives packages from plugins, it usually should not switch on every event type by hand. Register

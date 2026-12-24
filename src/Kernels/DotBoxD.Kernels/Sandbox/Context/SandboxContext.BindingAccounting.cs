@@ -11,9 +11,30 @@ public sealed partial class SandboxContext : IDisposable
     internal long AuditCheckpoint(BindingDescriptor descriptor)
         => descriptor.AuditLevel == AuditLevel.None ? 0 : AuditCheckpoint();
 
+    /// <summary>
+    /// Starts one binding call's required audit. The sink's event count, which costs an AsyncLocal lookup and a
+    /// lock, is read only when a custom sink needs it as the checkpoint: an in-memory invocation sink records its
+    /// own terminal evidence and never reads the checkpoint.
+    /// </summary>
     internal BindingAuditInvocation BeginBindingAuditInvocation(
         BindingDescriptor descriptor,
-        long checkpoint)
+        bool flowsAmbiently = true)
+    {
+        if (descriptor.AuditLevel == AuditLevel.None)
+        {
+            return new BindingAuditInvocation(0);
+        }
+
+        var audit = _audit ?? InitializeAudit();
+        return audit is InMemoryAuditSink inMemoryAudit
+            ? new BindingAuditInvocation(0, new BindingAuditInvocationSink(this, inMemoryAudit, descriptor, flowsAmbiently))
+            : new BindingAuditInvocation(AuditCheckpoint());
+    }
+
+    internal BindingAuditInvocation BeginBindingAuditInvocation(
+        BindingDescriptor descriptor,
+        long checkpoint,
+        bool flowsAmbiently = true)
     {
         if (descriptor.AuditLevel == AuditLevel.None)
         {
@@ -33,7 +54,7 @@ public sealed partial class SandboxContext : IDisposable
 
         return new BindingAuditInvocation(
             checkpoint,
-            new BindingAuditInvocationSink(this, inMemoryAudit, descriptor));
+            new BindingAuditInvocationSink(this, inMemoryAudit, descriptor, flowsAmbiently));
     }
 
     public void EnsureRequiredBindingSuccessAudit(BindingDescriptor descriptor, long checkpoint)
@@ -83,7 +104,7 @@ public sealed partial class SandboxContext : IDisposable
             return;
         }
 
-        Audit.Write(CreateRequiredBindingFailureAudit(descriptor, errorCode));
+        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode));
     }
 
     internal void EnsureRequiredBindingFailureAudit(
@@ -139,6 +160,35 @@ public sealed partial class SandboxContext : IDisposable
             bytesWritten);
 
     public void ChargeBindingCall(BindingDescriptor descriptor)
+        => ChargeBindingCall(descriptor, FindBindingSlot(descriptor)?.IsAdmitted == true);
+
+    /// <summary>
+    /// Admits and charges one dispatched call: the binding must be referenced by the plan and granted, then the call
+    /// and its base fuel are charged, then an async binding needs the async grant.
+    /// </summary>
+    internal void AdmitBindingCall(BindingCallSlot slot)
+    {
+        ChargeBindingCall(slot.Descriptor, slot.IsAdmitted);
+        if (!slot.IsAsyncAdmitted && !AsyncEnabled)
+        {
+            throw new SandboxRuntimeException(new SandboxError(
+                SandboxErrorCode.PermissionDenied,
+                $"binding '{slot.Descriptor.Id}' requires the '{RuntimeCapabilityIds.Async}' capability"));
+        }
+    }
+
+    private void ChargeBindingCall(BindingDescriptor descriptor, bool isAdmitted)
+    {
+        if (!isAdmitted)
+        {
+            RequireBindingAdmission(descriptor);
+        }
+
+        Budget.ChargeHostCall(descriptor.Id, descriptor.CostModel.MaxCallsPerRun);
+        ChargeFuel(descriptor.CostModel.BaseFuel);
+    }
+
+    private void RequireBindingAdmission(BindingDescriptor descriptor)
     {
         if (AllowedBindingIds is not null && !AllowedBindingIds.Contains(descriptor.Id))
         {
@@ -152,12 +202,18 @@ public sealed partial class SandboxContext : IDisposable
             AuthorizeSharedBinding(descriptor, descriptor.RequiredCapability);
             _ = GetLocalCapability(descriptor.RequiredCapability);
         }
-
-        Budget.ChargeHostCall(descriptor.Id, descriptor.CostModel.MaxCallsPerRun);
-        ChargeFuel(descriptor.CostModel.BaseFuel);
     }
 
     public SandboxValue ChargeBindingReturn(BindingDescriptor descriptor, SandboxValue value)
+        => ChargeBindingReturn(descriptor, value, returnPlan: null);
+
+    internal SandboxValue ChargeBindingReturn(BindingCallSlot slot, SandboxValue value)
+        => ChargeBindingReturn(slot.Descriptor, value, slot.ReturnPlan);
+
+    private SandboxValue ChargeBindingReturn(
+        BindingDescriptor descriptor,
+        SandboxValue value,
+        SandboxFlatTypeShapePlan? returnPlan)
     {
         var shape = SandboxValidatedValueShapeMeter.MeasureBindingReturn(
             value,
@@ -165,7 +221,8 @@ public sealed partial class SandboxContext : IDisposable
             descriptor.Id,
             Budget.Limits,
             CancellationToken,
-            Budget);
+            Budget,
+            returnPlan);
 
         if (_returnCredits is null || !_returnCredits.TryConsume(value))
         {

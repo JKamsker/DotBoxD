@@ -15,32 +15,15 @@ namespace DotBoxD.Pushdown.Services;
 /// This is the per-connection IPC ceremony every plugin host used to hand-write. Forgetting the
 /// dispose-on-disconnect step silently leaks a peer's kernels, so the framework owns it; the host is left with
 /// only the genuinely connection-specific work of choosing which services to provide. The helper is opt-in:
-/// everything it does is reproducible with public API (<see cref="RpcMessagePackIpc.Listen"/> /
-/// <see cref="PluginServer.CreateSession()"/> / <c>peer.Provide</c> / <c>peer.Disconnected</c>).
+/// everything it does is reproducible with public API (<see cref="RpcMessagePackIpc.Listen"/> with
+/// <see cref="PluginPeerOptions.CreateDefault"/> / <see cref="PluginServer.CreateSession()"/> / <c>peer.Provide</c> /
+/// <c>peer.Disconnected</c>). Pass the plugin profile explicitly when hand-writing it:
+/// <see cref="RpcMessagePackIpc.Listen"/>'s own default is a trusted-peer profile with an unbounded inbound queue.
 /// </para>
 /// </summary>
 /// <typeparam name="TConnection">The per-connection object <c>configure</c> returns (e.g. the control service).</typeparam>
 public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
 {
-    // Concurrent inbound handlers the default plugin-boundary profile admits per connection.
-    private const int DefaultMaxConcurrentInboundDispatch = 64;
-
-    // Default for the untrusted plugin boundary. It keeps the low-allocation server profile's request
-    // timeout and handler-cancellation choices, but NOT its unbounded inbound queue: an unbounded queue
-    // dispatches every request immediately with no cap on concurrent work or buffered bytes, which a
-    // plugin flooding requests (while never reading responses) could use to grow host memory without
-    // bound. Inbound work is instead bounded by the library's normal secure defaults (queue capacity +
-    // MaxInboundBytes) with concurrent - not serial - dispatch, so long-held plugin calls (e.g. a
-    // "hold until shutdown" call) do not block later calls from the same plugin.
-    private static readonly RpcPeerOptions DefaultPluginPeerOptions = new()
-    {
-        RequestTimeout = Timeout.InfiniteTimeSpan,
-        DisableInboundRequestCancellation = true,
-        InboundQueueCapacity = RpcPeerOptions.DefaultInboundQueueCapacity,
-        MaxInboundBytes = RpcPeerOptions.DefaultMaxInboundBytes,
-        MaxConcurrentInboundDispatch = DefaultMaxConcurrentInboundDispatch
-    };
-
     private readonly TaskCompletionSource<TConnection> _connected =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -51,17 +34,20 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     private PluginSession? _session;
     private PluginServer? _server;
     private Func<RpcPeer, PluginSession, TConnection>? _configure;
+    private PluginSessionOptions? _sessionOptions;
     private int _accepted;
     private int _sessionDisposed;
 
     private PluginConnectionHost(
         string pipeName,
         PluginServer server,
-        Func<RpcPeer, PluginSession, TConnection> configure)
+        Func<RpcPeer, PluginSession, TConnection> configure,
+        PluginSessionOptions? sessionOptions)
     {
         PipeName = pipeName;
         _server = server;
         _configure = configure;
+        _sessionOptions = sessionOptions;
     }
 
     /// <summary>The named pipe the plugin peer dials, or empty when started over a non-pipe transport.</summary>
@@ -79,7 +65,10 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
     /// <paramref name="configure"/>(peer, session) — where the caller provides its host services over the session
     /// and returns the per-connection object surfaced by <see cref="Connected"/>. The session is disposed
     /// automatically when the peer disconnects or the host is stopped/disposed. A <see langword="null"/>
-    /// <paramref name="options"/> uses a bounded inbound profile suited to an untrusted plugin peer.
+    /// <paramref name="options"/> uses <see cref="PluginPeerOptions.CreateDefault"/>, the bounded profile for an
+    /// untrusted plugin peer. Non-null <paramref name="options"/> replace that profile entirely; nothing is merged.
+    /// To change only some limits, start from the profile:
+    /// <c>new RpcPeerOptions(PluginPeerOptions.CreateDefault()) { ... }</c>.
     /// </summary>
     public static Task<PluginConnectionHost<TConnection>> StartAsync(
         PluginServer server,
@@ -92,14 +81,41 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
             server,
             pipeName,
             configure,
-            configurePeer => RpcMessagePackIpc.ListenNamedPipe(pipeName, configurePeer, options ?? DefaultPluginPeerOptions));
+            configurePeer => RpcMessagePackIpc.ListenNamedPipe(pipeName, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions: null);
+    }
+
+    /// <summary>
+    /// Starts listening on <paramref name="pipeName"/> like
+    /// <see cref="StartAsync(PluginServer, string, Func{RpcPeer, PluginSession, TConnection}, RpcPeerOptions?)"/>, but
+    /// mints the peer's session with <paramref name="sessionOptions"/> (<see cref="PluginServer.CreateSession(PluginSessionOptions)"/>)
+    /// instead of the server's defaults: for example to give this plugin its own
+    /// <see cref="PluginSessionOptions.KernelIdNamespace"/>. The options replace the server's default session options.
+    /// </summary>
+    public static Task<PluginConnectionHost<TConnection>> StartAsync(
+        PluginServer server,
+        string pipeName,
+        PluginSessionOptions sessionOptions,
+        Func<RpcPeer, PluginSession, TConnection> configure,
+        RpcPeerOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pipeName);
+        ArgumentNullException.ThrowIfNull(sessionOptions);
+        return StartCoreAsync(
+            server,
+            pipeName,
+            configure,
+            configurePeer => RpcMessagePackIpc.ListenNamedPipe(pipeName, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions);
     }
 
     /// <summary>
     /// Starts listening over any <paramref name="transport"/> (TCP, in-memory, …) — the transport-agnostic
     /// form, so a host is not locked to named pipes. Same per-connection lifecycle as the pipe overload;
-    /// <see cref="PipeName"/> is empty. A <see langword="null"/> <paramref name="options"/> uses the same bounded
-    /// inbound profile as the pipe overload.
+    /// <see cref="PipeName"/> is empty. A <see langword="null"/> <paramref name="options"/> uses
+    /// <see cref="PluginPeerOptions.CreateDefault"/>, the same bounded plugin profile as the pipe overload. Non-null
+    /// <paramref name="options"/> replace that profile entirely; nothing is merged. To change only some limits,
+    /// start from the profile: <c>new RpcPeerOptions(PluginPeerOptions.CreateDefault()) { ... }</c>.
     /// </summary>
     public static Task<PluginConnectionHost<TConnection>> StartAsync(
         PluginServer server,
@@ -112,24 +128,49 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
             server,
             pipeName: string.Empty,
             configure,
-            configurePeer => RpcMessagePackIpc.Listen(transport, configurePeer, options ?? DefaultPluginPeerOptions));
+            configurePeer => RpcMessagePackIpc.Listen(transport, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions: null);
+    }
+
+    /// <summary>
+    /// Starts listening over <paramref name="transport"/> like
+    /// <see cref="StartAsync(PluginServer, IServerTransport, Func{RpcPeer, PluginSession, TConnection}, RpcPeerOptions?)"/>,
+    /// but mints the peer's session with <paramref name="sessionOptions"/> instead of the server's defaults: for example
+    /// to give this plugin its own <see cref="PluginSessionOptions.KernelIdNamespace"/>.
+    /// </summary>
+    public static Task<PluginConnectionHost<TConnection>> StartAsync(
+        PluginServer server,
+        IServerTransport transport,
+        PluginSessionOptions sessionOptions,
+        Func<RpcPeer, PluginSession, TConnection> configure,
+        RpcPeerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(sessionOptions);
+        return StartCoreAsync(
+            server,
+            pipeName: string.Empty,
+            configure,
+            configurePeer => RpcMessagePackIpc.Listen(transport, configurePeer, options ?? PluginPeerOptions.CreateDefault()),
+            sessionOptions);
     }
 
     private static async Task<PluginConnectionHost<TConnection>> StartCoreAsync(
         PluginServer server,
         string pipeName,
         Func<RpcPeer, PluginSession, TConnection> configure,
-        Func<Action<RpcPeer>, RpcHost> listen)
+        Func<Action<RpcPeer>, RpcHost> listen,
+        PluginSessionOptions? sessionOptions)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(configure);
 
-        using (server.CreateSession())
+        using (sessionOptions is null ? server.CreateSession() : server.CreateSession(sessionOptions))
         {
             // Validate the server before starting transport; the real per-peer session is still minted on accept.
         }
 
-        var self = new PluginConnectionHost<TConnection>(pipeName, server, configure);
+        var self = new PluginConnectionHost<TConnection>(pipeName, server, configure, sessionOptions);
         self._host = listen(self.ConfigurePeer);
         try
         {
@@ -172,7 +213,8 @@ public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
         var configure = Interlocked.Exchange(ref _configure, null)!;
         try
         {
-            var session = server.CreateSession();
+            var sessionOptions = Interlocked.Exchange(ref _sessionOptions, null);
+            var session = sessionOptions is null ? server.CreateSession() : server.CreateSession(sessionOptions);
             _session = session;
             peer.Disconnected += (_, _) =>
             {

@@ -12,7 +12,8 @@ public sealed class InstanceRegistry : IInstanceRegistry
     internal const int DefaultMaxInstances = 1024;
 
     private readonly ConcurrentDictionary<(string Service, string Id), object> _entries = new();
-    private readonly List<object> _activeInstances = [];
+    private readonly InstanceReferenceCounts _activeInstances = new();
+    private readonly InstanceReferenceCounts _registrations = new();
     private readonly List<object> _disposing = [];
     private readonly List<InstanceRegistryDisposal> _pendingDisposals = [];
     private readonly object _gate = new();
@@ -59,11 +60,14 @@ public sealed class InstanceRegistry : IInstanceRegistry
             if (_count >= _maxInstances)
             {
                 throw new InvalidOperationException(
-                    $"Instance registry limit reached ({_maxInstances}). Release unused instances before registering new ones.");
+                    $"Instance registry limit reached ({_maxInstances}). Release unused instances before registering new ones: " +
+                    "a sub-service interface that extends IAsyncDisposable or IDisposable is released when the client disposes its proxy; " +
+                    "any other sub-service instance lives until the connection closes.");
             }
 
             var id = Guid.NewGuid().ToString("N");
             _entries[(serviceName, id)] = instance;
+            _registrations.Add(instance);
             _count++;
             return id;
         }
@@ -178,13 +182,13 @@ public sealed class InstanceRegistry : IInstanceRegistry
             var disposals = new List<InstanceRegistryDisposal>(_entries.Count);
             foreach (var instance in _entries.Values)
             {
-                if (InstanceRegistryPolicy.ContainsDisposal(disposals, instance))
+                if (!_registrations.RemoveAll(instance))
                 {
                     continue;
                 }
 
                 var disposal = new InstanceRegistryDisposal(instance);
-                if (InstanceRegistryPolicy.ContainsReference(_activeInstances, instance))
+                if (_activeInstances.Contains(instance))
                 {
                     _pendingDisposals.Add(disposal);
                 }
@@ -208,11 +212,11 @@ public sealed class InstanceRegistry : IInstanceRegistry
         InstanceRegistryDisposal? disposal = null;
         lock (_gate)
         {
-            InstanceRegistryPolicy.RemoveReference(_activeInstances, instance);
+            _ = _activeInstances.Remove(instance);
             // Pending disposal is recorded only after the last registration is removed, and
             // Register rejects pending instances. No registry-wide values snapshot is needed.
             if (_pendingDisposals.Count != 0 &&
-                !InstanceRegistryPolicy.ContainsReference(_activeInstances, instance))
+                !_activeInstances.Contains(instance))
             {
                 disposal = TakePendingDisposal(instance);
             }
@@ -241,13 +245,13 @@ public sealed class InstanceRegistry : IInstanceRegistry
             }
 
             _count--;
-            if (InstanceRegistryPolicy.ContainsReference(_entries.Values, instance))
+            if (!_registrations.Remove(instance))
             {
                 return null;
             }
 
             var disposal = new InstanceRegistryDisposal(instance);
-            if (InstanceRegistryPolicy.ContainsReference(_activeInstances, instance))
+            if (_activeInstances.Contains(instance))
             {
                 _pendingDisposals.Add(disposal);
                 return disposal;

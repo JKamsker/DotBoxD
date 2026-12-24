@@ -6,6 +6,36 @@ namespace DotBoxD.Plugins.Indexing;
 
 internal static class EventIndexDispatch
 {
+    /// <summary>
+    /// Queues one background dispatch unless the entry's kernel already has its maximum in flight, in which case
+    /// the event is dropped for that kernel only and reported as a <see cref="SubscriptionOverflowException"/>.
+    /// </summary>
+    public static Task Queue<TEvent>(
+        IPluginEventAdapter<TEvent> adapter,
+        EventIndexRegistry.EventIndexEntry<TEvent> entry,
+        TEvent value,
+        CancellationToken cancellationToken,
+        Action<SubscriptionDeliveryFault>? onFault)
+    {
+        if (!entry.Lane.TryEnter())
+        {
+            Report<TEvent>(onFault, entry.Lane.Overflow(typeof(TEvent)), SubscriptionDeliveryStage.Handler);
+            return Task.CompletedTask;
+        }
+
+        return Task.Run(async () =>
+        {
+            try
+            {
+                await DispatchAsync(adapter, entry, value, cancellationToken, onFault).ConfigureAwait(false);
+            }
+            finally
+            {
+                entry.Lane.Exit();
+            }
+        });
+    }
+
     public static async Task DispatchAsync<TEvent>(
         IPluginEventAdapter<TEvent> adapter,
         EventIndexRegistry.EventIndexEntry<TEvent> entry,

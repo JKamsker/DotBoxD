@@ -19,6 +19,7 @@ static int ProbeSyscalls()
     Report("ptrace", (int)Native.ptrace(0, 0, IntPtr.Zero, IntPtr.Zero));
     Report("mount", Native.mount("none", "/tmp", "tmpfs", 0, IntPtr.Zero));
     Report("personality", Native.personality(0x0040000));
+    Report("inotify", Native.inotify_init1(0));
     Report("socket-vsock", Native.socket(40, 1, 0));
     Report("socket-netlink", Native.socket(16, 3, 0));
     Report("socket-packet", Native.socket(17, 3, 0));
@@ -86,6 +87,9 @@ namespace DotBoxD.Isolation.TestWorker
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int personality(uint persona);
+
+        [DllImport("libc", SetLastError = true)]
+        internal static extern int inotify_init1(int flags);
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int socket(int domain, int type, int protocol);

@@ -185,8 +185,9 @@ internal static class LinuxWorkerLauncher
     {
         try
         {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
+            // No HasExited check first: reading it here would race the thread that reads the worker's exit code
+            // (see WorkerProcess), and killing an exited process is a no-op.
+            process.Kill(entireProcessTree: true);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {

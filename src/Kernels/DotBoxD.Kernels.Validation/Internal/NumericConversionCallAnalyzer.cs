@@ -58,7 +58,7 @@ internal sealed class NumericConversionCallAnalyzer
 
         _diagnostics.Add(new SandboxDiagnostic(
             "E-TYPE-MISMATCH",
-            $"expected I32 or I64, got {argumentType}",
+            $"expected I32 or I64, got {argumentType.ToDisplayString()}",
             Span: call.Arguments[0].Span));
         return true;
     }
@@ -70,7 +70,7 @@ internal sealed class NumericConversionCallAnalyzer
     {
         if (actual != expected)
         {
-            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected}, got {actual}", Span: span));
+            _diagnostics.Add(new SandboxDiagnostic("E-TYPE-MISMATCH", $"expected {expected.ToDisplayString()}, got {actual.ToDisplayString()}", Span: span));
         }
     }
 }

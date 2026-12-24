@@ -1,4 +1,5 @@
 using DotBoxD.Kernels.Bindings;
+using DotBoxD.Kernels.Compiler.Emitters.Records;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 
@@ -57,6 +58,12 @@ internal sealed class ExpressionEmitter
             return;
         }
 
+        if (want != StackKind.Boxed &&
+            RecordFieldReadEmitter.TryEmit(expression, want, _stackPlan, _il, EmitAs, _chargeExpressionFuel))
+        {
+            return;
+        }
+
         Coerce(EmitValue(expression), want);
     }
 
@@ -100,6 +107,7 @@ internal sealed class ExpressionEmitter
 
     public StackKind EmitValue(Expression expression)
     {
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
         if (_chargeExpressionFuel)
         {
             CompiledMeterEmitter.Fuel(_il, 1);
@@ -210,7 +218,7 @@ internal sealed class ExpressionEmitter
             return;
         }
 
-        if (PureBindingCallEmitter.TryEmit(call, _il, e => EmitAs(e, StackKind.Boxed)))
+        if (PureBindingCallEmitter.TryEmit(call, _il, EmitAs))
         {
             return;
         }

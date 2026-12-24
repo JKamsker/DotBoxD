@@ -26,6 +26,14 @@ internal sealed partial class RpcPeerOutboundInvoker
             return false;
         }
 
+        // Bound decoded size before the result is materialized; returning false counts as a protocol violation.
+        if (_responseElementBudget is { } budget &&
+            !budget.IsWithinElementBudget(payload, _maxResponseElements))
+        {
+            FailPending(messageId, "Response exceeds the inbound decoded element budget.");
+            return false;
+        }
+
         if (!_pending.TryTake(messageId, out var completion))
         {
             return false;

@@ -40,6 +40,7 @@ internal sealed partial class RpcStreamManager
         {
             _pendingCredits.TryRemove(streamId, out _);
             _canceledOutbound.TryRemove(streamId, out _);
+            _lateControl.Grant();
         }
     }
 
@@ -175,9 +176,14 @@ internal sealed partial class RpcStreamManager
         }
     }
     public bool TryAddCredit(Payload frame) =>
-        TryAddCredit(frame.Memory);
-    public bool TryAddCredit(ReadOnlyMemory<byte> frame)
+        TryAddCredit(frame.Memory, out _);
+    public bool TryAddCredit(ReadOnlyMemory<byte> frame) =>
+        TryAddCredit(frame, out _);
+
+    /// <summary>False for a malformed frame; <paramref name="unknownStream"/> when it names no outbound stream.</summary>
+    public bool TryAddCredit(ReadOnlyMemory<byte> frame, out bool unknownStream)
     {
+        unknownStream = false;
         if (!MessageFramer.TryReadFrameHeader(frame, out var streamId, out _) ||
             streamId <= 0 ||
             !RpcRawFrame.TryReadInt32(frame, out var count) ||
@@ -198,29 +204,32 @@ internal sealed partial class RpcStreamManager
                 return state.AddCredit(count);
             }
 
+            unknownStream = true;
             return true;
         }
 
         return BufferReservedOutboundCredit(streamId, count);
     }
 
-    public void CancelOutbound(int streamId)
+    /// <summary>Cancels an outbound stream on the remote's request; false when the id names no outbound stream.</summary>
+    public bool CancelOutbound(int streamId)
     {
         if (_senders.TryGetValue(streamId, out var state))
         {
             CancelRemotely(state);
-            return;
+            return true;
         }
 
         AfterOutboundSenderMissForTest?.Invoke(streamId);
         if (!_reservedOutbound.ContainsKey(streamId))
         {
-            if (_senders.TryGetValue(streamId, out state))
+            if (!_senders.TryGetValue(streamId, out state))
             {
-                CancelRemotely(state);
+                return false;
             }
 
-            return;
+            CancelRemotely(state);
+            return true;
         }
 
         _canceledOutbound.TryAdd(streamId, 0);
@@ -233,6 +242,8 @@ internal sealed partial class RpcStreamManager
         {
             _canceledOutbound.TryRemove(streamId, out _);
         }
+
+        return true;
     }
 
     private void CancelRemotely(RpcStreamSendState state)
@@ -259,6 +270,7 @@ internal sealed partial class RpcStreamManager
 
         // Only this state's cleanup may clear tracking, while it still occupies the ID.
         // Vacating the slot first would let cleanup erase a replacement's reservation.
+        _lateControl.Grant();
         _pendingCredits.TryRemove(state.StreamId, out _);
         _reservedOutbound.TryRemove(state.StreamId, out _);
         _canceledOutbound.TryRemove(state.StreamId, out _);

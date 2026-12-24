@@ -84,15 +84,5 @@ public static partial class CompiledRuntime
     }
 
     public static SandboxValue RecordGet(SandboxContext context, SandboxValue record, SandboxValue index)
-    {
-        var fields = AsRecordReadOnly(record).Fields;
-        context.ChargeFuel(SandboxCollectionFuel.Read(fields.Count));
-        var i = AsI32(index);
-        if (i < 0 || i >= fields.Count)
-        {
-            throw InvalidInput("record field index is out of range");
-        }
-
-        return fields[i];
-    }
+        => RecordField(context, record, AsI32(index));
 }

@@ -154,6 +154,12 @@ public partial class GamePluginServer : IGameWorldAccess;
 
 The generator emits the RPC proxy, the `StartAsync`/`HoldUntilShutdownAsync` lifecycle, the `Setup` install accumulator, live settings, and the `GamePluginServerBuilder` - all from `: IGameWorldAccess`.
 
+The facade also exposes `ControlPlane` (the typed control-service proxy) and `Connection` (the `RpcPeerSession`
+opened by `StartAsync`). A plugin can call its own control-service methods, or further `[RpcService]` contracts
+the host provides on the same connection, without opening a second pipe. `HoldUntilShutdownAsync` re-issues the
+hold when the connection's request timeout expires on a live connection, so it lasts until the host releases it
+or the connection drops.
+
 ## Event kernels
 
 Kernels are authored as ordinary C# and lowered to verified IR by the analyzer. The plugin records them at build time in [`Examples.GameServer.Plugin/Program.cs`](https://github.com/JKamsker/DotBoxD/blob/main/samples/GameServer/Examples.GameServer.Plugin/Program.cs):

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>DotArena operator</title>
+  <link rel="stylesheet" href="arena.css" />
+  <link rel="stylesheet" href="operator.css" />
+</head>
+<body>
+  <div class="op">
+    <header class="op-head">
+      <h1>DotArena operator</h1>
+      <form class="token-row" id="token-form" autocomplete="off">
+        <input id="token" type="password" autocomplete="off" placeholder="Operator token" aria-label="Operator token" />
+        <button type="submit">Use token</button>
+      </form>
+      <span id="status" class="chip">idle</span>
+      <a href="/">Game</a>
+    </header>
+
+    <div id="auth-error" class="alert" hidden></div>
+
+    <main class="op-grid">
+      <section class="card">
+        <h2>World</h2>
+        <div data-body="world"></div>
+        <h3>Simulation</h3>
+        <div class="row">
+          <button data-pause="10">Pause 10 s</button>
+          <button data-pause="30">Pause 30 s</button>
+          <button data-pause="0">Resume</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Host tick <span class="scope">host tick duration, last 10 s</span></h2>
+        <div data-body="tick"></div>
+      </section>
+
+      <section class="card">
+        <h2>Throughput</h2>
+        <div data-body="rates"></div>
+      </section>
+
+      <section class="card">
+        <h2>Perk hooks <span class="scope">host-side, cumulative</span></h2>
+        <div data-body="hooks"></div>
+      </section>
+
+      <section class="card">
+        <h2>Security</h2>
+        <div data-body="security"></div>
+        <h3>Recent capability denials</h3>
+        <ul class="log short" data-list="denials"></ul>
+        <h3>Recent faults (budget / fuel / plugin)</h3>
+        <ul class="log short" data-list="faults"></ul>
+      </section>
+
+      <section class="card wide">
+        <h2>Plugins <span class="scope">IPC measured at the transport, control-plane pipe + registry pipe</span></h2>
+        <div class="plugins" data-body="plugins"></div>
+      </section>
+
+      <section class="card">
+        <h2>Perks</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Perk</th><th>Owner</th><th>Status</th><th></th></tr></thead>
+            <tbody data-body="perks"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Bots</h2>
+        <div class="table-wrap">
+          <table class="bots">
+            <thead><tr><th>Behavior</th><th class="num">Current</th><th>Set to</th><th></th></tr></thead>
+            <tbody data-body="bots"></tbody>
+          </table>
+        </div>
+        <p class="note">Drifters are host-simulated (current = live count). Other behaviors are plugin bots; "current" is the desired count, spawned once the owning plugin is running.</p>
+      </section>
+
+      <section class="card wide">
+        <h2>Bot sensing <span class="scope">timings measured in the bot worker; round trips counted at the host transport</span></h2>
+        <div class="modes" data-body="modes"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Mode</th><th class="num">Bots</th><th class="num">ms / pass</th><th class="barcell"></th><th class="num">Round trips / pass</th><th class="num">Iterations</th><th class="num">Selections</th><th>Checksum</th><th class="num">Age</th></tr></thead>
+            <tbody data-body="sensing"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card wide">
+        <h2>Execution-mode comparison</h2>
+        <div class="row"><button id="compare">Run comparison</button><span id="compare-status" class="muted"></span></div>
+        <p class="note">
+          The comparison pauses the simulation so every mode runs the same selection workload against the identical
+          world snapshot. Warm-up passes are excluded. Timings are measured inside the bot worker; IPC round trips are
+          counted at the host transport. No mode is assumed to be faster &mdash; the numbers below are whatever was
+          measured on this machine, and equal checksums show the modes selected the same targets.
+        </p>
+        <div data-body="comparison"></div>
+      </section>
+
+      <section class="card">
+        <h2>Lifecycle log</h2>
+        <ul class="log" data-list="lifecycle"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Plugin log</h2>
+        <ul class="log" data-list="pluginLog"></ul>
+      </section>
+    </main>
+  </div>
+  <div class="toasts op-toasts" id="toasts" aria-live="polite"></div>
+  <script src="operator.js"></script>
+</body>
+</html>

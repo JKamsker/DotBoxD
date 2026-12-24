@@ -98,6 +98,33 @@ public sealed class RpcCapabilityHardeningTests
         _ = RpcPeer.Over(channel, serializer, new RpcPeerOptions { InboundCapabilitySession = channelSession });
     }
 
+    [Fact]
+    public async Task AuthenticatedChannelLendsItsSessionToAuthorizationConfiguredWithoutOne()
+    {
+        var identity = new PluginIdentity("worker", "1");
+        var grants = new[] { new CapabilityGrant("rpc.ping", Root, ["CreateAsync"]) };
+        Assert.NotNull(await CreateOverAuthenticatedChannelAsync(identity, new CapabilityPolicy(identity, 1, [new("rpc.ping")], grants)));
+
+        // A policy written for another plugin still denies: the channel's session decides who is calling.
+        var other = new PluginIdentity("other", "1");
+        var denied = await Assert.ThrowsAsync<RemoteServiceException>(
+            () => CreateOverAuthenticatedChannelAsync(identity, new CapabilityPolicy(other, 1, [new("rpc.ping")], grants)));
+        Assert.Equal(RpcErrorTypes.CapabilityDenied, denied.RemoteExceptionType);
+    }
+
+    private static async Task<ISubServiceLifecycleChild> CreateOverAuthenticatedChannelAsync(PluginIdentity channelIdentity, CapabilityPolicy policy)
+    {
+        var serializer = new MessagePackRpcSerializer();
+        var (left, right) = InMemoryPipe.CreateConnectionPair();
+        await using var server = RpcPeer.Over(new AuthenticatedChannel(left, new CapabilitySession(channelIdentity, 1)), serializer, new RpcPeerOptions
+        {
+            InboundCapabilityPolicy = policy,
+            InboundCapabilityResolver = static (_, _, _) => "rpc.ping"
+        }).ProvideSubServiceLifecycleRoot(new RootService()).Start();
+        await using var client = RpcPeer.Over(right, serializer).Start();
+        return await client.Get<ISubServiceLifecycleRoot>().CreateAsync().WaitAsync(Timeout);
+    }
+
     private static async Task<int> PingThroughHandleAsync(CapabilityPolicy policy)
     {
         var serializer = new MessagePackRpcSerializer();

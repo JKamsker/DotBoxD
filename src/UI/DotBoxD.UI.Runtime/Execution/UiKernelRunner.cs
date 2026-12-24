@@ -1,5 +1,6 @@
 using DotBoxD.Hosting.Execution;
 using DotBoxD.Kernels;
+using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Serialization.Json;
 
@@ -26,7 +27,8 @@ internal sealed class UiKernelRunner(SandboxHost host, SandboxExecutionOptions o
             }
 
             RequireScalarResult(function.ReturnType);
-            _kernels.Add(kernel.Id, new PreparedKernel(kernel, plan, function.ReturnType));
+            var pure = IsPure(plan, kernel.Entrypoint);
+            _kernels.Add(kernel.Id, new PreparedKernel(kernel, plan, function.ReturnType, pure));
         }
 
         foreach (var route in package.Events.Where(e => e.Target == UiEventTarget.LocalKernel))
@@ -78,7 +80,39 @@ internal sealed class UiKernelRunner(SandboxHost host, SandboxExecutionOptions o
         };
     }
 
+    /// <summary>
+    /// A kernel that calls only pure bindings is a pure function of its (at most one) input slot, so its result
+    /// can be reused while that slot is unchanged. Returns the input slot id (0 for none) when it is.
+    /// </summary>
+    public bool TryGetPureInputSlot(int id, out int inputSlotId)
+    {
+        var kernel = _kernels[id];
+        inputSlotId = kernel.Definition.InputSlotId;
+        return kernel.Pure;
+    }
+
     public void Clear() => _kernels.Clear();
+
+    // Pure intrinsics and facades are deterministic and side-effect free; anything else (time, random,
+    // logging, host state) must run on every evaluation.
+    private static bool IsPure(ExecutionPlan plan, string entrypoint)
+    {
+        if (!plan.BindingReferences.TryGetValue(entrypoint, out var bindings))
+        {
+            return false;
+        }
+
+        foreach (var id in bindings)
+        {
+            if (!plan.Bindings.TryGet(id, out var binding) ||
+                binding.Safety is not (BindingSafety.PureIntrinsic or BindingSafety.PureHostFacade))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static void RequireScalarResult(SandboxType type)
     {
@@ -112,5 +146,5 @@ internal sealed class UiKernelRunner(SandboxHost host, SandboxExecutionOptions o
         _ => throw new UiValidationException("Unsupported UI scalar type.")
     };
 
-    private sealed record PreparedKernel(UiKernel Definition, ExecutionPlan Plan, SandboxType ResultType);
+    private sealed record PreparedKernel(UiKernel Definition, ExecutionPlan Plan, SandboxType ResultType, bool Pure);
 }

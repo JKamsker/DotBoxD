@@ -3,8 +3,8 @@ using System.Diagnostics;
 namespace DotBoxD.Kernels.Game.Server.Ipc;
 
 /// <summary>
-/// Launches the plugin child process and forwards its stdout/stderr so the demo shows the plugin's
-/// ship logs inline. Resolves the plugin dll for both <c>dotnet run</c> (dev) and <c>--no-build</c>
+/// Launches the plugin child process and forwards its stdout/stderr (lines cut at 1 KB, at most 50 per second)
+/// so the demo shows the plugin's ship logs inline. Resolves the plugin dll for both <c>dotnet run</c> (dev) and <c>--no-build</c>
 /// smoke runs.
 /// </summary>
 internal static class PluginLauncher
@@ -31,19 +31,60 @@ internal static class PluginLauncher
         }
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, e) => ForwardLine(Console.Out, e.Data);
-        process.ErrorDataReceived += (_, e) => ForwardLine(Console.Error, e.Data);
         process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
+        // Not BeginOutputReadLine: the process's own line reader buffers a whole line, however long the plugin
+        // makes it. These pumps cut lines and cap the rate, so a noisy plugin cannot grow host memory or flood
+        // the console.
+        _ = ForwardAsync(process.StandardOutput, Console.Out);
+        _ = ForwardAsync(process.StandardError, Console.Error);
         return process;
     }
 
-    private static void ForwardLine(TextWriter writer, string? line)
+    private static async Task ForwardAsync(StreamReader reader, TextWriter writer)
     {
-        if (line is not null)
+        const int MaxLineLength = 1024;
+        const int MaxLinesPerSecond = 50;
+        var buffer = new char[4096];
+        var line = new System.Text.StringBuilder(MaxLineLength);
+        var window = Stopwatch.StartNew();
+        var lines = 0;
+        try
         {
-            writer.WriteLine(line);
+            int read;
+            while ((read = await reader.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+            {
+                for (var i = 0; i < read; i++)
+                {
+                    if (buffer[i] == '\n')
+                    {
+                        if (window.Elapsed >= TimeSpan.FromSeconds(1))
+                        {
+                            window.Restart();
+                            lines = 0;
+                        }
+
+                        if (++lines <= MaxLinesPerSecond)
+                        {
+                            writer.WriteLine(line.ToString());
+                        }
+
+                        line.Clear();
+                    }
+                    else if (buffer[i] != '\r' && line.Length < MaxLineLength)
+                    {
+                        line.Append(buffer[i]);
+                    }
+                }
+            }
+
+            if (line.Length > 0)
+            {
+                writer.WriteLine(line.ToString());
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // The plugin exited.
         }
     }
 

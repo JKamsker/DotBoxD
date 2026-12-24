@@ -53,7 +53,7 @@ public sealed class PooledCompletionOwnershipTests
     }
 
     [Fact]
-    public async Task Pending_send_does_not_start_finite_timeout_until_send_completes()
+    public async Task Pending_send_times_out_at_the_request_deadline_without_waiting_for_the_send()
     {
         var requestTimeout = TimeSpan.FromMilliseconds(80);
         await using var harness = new ValueTaskTimeoutTestHarness(
@@ -65,10 +65,7 @@ public sealed class PooledCompletionOwnershipTests
         var pending = harness.GetPendingResponse(messageId);
         var task = call.AsTask();
 
-        var premature = await Task.WhenAny(task, Task.Delay(requestTimeout * 3));
-        Assert.NotSame(task, premature);
-
-        harness.ReleaseRequestSend();
+        // The request timeout covers the blocked send: the call times out while the send is still pending.
         var error = await Assert.ThrowsAsync<ServiceTimeoutException>(
             () => task.WaitAsync(TestTimeout));
         Assert.Contains(
@@ -76,10 +73,13 @@ public sealed class PooledCompletionOwnershipTests
             error.Message);
         Assert.Equal(messageId, await harness.WaitForCancelAsync(TestTimeout));
         Assert.IsType<PendingValueTaskUnaryResponse<int>>(pending);
+
+        harness.ReleaseRequestSend();
+        Assert.Equal(1, harness.CancelCount);
     }
 
     [Fact]
-    public async Task No_response_pending_send_starts_finite_timeout_after_send_completes()
+    public async Task No_response_pending_send_times_out_at_the_request_deadline()
     {
         var requestTimeout = TimeSpan.FromMilliseconds(80);
         await using var harness = new ValueTaskTimeoutTestHarness(
@@ -91,10 +91,6 @@ public sealed class PooledCompletionOwnershipTests
         var pending = harness.GetPendingResponse(messageId);
         var task = call.AsTask();
 
-        var premature = await Task.WhenAny(task, Task.Delay(requestTimeout * 3));
-        Assert.NotSame(task, premature);
-
-        harness.ReleaseRequestSend();
         var error = await Assert.ThrowsAsync<ServiceTimeoutException>(
             () => task.WaitAsync(TestTimeout));
         Assert.Contains(
@@ -102,8 +98,10 @@ public sealed class PooledCompletionOwnershipTests
             error.Message);
         Assert.False(task.IsCanceled);
         Assert.Equal(messageId, await harness.WaitForCancelAsync(TestTimeout));
-        Assert.Equal(1, harness.CancelCount);
         Assert.IsType<PendingValueTaskNoResponse>(pending);
+
+        harness.ReleaseRequestSend();
+        Assert.Equal(1, harness.CancelCount);
     }
 
     [Fact]

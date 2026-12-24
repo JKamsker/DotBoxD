@@ -32,13 +32,20 @@ internal sealed class RpcPeerActiveInboundRequests
         }
     }
 
-    public void Cancel(int messageId)
+    /// <summary>Cancels a tracked request; returns <see langword="false"/> when no request has that id.</summary>
+    public bool Cancel(int messageId)
     {
-        if (TryGet(messageId, out var requestCts) &&
-            requestCts is not null)
+        if (!TryGet(messageId, out var requestCts))
+        {
+            return false;
+        }
+
+        if (requestCts is not null)
         {
             SafeCancel(requestCts);
         }
+
+        return true;
     }
 
     public CancellationTokenSource[] Snapshot()

@@ -5,6 +5,7 @@ internal sealed class RpcPeerInboundByteBudget
     private readonly long _maxInboundBytes;
     private readonly object _gate = new();
     private long _inFlightBytes;
+    private bool _closed;
     private TaskCompletionSource<bool>? _available;
 
     public RpcPeerInboundByteBudget(long? maxInboundBytes) =>
@@ -29,11 +30,16 @@ internal sealed class RpcPeerInboundByteBudget
         }
     }
 
-    public async ValueTask AdmitAsync(long bytes, CancellationToken ct)
+    /// <summary>
+    /// Waits for room for <paramref name="bytes"/> and reserves it. False, with nothing reserved, once the budget is
+    /// closed: queue shutdown must end the wait even when the read loop's token is never cancelled (a remote-close
+    /// teardown does not cancel it), or the loop stays parked until in-flight handlers release their bytes.
+    /// </summary>
+    public async ValueTask<bool> AdmitAsync(long bytes, CancellationToken ct)
     {
         if (_maxInboundBytes == long.MaxValue)
         {
-            return;
+            return true;
         }
 
         // The peer read loop is the only writer, so at most one waiter exists at a time.
@@ -42,10 +48,15 @@ internal sealed class RpcPeerInboundByteBudget
             Task wait;
             lock (_gate)
             {
+                if (_closed)
+                {
+                    return false;
+                }
+
                 if (HasCapacity(bytes))
                 {
                     _inFlightBytes += bytes;
-                    return;
+                    return true;
                 }
 
                 _available ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -54,6 +65,25 @@ internal sealed class RpcPeerInboundByteBudget
 
             await RpcTaskWaiter.WaitAsync(wait, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Ends a parked <see cref="AdmitAsync"/> and makes later admissions fail.</summary>
+    public void Close()
+    {
+        if (_maxInboundBytes == long.MaxValue)
+        {
+            return;
+        }
+
+        TaskCompletionSource<bool>? signal;
+        lock (_gate)
+        {
+            _closed = true;
+            signal = _available;
+            _available = null;
+        }
+
+        signal?.TrySetResult(true);
     }
 
     public void Release(long bytes)

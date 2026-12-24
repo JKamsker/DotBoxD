@@ -9,9 +9,28 @@ internal sealed class CompiledExecutionProvider : IDisposable
     private ISandboxCompiler? _compiler;
     private readonly CompiledArtifactExecutionCache _artifacts = new();
     private readonly CompiledExecutableExecutionCache _executables = new();
-    private readonly CompiledExecutableCache _materialized = new();
+    private readonly CompiledExecutableCache _materialized;
+    private readonly CompiledPlanPins _pins = new();
+    private readonly Func<ExecutionPlan, string, Task<PinnedExecutable>> _compilePinned;
+    private long _materializationCount;
 
-    public CompiledExecutionProvider(ISandboxCompiler? compiler) => _compiler = compiler;
+    public CompiledExecutionProvider(ISandboxCompiler? compiler)
+    {
+        _compiler = compiler;
+        _materialized = new CompiledExecutableCache(MaterializeAsync);
+        _compilePinned = CompilePinnedAsync;
+    }
+
+    // Counts verified load-context materializations so tests can prove executables are not rebuilt.
+    internal long MaterializationCount => Interlocked.Read(ref _materializationCount);
+
+    internal CompiledPlanPinLease Pin(ExecutionPlan plan)
+    {
+        _materialized.ThrowIfDisposed();
+        return _pins.Pin(plan);
+    }
+
+    internal bool IsPinned(ExecutionPlan plan) => _pins.IsPinned(plan);
 
     public bool IsAvailable
     {
@@ -29,6 +48,11 @@ internal sealed class CompiledExecutionProvider : IDisposable
         CancellationToken cancellationToken)
     {
         var compiler = ReadCompiler();
+        if (TryGetPinned(plan, entrypoint, cancellationToken, out var pinned))
+        {
+            return pinned;
+        }
+
         return compiler is ReflectionEmitSandboxCompiler { UsesPersistentCache: false }
             ? GetCachedReflectionExecutableAsync(plan, entrypoint, cancellationToken)
             : GetCompilerExecutableAsync(plan, entrypoint, cancellationToken);
@@ -40,6 +64,11 @@ internal sealed class CompiledExecutionProvider : IDisposable
         CancellationToken cancellationToken)
     {
         var compiler = ReadCompiler();
+        if (TryGetPinned(plan, entrypoint, cancellationToken, out var pinned))
+        {
+            return pinned;
+        }
+
         if (compiler is not
             ReflectionEmitSandboxCompiler { UsesPersistentCache: false } reflectionCompiler)
         {
@@ -96,6 +125,7 @@ internal sealed class CompiledExecutionProvider : IDisposable
         var compiler = Interlocked.Exchange(ref _compiler, null);
         try
         {
+            _pins.Dispose();
             _artifacts.Dispose();
             if (compiler is ReflectionEmitSandboxCompiler { UsesPersistentCache: false })
             {
@@ -121,6 +151,48 @@ internal sealed class CompiledExecutionProvider : IDisposable
         var compiler = Volatile.Read(ref _compiler);
         _materialized.ThrowIfDisposed();
         return compiler;
+    }
+
+    private bool TryGetPinned(
+        ExecutionPlan plan,
+        string entrypoint,
+        CancellationToken cancellationToken,
+        out ValueTask<CompiledExecutable> executable)
+        => _pins.TryGetAsync(plan, entrypoint, _compilePinned, cancellationToken, out executable);
+
+    // Pinned executables bypass the shared LRUs entirely and own their load context, so an LRU
+    // eviction can neither unload them nor force their plan to recompile.
+    private async Task<PinnedExecutable> CompilePinnedAsync(ExecutionPlan plan, string entrypoint)
+    {
+        var compiler = ReadCompiler();
+        var artifact = await compiler!.CompileAsync(plan, new CompileOptions(entrypoint), CancellationToken.None)
+            .ConfigureAwait(false);
+        var materialized = await MaterializeAsync(artifact, plan, entrypoint, CancellationToken.None)
+            .ConfigureAwait(false);
+        var loaded = materialized.Artifact;
+        if (loaded.CacheStatus != artifact.CacheStatus ||
+            !string.Equals(loaded.CacheInvalidReason, artifact.CacheInvalidReason, StringComparison.Ordinal))
+        {
+            loaded = loaded with
+            {
+                CacheStatus = artifact.CacheStatus,
+                CacheInvalidReason = artifact.CacheInvalidReason
+            };
+        }
+
+        return new PinnedExecutable(
+            materialized,
+            new CompiledExecutable(loaded, "Miss", materialized.SupportsReturnValidationProof));
+    }
+
+    private ValueTask<MaterializedCompiledArtifact> MaterializeAsync(
+        CompiledArtifact artifact,
+        ExecutionPlan plan,
+        string entrypoint,
+        CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _materializationCount);
+        return CompiledArtifactGuard.MaterializeExecutableAsync(artifact, plan, entrypoint, cancellationToken);
     }
 
     private async ValueTask<CompiledExecutable> GetCompilerExecutableAsync(

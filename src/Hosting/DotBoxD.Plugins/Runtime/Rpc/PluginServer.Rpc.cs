@@ -28,7 +28,7 @@ public sealed partial class PluginServer
         ServerExtensionProxyValidation.ValidateServiceContract(typeof(TService));
         var package = KernelPackageRegistry.Resolve(typeof(TKernel));
         var kernel = await InstallServerExtensionAsync(package, policy, cancellationToken).ConfigureAwait(false);
-        _serverExtensions[typeof(TService)] = new ServerExtensionRegistration(kernel.Manifest.PluginId);
+        _serverExtensions[typeof(TService)] = new ServerExtensionRegistration(kernel.KernelIdNamespace, kernel.Manifest.PluginId);
         return kernel.Manifest.PluginId;
     }
 
@@ -50,20 +50,25 @@ public sealed partial class PluginServer
         return registration.GetProxy<TService>(Kernels);
     }
 
-    private void ClearServerExtensionRegistrations(string pluginId)
+    // Drops the registrations bound to the kernel's namespace and plugin id: a kernel with the same id in another
+    // namespace is a different kernel and leaves them alone.
+    private void ClearServerExtensionRegistrations(InstalledKernel kernel)
     {
         foreach (var pair in _serverExtensions)
         {
-            if (string.Equals(pair.Value.PluginId, pluginId, StringComparison.Ordinal))
+            if (string.Equals(pair.Value.PluginId, kernel.Manifest.PluginId, StringComparison.Ordinal) &&
+                string.Equals(pair.Value.KernelIdNamespace, kernel.KernelIdNamespace, StringComparison.Ordinal))
             {
                 _serverExtensions.TryRemove(pair.Key, out _);
             }
         }
     }
 
-    private sealed class ServerExtensionRegistration(string pluginId)
+    private sealed class ServerExtensionRegistration(string? kernelIdNamespace, string pluginId)
     {
         private object? _proxy;
+
+        public string? KernelIdNamespace { get; } = kernelIdNamespace;
 
         public string PluginId { get; } = pluginId;
 
@@ -74,7 +79,7 @@ public sealed partial class PluginServer
                 return (TService)existing;
             }
 
-            var created = ServerExtensionProxy.Create<TService>(kernels.Get(PluginId));
+            var created = ServerExtensionProxy.Create<TService>(kernels.Get(KernelIdNamespace, PluginId));
             var prior = Interlocked.CompareExchange(ref _proxy, created, null);
             return (TService)(prior ?? created);
         }

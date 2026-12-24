@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DotArena.Contracts/DotArena.Contracts.csproj" />
+    <Project Path="src/DotArena.Engine/DotArena.Engine.csproj" />
+    <Project Path="src/DotArena.Server/DotArena.Server.csproj" />
+  </Folder>
+  <Folder Name="/plugins/">
+    <Project Path="plugins/DotArena.Plugins.Bots/DotArena.Plugins.Bots.csproj" />
+    <Project Path="plugins/DotArena.Plugins.Perks/DotArena.Plugins.Perks.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DotArena.Tests/DotArena.Tests.csproj" />
+  </Folder>
+</Solution>

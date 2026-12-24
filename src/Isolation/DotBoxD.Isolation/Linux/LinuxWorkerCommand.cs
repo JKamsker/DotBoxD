@@ -88,6 +88,10 @@ internal static class LinuxWorkerCommand
         yield return "--die-with-parent";
         yield return "--unsetenv";
         yield return "SHLVL";
+        // The filter denies inotify, so .NET file providers (configuration reload) must poll. A request may override it.
+        yield return "--setenv";
+        yield return "DOTNET_USE_POLLING_FILE_WATCHER";
+        yield return "1";
         foreach (var (name, value) in request.EnvironmentVariables)
         {
             yield return "--setenv";
@@ -113,10 +117,11 @@ internal static class LinuxWorkerCommand
             }
         }
 
-        yield return "--size";
-        yield return "16777216";
-        yield return "--tmpfs";
-        yield return "/tmp";
+        foreach (var argument in ScratchArguments(profile.MaxScratchBytes, Environment.SystemPageSize))
+        {
+            yield return argument;
+        }
+
         foreach (var (descriptor, mount) in descriptors.Mounts)
         {
             yield return mount.Writable ? "--bind-fd" : "--ro-bind-fd";
@@ -136,6 +141,11 @@ internal static class LinuxWorkerCommand
         yield return "--nproc=" + profile.MaxProcesses.ToString(CultureInfo.InvariantCulture);
         yield return "--core=0";
         yield return "--nofile=256";
+        // Counted per user and inherited from the host otherwise: pending signals and POSIX timers, POSIX message
+        // queue bytes, and realtime priority (a realtime thread is not held back by the cgroup's CPU quota).
+        yield return "--sigpending=1024";
+        yield return "--msgqueue=0";
+        yield return "--rtprio=0";
         yield return "--cpu=" + ((long)Math.Ceiling(profile.EffectiveMaxCpuTime.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         yield return "--";
         yield return request.ExecutablePath;
@@ -144,6 +154,15 @@ internal static class LinuxWorkerCommand
             yield return argument;
         }
     }
+
+    /// <summary>
+    /// The worker's <c>/tmp</c>: a tmpfs of <see cref="IsolationProfile.MaxScratchBytes"/> (charged to the worker's
+    /// memory cgroup), or an empty read-only one when the cap leaves nothing writable.
+    /// </summary>
+    internal static IReadOnlyList<string> ScratchArguments(long? maxScratchBytes, int pageSize)
+        => ScratchLimit.LinuxTmpfsBytes(maxScratchBytes, pageSize) is { } bytes
+            ? ["--size", bytes.ToString(CultureInfo.InvariantCulture), "--tmpfs", "/tmp"]
+            : ["--tmpfs", "/tmp", "--remount-ro", "/tmp"];
 }
 
 /// <summary>Descriptor numbers handed to bubblewrap. Everything else is closed before it runs.</summary>

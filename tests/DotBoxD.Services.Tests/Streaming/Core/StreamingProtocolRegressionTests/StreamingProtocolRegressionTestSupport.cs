@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Serialization;
@@ -40,4 +41,22 @@ internal static class StreamingProtocolRegressionTestSupport
             canceled.TrySetResult();
         }
     }
+}
+
+/// <summary>
+/// A hand-written streaming dispatcher named "Svc" without <see cref="IInboundStreamMetadataDispatcher"/>, so a
+/// request may declare any streams for it; they are only checked when a handler claims them.
+/// </summary>
+internal sealed class StreamingSvcDispatcher : IServiceDispatcher
+{
+    public string ServiceName => "Svc";
+
+    public Task DispatchAsync(
+        string method,
+        ReadOnlyMemory<byte> payload,
+        ISerializer serializer,
+        IInstanceRegistry registry,
+        IBufferWriter<byte> output,
+        CancellationToken ct = default) =>
+        Task.CompletedTask;
 }

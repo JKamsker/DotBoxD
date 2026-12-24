@@ -8,27 +8,23 @@ using static ResourceMeterMath;
 
 public sealed class ResourceMeter
 {
-    private const int FuelDeadlineCheckInterval = 64;
-    private const int LoopDeadlineCheckInterval = 4096;
-
     private ResourceHostCallTracker? _hostCallTracker;
     private long _allocatedBytes;
     private long _fileBytesRead;
     private long _fileBytesWritten;
     private long _networkBytesRead;
     private long _networkBytesWritten;
-    private long _deadline;
-    private int _chargesSinceDeadlineCheck;
+    private ResourceFuelMeter _fuel;
 
     public ResourceMeter(ResourceLimits limits)
     {
         ResourceLimitValidation.Validate(limits);
         Limits = limits;
-        _deadline = ResourceMeterDeadline.Create(limits);
+        _fuel = new ResourceFuelMeter(limits);
     }
 
     public ResourceLimits Limits { get; }
-    public long FuelUsed { get; private set; }
+    public long FuelUsed => _fuel.Used(Limits);
     public long LoopIterations { get; private set; }
     public long AllocatedBytes => _allocatedBytes;
     public int HostCalls { get; private set; }
@@ -46,9 +42,7 @@ public sealed class ResourceMeter
     internal void ResetForReuse()
     {
         _hostCallTracker?.Reset();
-        _deadline = ResourceMeterDeadline.Create(Limits);
-        _chargesSinceDeadlineCheck = 0;
-        FuelUsed = 0;
+        _fuel = new ResourceFuelMeter(Limits);
         LoopIterations = 0;
         _allocatedBytes = 0;
         HostCalls = 0;
@@ -63,28 +57,36 @@ public sealed class ResourceMeter
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ChargeFuel(long amount)
-        => ChargeFuel(amount, FuelDeadlineCheckInterval);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ChargeFuel(long amount, int deadlineCheckInterval)
     {
-        if (amount < 0)
+        if (!_fuel.TryCharge(amount))
         {
-            throw new ArgumentOutOfRangeException(nameof(amount));
-        }
-
-        FuelUsed = AddNonNegativeChecked(FuelUsed, amount, "fuel exhausted");
-        if (FuelUsed > Limits.MaxFuel)
-        {
-            throw Quota("fuel exhausted");
-        }
-
-        if (++_chargesSinceDeadlineCheck >= deadlineCheckInterval)
-        {
-            _chargesSinceDeadlineCheck = 0;
-            CheckDeadline();
+            ThrowFuelRejected(amount);
         }
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ChargeFuelUnits(int units)
+    {
+        if (!_fuel.TryChargeUnits(units))
+        {
+            ThrowFuelUnitsRejected(units, amount: 0);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ChargeFuelUnitsAnd(int units, int amount)
+    {
+        if (!_fuel.TryChargeUnitsAnd(units, amount))
+        {
+            ThrowFuelUnitsRejected(units, amount);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowFuelRejected(long amount) => throw _fuel.Reject(amount, Limits);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowFuelUnitsRejected(int units, int amount) => throw _fuel.RejectUnitsAnd(units, amount, Limits);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ChargeLoopIteration(long fuelAmount)
@@ -95,7 +97,10 @@ public sealed class ResourceMeter
             throw Quota("loop iteration budget exhausted");
         }
 
-        ChargeFuel(fuelAmount, LoopDeadlineCheckInterval);
+        if (!_fuel.TryChargeLoopIteration(fuelAmount))
+        {
+            ThrowFuelRejected(fuelAmount);
+        }
     }
 
     public void ChargeLoopIterations(long iterations, long fuelPerIteration)
@@ -123,8 +128,7 @@ public sealed class ResourceMeter
             iterations,
             fuelPerIteration);
 
-    internal bool CanChargeFuel(long amount)
-        => amount >= 0 && FuelUsed <= Limits.MaxFuel - amount;
+    internal bool CanChargeFuel(long amount) => _fuel.CanCharge(amount);
 
     public void ChargeAllocation(long bytes)
         => ChargeByteCounter(ref _allocatedBytes, bytes, Limits.MaxAllocatedBytes, "allocation budget exhausted");
@@ -238,10 +242,10 @@ public sealed class ResourceMeter
     }
 
     public void CheckDeadline()
-        => ResourceMeterDeadline.ThrowIfElapsed(_deadline);
+        => _fuel.CheckDeadline();
 
     public TimeSpan RemainingWallTime()
-        => ResourceMeterDeadline.RemainingWallTime(_deadline);
+        => _fuel.RemainingWallTime();
 
     private void ChargeMeasuredShape(in ShapeInfo info)
     {

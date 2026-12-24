@@ -1,8 +1,6 @@
 namespace DotBoxD.Kernels.Verifier;
 
 using System.Collections.Frozen;
-using System.Security.Cryptography;
-using System.Text;
 using DotBoxD.Kernels.Verifier.Generated;
 using static DotBoxD.Kernels.Verifier.VerificationPolicyDefaults;
 using static DotBoxD.Kernels.Verifier.VerifierTypeNames;
@@ -52,6 +50,7 @@ public sealed record VerificationPolicy(
             },
             new HashSet<string>(StringComparer.Ordinal) {
                 RuntimeMember("ChargeFuel", $"{SandboxContextName},{Int32Name}", VoidName),
+                RuntimeMember("ChargeFuelUnits", $"{SandboxContextName},{Int32Name}", VoidName),
                 RuntimeMember("ChargeLoopIteration", $"{SandboxContextName},{Int32Name}", VoidName),
                 RuntimeMember("AccumulateLinearI32", $"{SandboxContextName},{Int32Name},{Int32Name},{Int32Name},{Int32Name}", Int32Name),
                 RuntimeMember("CanBulkChargeLoopIterations", $"{SandboxContextName},{Int32Name},{Int32Name}", BooleanName),
@@ -215,6 +214,16 @@ public sealed record VerificationPolicy(
                 RuntimeMember("MapRemove", $"{SandboxContextName},{SandboxValueName},{SandboxValueName}", SandboxValueName),
                 RuntimeMember("RecordNew", $"{SandboxContextName},{SandboxValueArrayName}", SandboxValueName),
                 RuntimeMember("RecordGet", $"{SandboxContextName},{SandboxValueName},{SandboxValueName}", SandboxValueName),
+                RuntimeMember("RecordGetI32Raw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", Int32Name),
+                RuntimeMember("RecordGetI64Raw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", Int64Name),
+                RuntimeMember("RecordGetF64Raw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", DoubleName),
+                RuntimeMember("RecordGetBoolRaw", $"{SandboxContextName},{SandboxValueName},{Int32Name}", BooleanName),
+                RuntimeMember("RecordGetMetered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", SandboxValueName),
+                RuntimeMember("RecordGetI32Metered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", Int32Name),
+                RuntimeMember("RecordGetI64Metered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", Int64Name),
+                RuntimeMember("RecordGetF64Metered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", DoubleName),
+                RuntimeMember("RecordGetBoolMetered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", BooleanName),
+                RuntimeMember("ListGetMetered", $"{SandboxContextName},{SandboxValueName},{Int32Name},{Int32Name}", SandboxValueName),
                 RuntimeMember("CallBinding", $"{SandboxContextName},{StringName},{SandboxValueArrayName}", SandboxValueName),
                 RuntimeMember("CallBinding1", $"{SandboxContextName},{StringName},{SandboxValueName}", SandboxValueName),
                 RuntimeMember("CallBinding2", $"{SandboxContextName},{StringName},{SandboxValueName},{SandboxValueName}", SandboxValueName),
@@ -227,7 +236,7 @@ public sealed record VerificationPolicy(
                 "System.GC", "System.Delegate", "System.IServiceProvider",
                 "System.Linq.Expressions.", "Microsoft.CSharp."
             },
-            RuntimeFacadeIdentityDefaults(), "dotboxd-verifier-13");
+            RuntimeFacadeIdentityDefaults(), "dotboxd-verifier-15");
 
     public bool IsMemberAllowed(string memberSignature)
     {
@@ -242,7 +251,7 @@ public sealed record VerificationPolicy(
     }
 
     public string AllowlistHash
-        => _allowlistHash ??= Hash(
+        => _allowlistHash ??= VerificationPolicyHash.Compute(
             "allowlist",
             AllowedAssemblies
                 .Concat(AllowedAssemblyIdentities)
@@ -251,7 +260,7 @@ public sealed record VerificationPolicy(
                 .Concat(ForbiddenTypePrefixes));
 
     public string RuntimeFacadeHash
-        => _runtimeFacadeHash ??= Hash(
+        => _runtimeFacadeHash ??= VerificationPolicyHash.Compute(
             "runtime-facade",
             AllowedMembers
                 .Where(m => m.StartsWith($"{CompiledRuntimeName}.", StringComparison.Ordinal))
@@ -261,24 +270,6 @@ public sealed record VerificationPolicy(
     {
         _allowlistHash = null;
         _runtimeFacadeHash = null;
-    }
-
-    private static string Hash(string prefix, IEnumerable<string> values)
-    {
-        var builder = new StringBuilder();
-        AppendHashPart(builder, prefix);
-        foreach (var value in values.Order(StringComparer.Ordinal))
-        {
-            AppendHashPart(builder, value);
-        }
-
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()))).ToLowerInvariant();
-    }
-
-    private static void AppendHashPart(StringBuilder builder, string value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-        builder.Append(value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(value);
     }
 
     private static IReadOnlySet<string> Freeze(IEnumerable<string> values, string parameterName)

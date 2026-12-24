@@ -58,24 +58,28 @@ public sealed class UiConcurrencyTests
         var remote = new TestUiTransport((request, token) =>
         { remoteToken = token; started.SetResult(request); return new(reply.Task); });
         var renderer = new GateRenderer();
+        // When the caller cancels, the deadline must not be what ends the call, however slow the machine: give it
+        // minutes. When the deadline ends it, it may fire before or after the local edit holds the render gate (a busy
+        // machine can take longer than the deadline to get there); either way the session must disconnect.
+        var deadline = callerCancellation ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(2);
         await using var session = await UiTestFixture.Host(sandbox,
-            new UiPolicy { RemoteEventTimeout = TimeSpan.FromSeconds(2) }).InstallAsync(UiTestFixture.Counter(), renderer, remote);
+            new UiPolicy { RemoteEventTimeout = deadline }).InstallAsync(UiTestFixture.Counter(), renderer, remote);
         var pending = session.DispatchAsync(2, caller.Token).AsTask();
-        var request = await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var request = await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         using var registration = remoteToken.Register(() => cancelled.TrySetResult());
         var local = session.SetInputAsync(4, UiPropertyId.Text, UiValue.FromString("new query")).AsTask();
         try
         {
-            await renderer.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Task.WhenAny(renderer.Entered.Task, cancelled.Task).WaitAsync(TimeSpan.FromSeconds(30));
             reply.SetResult(UiTestFixture.Reply(request));
             if (callerCancellation)
             { caller.Cancel(); }
-            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
         finally { renderer.Release.TrySetResult(); }
-        var localError = await Record.ExceptionAsync(() => local.WaitAsync(TimeSpan.FromSeconds(10)));
+        var localError = await Record.ExceptionAsync(() => local.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.True(localError is null or ObjectDisposedException or OperationCanceledException);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Equal(!callerCancellation, session.IsDisconnected);
         Assert.Equal(callerCancellation ? 0 : 1, renderer.Disposals);
         if (callerCancellation)

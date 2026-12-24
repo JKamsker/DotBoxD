@@ -12,6 +12,11 @@ internal static class WindowsLaunchValidation
     /// </summary>
     internal static readonly IReadOnlyList<string> LpacCapabilities = [];
 
+    internal const string PositiveScratchCapMessage =
+        "The Windows AppContainer backend can enforce only MaxScratchBytes = 0 (no writable data folder) or leave it " +
+        "unset; Windows offers a host without administrator rights no way to bound a folder to a positive size that " +
+        "a hostile worker cannot evade.";
+
     /// <summary>Validates the request and returns the canonical executable path.</summary>
     public static string Validate(WorkerLaunchRequest request, IsolationProfile profile)
     {
@@ -84,6 +89,16 @@ internal static class WindowsLaunchValidation
             profile.EffectiveMaxCpuTime <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(profile), "Worker limits must be positive.");
+        }
+
+        if (profile.MaxScratchBytes < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(profile), "MaxScratchBytes must be zero or positive.");
+        }
+
+        if (profile.MaxScratchBytes > 0)
+        {
+            throw new WorkerIsolationUnavailableException(PositiveScratchCapMessage);
         }
     }
 }

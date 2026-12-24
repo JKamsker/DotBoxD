@@ -35,9 +35,10 @@ internal static class DispatcherGenerator
         sb.AppendLine($"    /// Server dispatcher for {service.InterfaceName}.");
         sb.AppendLine("    /// </summary>");
         sb.Append(service.TypeAttributePrefix);
-        var dispatcherInterfaces = DispatcherGeneratorHelpers.CanDispatchWithoutStreaming(service)
+        var canDispatchWithoutStreaming = DispatcherGeneratorHelpers.CanDispatchWithoutStreaming(service);
+        var dispatcherInterfaces = canDispatchWithoutStreaming
             ? $"{ServicesGeneratorTypeNames.GlobalServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalNonStreamingServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalCapabilityMetadataDispatcher}"
-            : $"{ServicesGeneratorTypeNames.GlobalServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalCapabilityMetadataDispatcher}";
+            : $"{ServicesGeneratorTypeNames.GlobalServiceDispatcher}, {ServicesGeneratorTypeNames.GlobalCapabilityMetadataDispatcher}, {ServicesGeneratorTypeNames.GlobalInboundStreamMetadataDispatcher}";
         ObsoleteAttributeEmitter.AppendIfPresent(sb, service.ObsoleteAttribute, "    ");
         if (emitClsNonCompliantAttribute)
         {
@@ -59,6 +60,10 @@ internal static class DispatcherGenerator
         sb.AppendLine();
         sb.AppendLine($"        public string {ServicesGeneratorMemberNames.ServiceDispatcher.ServiceName} => \"{service.ServiceName}\";");
         EmitCapabilityMetadata(sb, service, ct);
+        if (!canDispatchWithoutStreaming)
+        {
+            DispatcherStreamMetadataGenerator.Emit(sb, service, ct);
+        }
 
         EmitDispatchEndpoint(sb, service, qualifiedInterface, isInstanceScoped: false);
         EmitDispatchEndpoint(sb, service, qualifiedInterface, isInstanceScoped: true);

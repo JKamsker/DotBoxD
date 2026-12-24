@@ -42,6 +42,13 @@ public static class RpcMessagePackIpc
         InboundQueueCapacity = null
     };
 
+    /// <summary>
+    /// Hosts MessagePack RPC peers over <paramref name="transport"/>. A <see langword="null"/>
+    /// <paramref name="options"/> uses a low-allocation profile for <b>trusted</b> clients (unbounded inbound queue,
+    /// no handler cancellation, no stream or decoded-size limits). For an untrusted plugin peer pass
+    /// <see cref="PluginPeerOptions.CreateDefault"/> — the profile <see cref="PluginConnectionHost{TConnection}"/>
+    /// uses — or options derived from it.
+    /// </summary>
     public static RpcHost Listen(
         IServerTransport transport,
         Action<RpcPeer> configurePeer,

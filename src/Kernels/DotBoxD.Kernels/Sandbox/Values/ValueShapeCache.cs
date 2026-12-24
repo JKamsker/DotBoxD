@@ -38,7 +38,18 @@ internal static class ValueShapeCache
             return new ShapeInfo(MeasureScalar(value), Nodes: 1);
         }
 
-        if (TryGet(value, out var cached))
+        if (ValueShapeHotCache.TryGet(value, out var cached))
+        {
+            return cached;
+        }
+
+        // A small all-scalar record costs less to measure than the weak-table lookup and insert below.
+        if (SandboxFlatValueShape.TryMeasure(value, out var flat))
+        {
+            return flat;
+        }
+
+        if (TryGet(value, out cached))
         {
             return cached;
         }

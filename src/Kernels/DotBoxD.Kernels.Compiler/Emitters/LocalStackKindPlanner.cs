@@ -1,4 +1,5 @@
 using DotBoxD.Kernels.Bindings;
+using DotBoxD.Kernels.Compiler.Emitters.Records;
 using DotBoxD.Kernels.Sandbox;
 
 namespace DotBoxD.Kernels.Compiler.Emitters;
@@ -16,6 +17,7 @@ internal sealed class LocalStackKindPlanner
     private readonly IBindingCatalog _bindings;
     private readonly IReadOnlyDictionary<string, FunctionAnalysis> _functionAnalysis;
     private readonly Dictionary<string, StackKind> _localKinds = new(StringComparer.Ordinal);
+    private readonly RecordLocalTypes _recordLocals = new();
 
     public LocalStackKindPlanner(
         SandboxFunction function,
@@ -60,7 +62,7 @@ internal sealed class LocalStackKindPlanner
                 : Infer(binary.Left, localKinds);
         }
 
-        return expression is CallExpression call ? InferCallType(call) : null;
+        return expression is CallExpression call ? InferCallType(call, localKinds) : null;
     }
 
     private SandboxType? InferVariableType(
@@ -68,7 +70,7 @@ internal sealed class LocalStackKindPlanner
         IReadOnlyDictionary<string, StackKind> localKinds)
         => localKinds.TryGetValue(variable.Name, out var kind) && TypeOf(kind) is { } type
             ? type
-            : LocalSeedType(variable.Name);
+            : LocalSeedType(variable.Name) ?? _recordLocals.TypeOf(variable.Name);
 
     private void InferLocalKinds()
     {
@@ -95,13 +97,16 @@ internal sealed class LocalStackKindPlanner
             switch (statement)
             {
                 case AssignmentStatement assignment:
-                    Observe(candidates, assignment.Name, KindOf(Infer(assignment.Value, candidates)));
+                    var assignedType = Infer(assignment.Value, candidates);
+                    _recordLocals.Observe(assignment.Name, assignedType);
+                    Observe(candidates, assignment.Name, KindOf(assignedType));
                     break;
                 case IfStatement branch:
                     ScanLocalKinds(branch.Then, candidates);
                     ScanLocalKinds(branch.Else, candidates);
                     break;
                 case ForRangeStatement range:
+                    _recordLocals.Observe(range.LocalName, SandboxType.I32);
                     Observe(candidates, range.LocalName, StackKind.I32);
                     ScanLocalKinds(range.Body, candidates);
                     break;
@@ -154,9 +159,10 @@ internal sealed class LocalStackKindPlanner
         return null;
     }
 
-    private SandboxType? InferCallType(CallExpression call)
+    private SandboxType? InferCallType(CallExpression call, IReadOnlyDictionary<string, StackKind> localKinds)
         => call.Name switch
         {
+            "record.get" => RecordLocalTypes.FieldType(call, argument => Infer(argument, localKinds)),
             "list.count" => SandboxType.I32,
             "numeric.toI64" => SandboxType.I64,
             "numeric.toF64" => SandboxType.F64,

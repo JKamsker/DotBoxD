@@ -128,6 +128,17 @@ public sealed class WorkerCapabilityParityTests : IDisposable
     }
 
     [Fact]
+    public void PeerOptionsCarryTheUntrustedPeerLimits()
+    {
+        var options = _service.CreatePeerOptions();
+
+        Assert.NotNull(options.MaxInboundDecodedElements);
+        Assert.NotNull(options.MaxProtocolErrorsPerSecond);
+        Assert.NotEqual(Timeout.InfiniteTimeSpan, options.InboundDrainTimeout);
+        Assert.Same(_context.Session, options.InboundCapabilitySession);
+    }
+
+    [Fact]
     public async Task RpcAndSubmittedIrChargeTheSameResourceAndDenyTheSameUnlistedFile()
     {
         var (host, worker) = InMemoryRpcChannel.CreatePair();

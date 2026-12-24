@@ -78,9 +78,7 @@ internal class PendingUnaryResponse<TResponse> :
         {
             if (!response.IsSuccess)
             {
-                throw new RemoteServiceException(
-                    response.ErrorMessage ?? "Unknown error",
-                    response.ErrorType ?? "Unknown");
+                throw RpcErrors.FromRemote(response.ErrorMessage, response.ErrorType, "Unknown error");
             }
 
             if (response.Stream is not null)

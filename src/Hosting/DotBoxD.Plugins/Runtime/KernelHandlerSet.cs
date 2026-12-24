@@ -61,6 +61,14 @@ internal sealed class KernelHandlerSet<TEvent, TContext>
         }
     }
 
+    /// <summary>Adds a fire-and-forget plugin handler behind its own bounded delivery lane.</summary>
+    public void AddBounded(InstalledKernel kernel, Func<TEvent, HookContext, TContext, ValueTask> handler)
+        => Add(kernel, SubscriptionDeliveryLane.Bound(handler));
+
+    /// <inheritdoc cref="AddBounded(InstalledKernel, Func{TEvent, HookContext, TContext, ValueTask})"/>
+    public void AddBounded(InstalledKernelPool pool, Func<TEvent, HookContext, TContext, ValueTask> handler)
+        => Add(pool, SubscriptionDeliveryLane.Bound(handler));
+
     public void Remove(InstalledKernel kernel)
     {
         lock (_gate)

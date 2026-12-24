@@ -68,13 +68,20 @@ public sealed class SandboxValidationException : Exception
         Diagnostics = state.Diagnostics;
     }
 
+    /// <summary>Diagnostics spelled out in <see cref="Exception.Message"/>; the rest are counted.</summary>
+    public const int MaxDiagnosticsInMessage = 32;
+
     public IReadOnlyList<SandboxDiagnostic> Diagnostics { get; }
 
     private static (IReadOnlyList<SandboxDiagnostic> Diagnostics, string Message) CreateState(
         IReadOnlyList<SandboxDiagnostic> diagnostics)
     {
         var copy = CopyDiagnostics(diagnostics);
-        return (copy, string.Join(Environment.NewLine, copy.Select(d => $"{d.Code}: {d.Message}")));
+        // The message is logged and sent to callers; every diagnostic stays available in Diagnostics.
+        var shown = string.Join(Environment.NewLine, copy.Take(MaxDiagnosticsInMessage).Select(d => $"{d.Code}: {d.Message}"));
+        return (copy, copy.Count <= MaxDiagnosticsInMessage
+            ? shown
+            : shown + Environment.NewLine + $"(and {copy.Count - MaxDiagnosticsInMessage} more)");
     }
 
     private static IReadOnlyList<SandboxDiagnostic> CopyDiagnostics(IReadOnlyList<SandboxDiagnostic> diagnostics)

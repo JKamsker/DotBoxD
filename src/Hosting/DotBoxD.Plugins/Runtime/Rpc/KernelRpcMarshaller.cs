@@ -176,7 +176,7 @@ public static partial class KernelRpcMarshaller
         var values = new SandboxValue[fields.Count];
         for (var i = 0; i < fields.Count; i++)
         {
-            values[i] = MarshalChild(fieldValues[i], fields[i].Type, $"DTO field '{fields[i].Name}'");
+            values[i] = MarshalChild(fieldValues[i], fields[i].Type, "DTO field", fields[i].Name);
         }
 
         return SandboxValue.FromOwnedRecord(values);
@@ -185,12 +185,15 @@ public static partial class KernelRpcMarshaller
     // A nested child (list element, map key/value, or DTO field) of a marshaller-eligible value. The sandbox
     // value model has no null, so a null child is rejected with a clear, contextual NotSupportedException rather
     // than the bare ArgumentNullException ToSandboxValue would otherwise throw with only the parameter name.
-    private static SandboxValue MarshalChild(object? value, Type type, string context)
+    // The context is passed in parts so the message is built only when it is thrown: this runs for every field of
+    // every DTO a host binding returns.
+    private static SandboxValue MarshalChild(object? value, Type type, string context, string? name = null)
     {
         if (value is null && Nullable.GetUnderlyingType(type) is null)
         {
+            var subject = name is null ? context : $"{context} '{name}'";
             throw new NotSupportedException(
-                $"{context} of type '{type}' was null; the sandbox value model has no null.");
+                $"{subject} of type '{type}' was null; the sandbox value model has no null.");
         }
 
         return ToSandboxValue(value, type);

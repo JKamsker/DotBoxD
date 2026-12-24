@@ -15,6 +15,13 @@ public sealed class ResultHookDispatchOptions<TResult>
 
     public TResult? RemoteTimeoutResult { get; init; }
 
+    /// <summary>
+    /// Admits installed kernels for this dispatch. A kernel-backed handler the filter rejects is skipped, as if it were
+    /// not registered; handlers the host registered directly (no kernel) always run. Use it when only some plugins
+    /// may answer a given event, for example only the plugin that owns the item the event is about.
+    /// </summary>
+    public Func<Kernel.InstalledKernel, bool>? KernelFilter { get; init; }
+
     public static ResultHookDispatchOptions<TResult> FailClosedAfter(TimeSpan timeout, TResult result)
     {
         ValidateRemoteHandlerTimeout(timeout, nameof(timeout), allowInfinite: false);

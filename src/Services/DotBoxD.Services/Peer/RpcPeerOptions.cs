@@ -8,7 +8,7 @@ namespace DotBoxD.Services.Peer;
 /// <summary>
 /// Options for <see cref="RpcPeer"/> and <see cref="RpcHost"/>.
 /// </summary>
-public sealed class RpcPeerOptions
+public sealed partial class RpcPeerOptions
 {
     public const int DefaultInboundQueueCapacity = 1024;
     public const int DefaultMaxPendingRequests = 4096;
@@ -32,27 +32,55 @@ public sealed class RpcPeerOptions
     private QueueFullMode _queueFullMode = QueueFullMode.Wait;
     private TimeSpan _requestTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>Creates options with the library defaults.</summary>
+    public RpcPeerOptions()
+    {
+    }
+
     /// <summary>
-    /// Default per-call timeout for proxies created by this peer. Must be a positive
-    /// <see cref="TimeSpan"/> (at most <see cref="int.MaxValue"/> milliseconds) or
-    /// <see cref="Timeout.InfiniteTimeSpan"/> to disable the timeout.
+    /// Copies every option of <paramref name="source"/> (reference-typed ones are shared, not cloned), so a profile
+    /// can be reused with single options changed: <c>new RpcPeerOptions(profile) { RequestTimeout = ... }</c>.
+    /// </summary>
+    public RpcPeerOptions(RpcPeerOptions source)
+    {
+        if (source is null)
+        {
+            throw new ArgumentNullException(nameof(source));
+        }
+
+        _inboundQueueCapacity = source._inboundQueueCapacity;
+        _maxPendingRequests = source._maxPendingRequests;
+        _maxConcurrentInboundDispatch = source._maxConcurrentInboundDispatch;
+        _maxInboundStreamsPerRequest = source._maxInboundStreamsPerRequest;
+        _maxInboundStreamsPerPeer = source._maxInboundStreamsPerPeer;
+        _maxResponseStreamsPerPeer = source._maxResponseStreamsPerPeer;
+        _maxAcceptedPeers = source._maxAcceptedPeers;
+        _maxInboundBytes = source._maxInboundBytes;
+        _queueFullMode = source._queueFullMode;
+        _requestTimeout = source._requestTimeout;
+        ServiceProvider = source.ServiceProvider;
+        CapabilityAudit = source.CapabilityAudit;
+        InboundCapabilitySession = source.InboundCapabilitySession;
+        InboundCapabilityPolicy = source.InboundCapabilityPolicy;
+        InboundCapabilityResolver = source.InboundCapabilityResolver;
+        InboundCapabilityAuthorizer = source.InboundCapabilityAuthorizer;
+        ExceptionTransformer = source.ExceptionTransformer;
+        RejectInboundCalls = source.RejectInboundCalls;
+        DisableInboundRequestCancellation = source.DisableInboundRequestCancellation;
+        EnableLowAllocationValueTaskInvocations = source.EnableLowAllocationValueTaskInvocations;
+        CopyUntrustedPeerLimits(source);
+    }
+
+    /// <summary>
+    /// Default per-call timeout for proxies created by this peer: a positive <see cref="TimeSpan"/> (at most
+    /// <see cref="int.MaxValue"/> ms) or <see cref="Timeout.InfiniteTimeSpan"/> for none. It covers the whole call, the
+    /// wait to write the request (behind other sends, or to a remote that stopped reading) and then the response; a
+    /// write it outlasts is not interrupted, and a cancel frame is queued behind it in case it still goes out.
     /// </summary>
     public TimeSpan RequestTimeout
     {
         get => _requestTimeout;
-        init
-        {
-            if (value != Timeout.InfiniteTimeSpan &&
-                (value <= TimeSpan.Zero || value.TotalMilliseconds > int.MaxValue))
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(RequestTimeout),
-                    value,
-                    "Request timeout must be positive (at most int.MaxValue ms) or Timeout.InfiniteTimeSpan.");
-            }
-
-            _requestTimeout = value;
-        }
+        init => _requestTimeout = RpcPeerOptionGuards.RequireTimeout(value, nameof(RequestTimeout), "Request timeout");
     }
 
     /// <summary>
@@ -61,8 +89,19 @@ public sealed class RpcPeerOptions
     public IServiceProvider? ServiceProvider { get; init; }
 
     public ICapabilityAuditSink? CapabilityAudit { get; init; }
-    /// <summary>Authenticated session used by inbound capability authorization.</summary>
-    public CapabilitySession? InboundCapabilitySession { get; init; }
+    /// <summary>
+    /// Authenticated session used by inbound capability authorization. Over an
+    /// <see cref="Transport.IAuthenticatedRpcChannel"/>, leaving it unset while configuring a policy, resolver or
+    /// authorizer uses the session the channel was authenticated for. With none of those configured, inbound calls
+    /// are not capability-checked: every service provided on the peer is callable by the remote side.
+    /// </summary>
+    public CapabilitySession? InboundCapabilitySession
+    {
+        get => _inboundCapabilitySession;
+        init => _inboundCapabilitySession = value;
+    }
+
+    private CapabilitySession? _inboundCapabilitySession;
     /// <summary>Host-owned policy for inbound calls and outbound rpc.callback grants.</summary>
     public CapabilityPolicy? InboundCapabilityPolicy { get; init; }
     /// <summary>Maps inbound service metadata to a capability id, or null to deny.</summary>
@@ -147,25 +186,17 @@ public sealed class RpcPeerOptions
     public int? InboundQueueCapacity
     {
         get => _inboundQueueCapacity;
-        init
-        {
-            if (value is <= 0)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(InboundQueueCapacity),
-                    value,
-                    "Inbound queue capacity must be greater than zero.");
-            }
-
-            _inboundQueueCapacity = value;
-        }
+        init => _inboundQueueCapacity = RpcPeerOptionGuards.RequirePositiveOrNull(
+            value,
+            nameof(InboundQueueCapacity),
+            "Inbound queue capacity must be greater than zero.");
     }
 
     /// <summary>Maximum concurrent outbound calls waiting for responses.</summary>
     public int MaxPendingRequests
     {
         get => _maxPendingRequests;
-        init => _maxPendingRequests = RequirePositive(
+        init => _maxPendingRequests = RpcPeerOptionGuards.RequirePositive(
             value,
             nameof(MaxPendingRequests),
             "Maximum pending requests must be greater than zero.");
@@ -182,7 +213,7 @@ public sealed class RpcPeerOptions
     public int MaxConcurrentInboundDispatch
     {
         get => _maxConcurrentInboundDispatch;
-        init => _maxConcurrentInboundDispatch = RequirePositive(
+        init => _maxConcurrentInboundDispatch = RpcPeerOptionGuards.RequirePositive(
             value,
             nameof(MaxConcurrentInboundDispatch),
             "Maximum concurrent inbound dispatch must be greater than zero.");
@@ -195,23 +226,10 @@ public sealed class RpcPeerOptions
     public int MaxInboundStreamsPerRequest
     {
         get => _maxInboundStreamsPerRequest;
-        init => _maxInboundStreamsPerRequest = RequirePositive(
+        init => _maxInboundStreamsPerRequest = RpcPeerOptionGuards.RequirePositive(
             value,
             nameof(MaxInboundStreamsPerRequest),
             "Maximum inbound streams per request must be greater than zero.");
-    }
-
-    /// <summary>
-    /// Maximum active inbound stream receivers held by this peer. This bounds per-peer receiver state
-    /// before stream registration allocates receiver objects.
-    /// </summary>
-    public int MaxInboundStreamsPerPeer
-    {
-        get => _maxInboundStreamsPerPeer;
-        init => _maxInboundStreamsPerPeer = RequirePositive(
-            value,
-            nameof(MaxInboundStreamsPerPeer),
-            "Maximum inbound streams per peer must be greater than zero.");
     }
 
     /// <summary>
@@ -222,7 +240,7 @@ public sealed class RpcPeerOptions
     public int MaxResponseStreamsPerPeer
     {
         get => _maxResponseStreamsPerPeer;
-        init => _maxResponseStreamsPerPeer = RequirePositive(
+        init => _maxResponseStreamsPerPeer = RpcPeerOptionGuards.RequirePositive(
             value,
             nameof(MaxResponseStreamsPerPeer),
             "Maximum response streams per peer must be greater than zero.");
@@ -236,18 +254,10 @@ public sealed class RpcPeerOptions
     public int? MaxAcceptedPeers
     {
         get => _maxAcceptedPeers;
-        init
-        {
-            if (value is <= 0)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(MaxAcceptedPeers),
-                    value,
-                    "Maximum accepted peers must be greater than zero.");
-            }
-
-            _maxAcceptedPeers = value;
-        }
+        init => _maxAcceptedPeers = RpcPeerOptionGuards.RequirePositiveOrNull(
+            value,
+            nameof(MaxAcceptedPeers),
+            "Maximum accepted peers must be greater than zero.");
     }
 
     /// <summary>
@@ -263,18 +273,10 @@ public sealed class RpcPeerOptions
     public long? MaxInboundBytes
     {
         get => _maxInboundBytes;
-        init
-        {
-            if (value is <= 0)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(MaxInboundBytes),
-                    value,
-                    "Maximum inbound bytes must be greater than zero.");
-            }
-
-            _maxInboundBytes = value;
-        }
+        init => _maxInboundBytes = RpcPeerOptionGuards.RequirePositiveOrNull(
+            value,
+            nameof(MaxInboundBytes),
+            "Maximum inbound bytes must be greater than zero.");
     }
 
     /// <summary>Policy used when <see cref="InboundQueueCapacity"/> is set and the request queue is full.</summary>
@@ -294,7 +296,4 @@ public sealed class RpcPeerOptions
             _queueFullMode = value;
         }
     }
-
-    private static int RequirePositive(int value, string paramName, string message)
-        => value > 0 ? value : throw new ArgumentOutOfRangeException(paramName, value, message);
 }

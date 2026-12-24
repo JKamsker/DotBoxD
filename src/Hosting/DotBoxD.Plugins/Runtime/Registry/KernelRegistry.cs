@@ -6,27 +6,34 @@ using DotBoxD.Plugins.Runtime;
 
 namespace DotBoxD.Plugins;
 
+/// <summary>
+/// The kernels a <see cref="PluginServer"/> has installed. A plugin id names one current kernel per kernel id
+/// namespace (<see cref="PluginSessionOptions.KernelIdNamespace"/>): sessions the host gives different namespaces can
+/// install the same ids without meeting, while within one namespace an id another session holds is refused
+/// (<c>DBXK060</c>). Kernels installed directly on the server, and by sessions without a namespace, share the
+/// <see langword="null"/> namespace.
+/// </summary>
 public sealed class KernelRegistry : IEnumerable<InstalledKernel>
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, InstalledKernel> _currentByPluginId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, InstalledKernel> _kernelsByInstallId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<InstalledKernel>> _kernelsByPluginId = new(StringComparer.Ordinal);
+    private readonly KernelIndex _index = new();
 
+    /// <summary>
+    /// The kernel registered under <paramref name="pluginId"/> or an install id. A plugin id resolves to the shared
+    /// namespace's current kernel, or else to the only kernel holding it in any namespace; use
+    /// <see cref="Get(string?, string)"/> for an id several namespaces hold.
+    /// </summary>
     public InstalledKernel Get(string pluginId)
-    {
-        ArgumentNullException.ThrowIfNull(pluginId);
-        lock (_gate)
-        {
-            if (TryFindByPluginOrInstallIdLocked(pluginId, out var kernel))
-            {
-                return kernel;
-            }
+        => TryGet(pluginId, out var kernel)
+            ? kernel
+            : throw new KeyNotFoundException($"No kernel is registered for plugin or install id '{pluginId}'.");
 
-            throw new KeyNotFoundException(
-                $"No kernel is registered for plugin or install id '{pluginId}'.");
-        }
-    }
+    /// <summary>The kernel registered under <paramref name="pluginId"/> or an install id in one kernel id namespace.</summary>
+    public InstalledKernel Get(string? kernelIdNamespace, string pluginId)
+        => TryGet(kernelIdNamespace, pluginId, out var kernel)
+            ? kernel
+            : throw new KeyNotFoundException(
+                $"No kernel is registered for plugin or install id '{pluginId}' in namespace '{kernelIdNamespace}'.");
 
     public TypedInstalledKernel<TState> Get<TState>(string pluginId) where TState : class
         => Get(pluginId).As<TState>();
@@ -34,14 +41,27 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
     /// <summary>
     /// Probes installation state without throwing, letting an admin/host UI discover whether a
     /// plugin id is currently installed and read its live kernel without catching
-    /// <see cref="KeyNotFoundException"/>.
+    /// <see cref="KeyNotFoundException"/>. Resolves ids as <see cref="Get(string)"/> does.
     /// </summary>
     public bool TryGet(string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
         lock (_gate)
         {
-            return TryFindByPluginOrInstallIdLocked(pluginId, out kernel);
+            return _index.TryFind(pluginId, out kernel);
+        }
+    }
+
+    /// <summary>
+    /// Finds the kernel registered under <paramref name="pluginId"/> (or an install id) in one kernel id namespace;
+    /// <see langword="null"/> is the shared namespace. Kernels in other namespaces are never returned.
+    /// </summary>
+    public bool TryGet(string? kernelIdNamespace, string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
+    {
+        ArgumentNullException.ThrowIfNull(pluginId);
+        lock (_gate)
+        {
+            return _index.TryFind(kernelIdNamespace, pluginId, out kernel);
         }
     }
 
@@ -54,7 +74,7 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
     {
         lock (_gate)
         {
-            return _kernelsByInstallId.Values.ToArray();
+            return _index.Snapshot();
         }
     }
 
@@ -68,6 +88,23 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
+    internal bool TryGetCurrent(string? kernelIdNamespace, string pluginId, [MaybeNullWhen(false)] out InstalledKernel kernel)
+    {
+        lock (_gate)
+        {
+            return _index.TryGetCurrent(kernelIdNamespace, pluginId, out kernel);
+        }
+    }
+
+    // Drops ids that are no longer registered, costing one pass over the caller's (exclusively owned) set.
+    internal int RemoveUnregistered(HashSet<string> installIds)
+    {
+        lock (_gate)
+        {
+            return installIds.RemoveWhere(installId => !_index.ContainsInstallId(installId));
+        }
+    }
+
     internal InstalledKernel GetByKernelType<TKernel>() where TKernel : class
     {
         var pluginId = KernelTypeMetadata.PluginId(typeof(TKernel), KernelPackageRegistry.Resolve);
@@ -76,18 +113,12 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
 
     internal InstalledKernel? Add(InstalledKernel kernel)
     {
-        InstalledKernel? revoke = null;
+        InstalledKernel? revoke;
         lock (_gate)
         {
             EnsureOwnerCanUsePrincipal(kernel);
-            if (_currentByPluginId.TryGetValue(kernel.Manifest.PluginId, out var existing) &&
-                !ReferenceEquals(existing, kernel))
-            {
-                revoke = existing;
-                RemoveCore(existing);
-            }
-
-            AddCore(kernel, makeCurrent: true);
+            revoke = _index.Displace(kernel);
+            _index.Add(kernel, makeCurrent: true);
         }
 
         revoke?.Revoke();
@@ -99,7 +130,7 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
         lock (_gate)
         {
             EnsureOwnerCanUsePrincipal(kernel);
-            AddCore(kernel, makeCurrent: false);
+            _index.Add(kernel, makeCurrent: false);
         }
     }
 
@@ -112,24 +143,17 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
     /// </summary>
     internal InstalledKernel? Promote(InstalledKernel kernel)
     {
-        InstalledKernel? revoke = null;
+        InstalledKernel? revoke;
         lock (_gate)
         {
-            if (!_kernelsByInstallId.TryGetValue(kernel.InstallId, out var registered) ||
-                !ReferenceEquals(registered, kernel))
+            if (!_index.IsRegistered(kernel))
             {
                 throw new InvalidOperationException(
                     $"kernel install id '{kernel.InstallId}' is not registered as an instance and cannot be promoted.");
             }
 
-            if (_currentByPluginId.TryGetValue(kernel.Manifest.PluginId, out var existing) &&
-                !ReferenceEquals(existing, kernel))
-            {
-                revoke = existing;
-                RemoveCore(existing);
-            }
-
-            _currentByPluginId[kernel.Manifest.PluginId] = kernel;
+            revoke = _index.Displace(kernel);
+            _index.MakeCurrent(kernel);
         }
 
         revoke?.Revoke();
@@ -145,17 +169,13 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
         InstalledKernel? kernel;
         lock (_gate)
         {
-            if (!_kernelsByInstallId.TryGetValue(installId, out kernel))
+            if (!_index.TryGetByInstallId(installId, out kernel) ||
+                (kernel.OwnerId is not null && !ReferenceEquals(kernel.OwnerId, owner)))
             {
                 return null;
             }
 
-            if (kernel.OwnerId is not null && !ReferenceEquals(kernel.OwnerId, owner))
-            {
-                return null;
-            }
-
-            RemoveCore(kernel);
+            _index.Remove(kernel);
         }
 
         kernel.Revoke();
@@ -167,117 +187,38 @@ public sealed class KernelRegistry : IEnumerable<InstalledKernel>
         InstalledKernel? kernel;
         lock (_gate)
         {
-            if (!TryFindByPluginOrInstallIdLocked(pluginId, out kernel))
+            if (!_index.TryFind(pluginId, out kernel))
             {
                 return null;
             }
 
-            RemoveCore(kernel);
-        }
-
-        if (kernel is null)
-        {
-            return null;
+            _index.Remove(kernel);
         }
 
         kernel.Revoke();
         return kernel;
-    }
-
-    private bool TryFindByPluginOrInstallIdLocked(
-        string id,
-        [MaybeNullWhen(false)] out InstalledKernel kernel)
-    {
-        if (_currentByPluginId.TryGetValue(id, out kernel) ||
-            _kernelsByInstallId.TryGetValue(id, out kernel))
-        {
-            return true;
-        }
-
-        if (!_kernelsByPluginId.TryGetValue(id, out var principals) ||
-            principals.Count != 1)
-        {
-            kernel = null;
-            return false;
-        }
-
-        kernel = principals[0];
-        return true;
     }
 
     internal InstalledKernel? Remove(InstalledKernel kernel)
     {
         lock (_gate)
         {
-            if (!_kernelsByInstallId.TryGetValue(kernel.InstallId, out var current) ||
-                !ReferenceEquals(current, kernel))
+            if (!_index.IsRegistered(kernel))
             {
                 return null;
             }
 
-            RemoveCore(kernel);
+            _index.Remove(kernel);
         }
 
         kernel.Revoke();
         return kernel;
     }
 
-    private void AddCore(InstalledKernel kernel, bool makeCurrent)
-    {
-        if (_kernelsByInstallId.ContainsKey(kernel.InstallId))
-        {
-            throw new InvalidOperationException($"kernel install id '{kernel.InstallId}' is already registered.");
-        }
-
-        _kernelsByInstallId[kernel.InstallId] = kernel;
-        if (!_kernelsByPluginId.TryGetValue(kernel.Manifest.PluginId, out var principals))
-        {
-            principals = [];
-            _kernelsByPluginId[kernel.Manifest.PluginId] = principals;
-        }
-
-        principals.Add(kernel);
-        if (makeCurrent)
-        {
-            _currentByPluginId[kernel.Manifest.PluginId] = kernel;
-        }
-    }
-
-    private void RemoveCore(InstalledKernel kernel)
-    {
-        _kernelsByInstallId.Remove(kernel.InstallId);
-        if (_currentByPluginId.TryGetValue(kernel.Manifest.PluginId, out var current) &&
-            ReferenceEquals(current, kernel))
-        {
-            _currentByPluginId.Remove(kernel.Manifest.PluginId);
-        }
-
-        if (_kernelsByPluginId.TryGetValue(kernel.Manifest.PluginId, out var principals))
-        {
-            principals.Remove(kernel);
-            if (principals.Count == 0)
-            {
-                _kernelsByPluginId.Remove(kernel.Manifest.PluginId);
-            }
-        }
-    }
-
     private void EnsureOwnerCanUsePrincipal(InstalledKernel kernel)
     {
-        if (!_kernelsByPluginId.TryGetValue(kernel.Manifest.PluginId, out var existingKernels))
+        if (_index.HasForeignHolder(kernel))
         {
-            return;
-        }
-
-        foreach (var existing in existingKernels)
-        {
-            if (ReferenceEquals(existing, kernel) ||
-                ReferenceEquals(existing.OwnerId, kernel.OwnerId) ||
-                (existing.OwnerId is null && kernel.OwnerId is null))
-            {
-                continue;
-            }
-
             throw new SandboxValidationException([
                 new SandboxDiagnostic(
                     "DBXK060",

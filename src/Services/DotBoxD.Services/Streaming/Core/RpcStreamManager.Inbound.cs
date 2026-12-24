@@ -8,6 +8,9 @@ namespace DotBoxD.Services.Streaming.Core;
 
 internal sealed partial class RpcStreamManager
 {
+    internal const string StreamItemOverBudgetMessage = "Stream item exceeds the inbound decoded element budget.";
+    internal const string StreamCreditExceededMessage = "Stream data arrived without granted credit.";
+
     public RpcStreamReceiver GetRegisteredInbound(RpcStreamHandle handle)
     {
         RpcStreamValidation.ValidateStreamId(handle.StreamId);
@@ -28,34 +31,35 @@ internal sealed partial class RpcStreamManager
     }
 
     public RpcStreamReceiver RegisterInboundResponse(RpcStreamHandle handle, CancellationToken ct) =>
-        RegisterInbound(handle, ct);
+        RegisterInbound(handle, ct, claimed: true);
 
-    public void RegisterInbound(RpcStreamHandle[]? handles, CancellationToken ct)
+    /// <summary>Registers a request's declared streams, returning their receivers (null when none were declared).</summary>
+    public RpcStreamReceiver[]? RegisterInbound(RpcStreamHandle[]? handles, CancellationToken ct)
     {
         if (handles is null)
         {
-            return;
+            return null;
         }
 
         if (handles.Length == 1)
         {
-            RegisterInbound(handles[0], ct);
-            return;
+            return [RegisterInbound(handles[0], ct, claimed: false)];
         }
 
         EnsureCanRegisterInbound(handles.Length);
-        RegisterInboundMany(handles, ct);
+        return RegisterInboundMany(handles, ct);
     }
 
-    private void RegisterInboundMany(RpcStreamHandle[] handles, CancellationToken ct)
+    private RpcStreamReceiver[] RegisterInboundMany(RpcStreamHandle[] handles, CancellationToken ct)
     {
+        var receivers = new RpcStreamReceiver[handles.Length];
         var registered = new List<int>(handles.Length);
         try
         {
-            foreach (var handle in handles)
+            for (var i = 0; i < handles.Length; i++)
             {
-                RegisterInbound(handle, ct);
-                registered.Add(handle.StreamId);
+                receivers[i] = RegisterInbound(handles[i], ct, claimed: false);
+                registered.Add(handles[i].StreamId);
             }
         }
         catch
@@ -63,6 +67,8 @@ internal sealed partial class RpcStreamManager
             RollBackInboundRegistration(registered);
             throw;
         }
+
+        return receivers;
     }
 
     private void RollBackInboundRegistration(List<int> registered)
@@ -84,12 +90,12 @@ internal sealed partial class RpcStreamManager
             }
 
             receiver.Abort(new ServiceProtocolException("Inbound stream registration failed."));
-            // The sender already holds initial credit; ask it for the terminal frame that clears the tombstone.
+            // The sender may already hold initial credit; ask it for the terminal frame that clears the tombstone.
             SendCancelInBackground(streamId);
         }
     }
 
-    private RpcStreamReceiver RegisterInbound(RpcStreamHandle handle, CancellationToken ct)
+    private RpcStreamReceiver RegisterInbound(RpcStreamHandle handle, CancellationToken ct, bool claimed)
     {
         RpcStreamValidation.ValidateStreamId(handle.StreamId);
         RpcStreamValidation.ValidateKind(handle.Kind);
@@ -98,13 +104,13 @@ internal sealed partial class RpcStreamManager
         {
             _canceledInbound.ThrowIfOverflowed();
             EnsureInboundCapacityLocked(1);
-            if (_canceledInbound.Contains(handle.StreamId))
+            if (!_canceledInbound.TryReuse(handle.StreamId))
             {
                 throw new ServiceProtocolException(
                     $"Inbound stream id '{handle.StreamId}' is awaiting a terminal frame after local cancellation.");
             }
 
-            receiver = new RpcStreamReceiver(this, handle);
+            receiver = new RpcStreamReceiver(this, handle, _budget);
             if (!_receivers.TryAdd(handle.StreamId, receiver) &&
                 (!_receivers.TryGetValue(handle.StreamId, out var existing) ||
                  !existing.IsCompleted ||
@@ -116,7 +122,17 @@ internal sealed partial class RpcStreamManager
             Interlocked.Increment(ref _activeInboundCount);
         }
 
-        receiver.SendCreditBestEffort(WindowSize, ct);
+        // With an inbound stream byte bound, a request stream gets credit only when its handler claims it
+        // (RpcStreamingContext), so data for queued requests or never-read streams cannot pin memory.
+        if (_budget is null)
+        {
+            receiver.SendCreditBestEffort(WindowSize, ct);
+        }
+        else if (claimed)
+        {
+            receiver.ActivateCredit();
+        }
+
         return receiver;
     }
 
@@ -142,17 +158,50 @@ internal sealed partial class RpcStreamManager
             $"Inbound stream capacity exceeded: {count} requested, {Math.Max(available, 0)} available, maximum active inbound streams per peer is {_maxInboundStreamsPerPeer}.");
     }
 
-    public bool TryAcceptItem(int streamId, Payload frame)
+    public bool TryAcceptItem(int streamId, Payload frame) => TryAcceptBudgetedItem(streamId, frame, out _);
+
+    /// <summary>
+    /// Accepts an inbound stream item frame. <paramref name="violation"/> reports a frame the remote peer was not
+    /// allowed to send: an item-stream frame that declared more elements than the peer's decoded element budget
+    /// (consumed without decoding; the stream is faulted and the sender asked to stop), or, under an inbound stream
+    /// byte bound, a chunk sent without granted credit (dropped; the stream is aborted), or a chunk for a stream
+    /// of a request whose service did not resolve (never credited; dropped). The caller only has to report it.
+    /// </summary>
+    public bool TryAcceptBudgetedItem(int streamId, Payload frame, out string? violation)
     {
+        violation = null;
         if (!_receivers.TryGetValue(streamId, out var receiver))
         {
-            return _canceledInbound.TryConsumeItem(streamId, frame);
+            return TryConsumeTombstonedItem(streamId, frame, out violation);
         }
 
         AfterInboundReceiverObservedForTest?.Invoke(streamId, receiver);
+        if (_itemElementBudget is { } budget &&
+            receiver.Handle.Kind == RpcStreamKind.Items &&
+            !budget.IsWithinElementBudget(frame.Memory.Slice(MessageFramer.HeaderSize), _maxItemElements))
+        {
+            violation = StreamItemOverBudgetMessage;
+            frame.Dispose();
+            receiver.Fault(new ServiceProtocolException(StreamItemOverBudgetMessage));
+            return true;
+        }
+
         var result = receiver.TryAccept(frame);
+        if (result == RpcStreamAcceptResult.CreditExceeded)
+        {
+            violation = StreamCreditExceededMessage;
+            return true;
+        }
+
         return result is RpcStreamAcceptResult.Accepted or RpcStreamAcceptResult.Consumed or RpcStreamAcceptResult.Rejected ||
-            _canceledInbound.TryConsumeItem(streamId, frame);
+            TryConsumeTombstonedItem(streamId, frame, out violation);
+    }
+
+    private bool TryConsumeTombstonedItem(int streamId, Payload frame, out string? violation)
+    {
+        var consumed = _canceledInbound.TryConsumeItem(streamId, frame, out var uncredited);
+        violation = uncredited ? StreamCreditExceededMessage : null;
+        return consumed;
     }
 
     public bool TryCompleteInbound(int streamId) => TryCompleteInbound(streamId, error: null);
@@ -193,9 +242,7 @@ internal sealed partial class RpcStreamManager
 
         return TryCompleteInbound(
             streamId,
-            new RemoteServiceException(
-                response.ErrorMessage ?? "Remote stream failed.",
-                response.ErrorType ?? "Unknown"));
+            RpcErrors.FromRemote(response.ErrorMessage, response.ErrorType, "Remote stream failed."));
     }
 
     public void RemoveInbound(int streamId) => AbortInbound(streamId);
@@ -213,26 +260,27 @@ internal sealed partial class RpcStreamManager
         }
     }
 
-    internal void RemoveCanceledInbound(int streamId)
+    // soft: a tombstone the sender may never clear (see RpcCanceledInboundStreams), so it never overflows the set;
+    // data for a soft-tombstoned stream that was never credited (never claimed under a byte bound) is still reported.
+    internal void RemoveCanceledInbound(int streamId, bool soft = false, bool credited = true)
     {
         lock (InboundGate)
         {
             try
             {
-                _canceledInbound.Add(streamId);
+                if (soft)
+                {
+                    _canceledInbound.TryAddSoft(streamId, credited);
+                }
+                else
+                {
+                    _canceledInbound.Add(streamId);
+                }
             }
             finally
             {
                 _receivers.TryRemove(streamId, out _);
             }
-        }
-    }
-
-    private void AbortInbound(int streamId)
-    {
-        if (_receivers.TryRemove(streamId, out var receiver))
-        {
-            receiver.Abort(new ServiceConnectionException($"Stream '{streamId}' is no longer active."));
         }
     }
 }

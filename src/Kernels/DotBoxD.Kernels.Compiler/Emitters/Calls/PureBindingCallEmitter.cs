@@ -1,3 +1,4 @@
+using DotBoxD.Kernels.Compiler.Emitters.Records;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 
@@ -14,14 +15,12 @@ internal static class PureBindingCallEmitter
         "list.empty",
         "list.of",
         "list.count",
-        "list.get",
         "list.add"
     };
 
     private static readonly HashSet<string> RecordCalls = new(StringComparer.Ordinal)
     {
-        "record.new",
-        "record.get"
+        "record.new"
     };
 
     private static readonly HashSet<string> MapCalls = new(StringComparer.Ordinal)
@@ -33,8 +32,14 @@ internal static class PureBindingCallEmitter
         "map.remove"
     };
 
-    public static bool TryEmit(CallExpression call, ILGenerator il, Action<Expression> emitExpression)
+    public static bool TryEmit(CallExpression call, ILGenerator il, Action<Expression, StackKind> emitAs)
     {
+        void emitExpression(Expression expression) => emitAs(expression, StackKind.Boxed);
+        if (ElementReadEmitter.TryEmit(call, il, emitAs))
+        {
+            return true;
+        }
+
         if (ListCalls.Contains(call.Name))
         {
             return TryEmitListCall(call, il, emitExpression);
@@ -63,9 +68,6 @@ internal static class PureBindingCallEmitter
             case "list.count":
                 EmitContextCall(il, emitExpression, call, nameof(Kernels.Runtime.CompiledRuntime.ListCount));
                 return true;
-            case "list.get":
-                EmitContextCall(il, emitExpression, call, nameof(Kernels.Runtime.CompiledRuntime.ListGet));
-                return true;
             case "list.add":
                 il.Emit(OpCodes.Ldarg_0);
                 EmitArguments(call, emitExpression);
@@ -84,9 +86,6 @@ internal static class PureBindingCallEmitter
                 il.Emit(OpCodes.Ldarg_0);
                 ValueArrayEmitter.Emit(il, call.Arguments, emitExpression);
                 il.Emit(OpCodes.Call, Runtime(nameof(Kernels.Runtime.CompiledRuntime.RecordNew)));
-                return true;
-            case "record.get":
-                EmitContextCall(il, emitExpression, call, nameof(Kernels.Runtime.CompiledRuntime.RecordGet));
                 return true;
             default:
                 return false;
@@ -158,8 +157,8 @@ internal static class PureBindingCallEmitter
         }
 
         il.Emit(OpCodes.Ldarg_0);
-        EmitSandboxType(il, mapType.Arguments[0]);
-        EmitSandboxType(il, mapType.Arguments[1]);
+        CompiledTypeEmitter.EmitMetered(il, mapType.Arguments[0]);
+        CompiledTypeEmitter.EmitMetered(il, mapType.Arguments[1]);
         il.Emit(OpCodes.Call, Runtime(nameof(Kernels.Runtime.CompiledRuntime.MapEmpty)));
     }
 
@@ -170,8 +169,10 @@ internal static class PureBindingCallEmitter
             throw Unsupported("list.empty requires genericType");
         }
 
+        // Metered: a wide record item type (one TypeScalar per field) would otherwise run past the verifier's
+        // instruction budget between fuel charges and send the whole kernel back to the interpreter.
         il.Emit(OpCodes.Ldarg_0);
-        EmitSandboxType(il, itemType);
+        CompiledTypeEmitter.EmitMetered(il, itemType);
         il.Emit(OpCodes.Call, Runtime(nameof(Kernels.Runtime.CompiledRuntime.ListEmpty)));
     }
 
