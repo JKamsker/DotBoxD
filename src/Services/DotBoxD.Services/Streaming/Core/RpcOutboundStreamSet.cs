@@ -242,7 +242,7 @@ internal sealed class RpcOutboundStreamSet : IAsyncDisposable
         var terminalSent = await state.WasTerminalSentAsync(terminal).ConfigureAwait(false);
         if (!terminalSent && state.OwesGrantExpiredError)
         {
-            await _manager.SendGrantExpiredAsync(state.StreamId).ConfigureAwait(false);
+            await _manager.SendGrantExpiredAsync(state.StreamId, state.WriteToken).ConfigureAwait(false);
             terminalSent = true;
         }
 

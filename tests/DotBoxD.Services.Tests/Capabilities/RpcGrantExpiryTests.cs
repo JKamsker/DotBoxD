@@ -46,7 +46,7 @@ public sealed class RpcGrantExpiryTests
     public async Task Expiry_cancels_the_request_and_records_the_cause()
     {
         using var request = new CancellationTokenSource();
-        using var expiry = new RpcGrantExpiry(request);
+        using var expiry = new RpcGrantExpiry(request, CancellationToken.None);
 
         Assert.True(expiry.TrySchedule(DateTimeOffset.UtcNow.AddMilliseconds(50)));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
@@ -59,7 +59,7 @@ public sealed class RpcGrantExpiryTests
     public async Task Request_cancelled_before_expiry_is_not_attributed_to_the_grant()
     {
         using var request = new CancellationTokenSource();
-        using var expiry = new RpcGrantExpiry(request);
+        using var expiry = new RpcGrantExpiry(request, CancellationToken.None);
         Assert.True(expiry.TrySchedule(DateTimeOffset.UtcNow.AddMilliseconds(50)));
 
         request.Cancel();

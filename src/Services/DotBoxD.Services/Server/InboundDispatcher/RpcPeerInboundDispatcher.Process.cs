@@ -118,7 +118,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         try
         {
             using var errorFrame = _responseBuilder.BuildErrorFrame(messageId, error);
-            await _sendAsync(errorFrame.Memory, CancellationToken.None).ConfigureAwait(false);
+            await _sendAsync(errorFrame.Memory, _stopping.Token).ConfigureAwait(false);
         }
         catch
         {
@@ -250,7 +250,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         RpcStreamAttachment stream,
         OperationCanceledException cancellation) =>
         inbound.GrantExpiry is { CancelledRequest: true } && cancellation.CancellationToken == inbound.CancellationToken
-            ? _streams.SendGrantExpiredAsync(stream.Handle.StreamId)
+            ? _streams.SendGrantExpiredAsync(stream.Handle.StreamId, inbound.WriteToken)
             : Task.CompletedTask;
 
     private void ReleaseRequest(RpcPeerInboundRequest inbound)

@@ -211,7 +211,7 @@ internal sealed partial class RpcPeerInboundDispatcher
     }
 
     private RpcGrantExpiry? CreateGrantExpiry(CancellationTokenSource? requestCts)
-        => _capabilitySession is null || requestCts is null ? null : new RpcGrantExpiry(requestCts);
+        => _capabilitySession is null || requestCts is null ? null : new RpcGrantExpiry(requestCts, _stopping.Token);
 
     private bool RequestNeedsCancellationSource(RpcRequest request, bool requiresStreamingContext)
         => !_disableInboundRequestCancellation ||

@@ -41,11 +41,11 @@ internal sealed class RpcStreamSendState : IDisposable
     // The handler's token can end the source just before this stream's linked token follows, so an expiry counts at once.
     public bool IsCancellationRequested => _token.IsCancellationRequested || GrantExpired;
 
-    /// <summary>
-    /// The token for frame writes. A cancelled write may leave a partial frame, which closes the connection, so a
-    /// stream that a grant expiry can end finishes the write it started.
-    /// </summary>
-    public CancellationToken WriteToken => _grantExpiry is null ? _token : CancellationToken.None;
+    /// <summary>The token for frame writes (see <see cref="RpcGrantExpiry.WriteToken"/>).</summary>
+    public CancellationToken WriteToken => _grantExpiry?.WriteToken ?? _token;
+
+    /// <summary>Whether cancelling the stream leaves the frame write it already started alone.</summary>
+    internal bool FinishesStartedWrites => _grantExpiry is not null;
 
     /// <summary>Whether grant expiry ended the stream while the remote side still waits for a terminal frame.</summary>
     internal bool OwesGrantExpiredError => GrantExpired && !IsRemoteCanceled;

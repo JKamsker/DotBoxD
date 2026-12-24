@@ -51,7 +51,7 @@ internal sealed partial class RpcStreamManager
 
     private ValueTask SendItemFrameAsync(RpcStreamSendState state, PooledBufferWriter frame, CancellationToken ct)
     {
-        if (state.WriteToken.CanBeCanceled)
+        if (!state.FinishesStartedWrites)
         {
             return _frameSender.SendAsync(frame, ct);
         }
@@ -62,7 +62,7 @@ internal sealed partial class RpcStreamManager
             return new ValueTask(Task.FromCanceled(ct));
         }
 
-        return _frameSender.SendAsync(frame, CancellationToken.None);
+        return _frameSender.SendAsync(frame, state.WriteToken);
     }
 
     public Task SendStreamCompleteAsync(int streamId, CancellationToken ct) =>
@@ -90,12 +90,11 @@ internal sealed partial class RpcStreamManager
     }
 
     // The caller still reads the stream when its grant expires, so it needs a terminal frame.
-    internal async Task SendGrantExpiredAsync(int streamId)
+    internal async Task SendGrantExpiredAsync(int streamId, CancellationToken ct)
     {
         try
         {
-            await SendStreamErrorAsync(streamId, RpcErrors.CapabilityDenied(), CancellationToken.None)
-                .ConfigureAwait(false);
+            await SendStreamErrorAsync(streamId, RpcErrors.CapabilityDenied(), ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
