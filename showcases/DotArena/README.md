@@ -174,20 +174,23 @@ only if every mode produced the same selections. Timings are measured in the bot
 by the worker; bytes and frames are counted at the host transport.
 
 Measured on an AMD Ryzen 9 3900X (24 logical CPUs), Linux 6.8, .NET 10, Release, with the workers on the same
-machine (RPC over their standard-stream pipes), 72 comparisons per size across nine server starts, 10 passes per
-mode in each. Median time per pass, with the middle half of the comparisons in brackets:
+machine (RPC over their standard-stream pipes), 40 comparisons per size across five server starts, 10 passes per
+mode in each. Before the comparisons, the bots sensed live in batched and in pushdown mode for 25 seconds each, so
+both were equally warmed up. Median time per pass, with the middle half of the comparisons in brackets:
 
 | Bots | Per-entity RPC | Batched RPC | Pushdown |
 |---:|---|---|---|
-| 28 | 4.5 ms (3.9–5.3), 100–180 round trips | 0.19 ms (0.16–0.23), 1 round trip | 0.27 ms (0.24–0.32), 1 round trip |
-| 166 | 326 ms (304–348), 1 216–1 871 round trips | 2.1 ms (1.9–2.3), 3 round trips | 2.8 ms (2.4–3.0), 3 round trips |
+| 28 | 4.8 ms (4.2–5.2), 101–150 round trips | 0.18 ms (0.14–0.20), 1 round trip | 0.37 ms (0.28–0.41), 1 round trip |
+| 166 | 296 ms (273–316), 1 057–1 675 round trips | 2.0 ms (1.9–2.1), 3 round trips | 2.8 ms (2.6–3.0), 3 round trips |
 
 (Times move between sessions on a shared machine, so compare modes within one run. The world, and therefore the
-neighbour count, changes between runs: about two neighbours per bot at 28 bots and about eight at 166.)
+neighbour count, changes between runs: about two neighbours per bot at 28 bots and about eight at 166. Pushdown is
+the live default, so without that extra step batched RPC enters a comparison less warmed up, and pushdown looks
+better at 28 bots than it is.)
 
 **What this shows.** All three modes always produced identical selections. **Batched RPC is still faster than
-pushdown** on a local pipe: within one comparison, pushdown typically took 1.5 times as long at 28 bots and 1.3 times
-as long at 166. It won 11 of the 72 comparisons at 28 bots and 5 of the 72 at 166. Pushdown removes almost all round
+pushdown** on a local pipe: within one comparison, pushdown typically took 1.9 times as long at 28 bots and 1.4 times
+as long at 166. It won none of the 40 comparisons at 28 bots and 1 of the 40 at 166. Pushdown removes almost all round
 trips, but each bot still costs the kernel several sandboxed host-binding calls (`GetSelfAsync`, `NearbyAsync`,
 `GetPublicAsync` per neighbour), and each call is checked, metered, marshalled and audited. In isolation
 (`--probe-host-binding-calls`), a call from a compiled kernel costs 0.3–0.4 µs when it returns an integer and
