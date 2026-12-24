@@ -11,6 +11,7 @@ internal sealed record HookChainStageIrModel(
     string? IRFuncTypeParameters,
     string GeneratedAttributeSource,
     string ParameterSource,
+    string PrefixSource,
     string ValueSource,
     EquatableArray<string> RequiredCapabilities,
     EquatableArray<string> Effects,

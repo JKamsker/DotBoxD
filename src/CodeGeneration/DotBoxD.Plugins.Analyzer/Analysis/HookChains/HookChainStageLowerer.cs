@@ -1,5 +1,6 @@
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering.Expressions;
+using DotBoxD.Plugins.Analyzer.Analysis.Rpc;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -95,7 +96,7 @@ internal static class HookChainStageLowerer
             }
 
             var projection = LowerSelect(
-                stages[i], current, currentType, eventType, eventProperties,
+                stages, i, current, currentType, eventType, eventProperties,
                 model, cancellationToken, capabilities, effects);
             prefix = prefix is null
                 ? projection.Assignment
@@ -133,7 +134,7 @@ internal static class HookChainStageLowerer
             }
 
             var projection = LowerSelect(
-                stage, current, currentType, eventType, eventProperties,
+                stages, index, current, currentType, eventType, eventProperties,
                 model, cancellationToken, capabilities, effects);
             var next = BuildShouldHandle(
                 stages,
@@ -152,7 +153,8 @@ internal static class HookChainStageLowerer
         var (elementParam, contextParam) = HookChainStageLambdaReader.Parameters(stage.Lambda);
         if (elementParam is null || stage.Lambda.ExpressionBody is not { } body)
         {
-            throw new NotSupportedException();
+            throw new NotSupportedException(
+                "a Where is a single expression; compute the value it needs in a Select before it.");
         }
 
         var context = HookChainExpressionLoweringContextFactory.Create(
@@ -186,7 +188,8 @@ internal static class HookChainStageLowerer
     }
 
     private static Projection LowerSelect(
-        HookChainStage stage,
+        IReadOnlyList<HookChainStage> stages,
+        int index,
         DotBoxDExpressionModel? current,
         ITypeSymbol? currentType,
         INamedTypeSymbol eventType,
@@ -196,6 +199,14 @@ internal static class HookChainStageLowerer
         ICollection<string> capabilities,
         ICollection<string> effects)
     {
+        var stage = stages[index];
+        if (HookChainStageBody.NeedsStatements(stage.Lambda, model, cancellationToken))
+        {
+            return LowerStatementSelect(
+                stages, index, currentType ?? eventType, eventProperties,
+                model, cancellationToken, capabilities, effects);
+        }
+
         var (elementParam, contextParam) = HookChainStageLambdaReader.Parameters(stage.Lambda);
         if (elementParam is null || stage.Lambda.ExpressionBody is not { } body)
         {
@@ -225,6 +236,41 @@ internal static class HookChainStageLowerer
             DotBoxDStatementBodyModelFactory.Assign(name, value),
             DotBoxDStatementBodyModelFactory.Variable(name, value.Type),
             bodyType);
+    }
+
+    private static Projection LowerStatementSelect(
+        IReadOnlyList<HookChainStage> stages,
+        int index,
+        ITypeSymbol inputType,
+        EquatableArray<EventPropertyModel> eventProperties,
+        SemanticModel model,
+        CancellationToken cancellationToken,
+        ICollection<string> capabilities,
+        ICollection<string> effects)
+    {
+        var bound = HookChainBlockStageBinder.Bind(stages[index], inputType, model, cancellationToken);
+        var previous = PreviousSelect(stages, index);
+        var input = previous is null
+            ? new HookChainBlockInput(null, eventProperties)
+            : new HookChainBlockInput(SelectTemp(previous), default);
+        var name = SelectTemp(stages[index].Lambda);
+        return new Projection(
+            HookChainBlockStageLowerer.Lower(bound, input, name, capabilities, effects, cancellationToken),
+            DotBoxDStatementBodyModelFactory.Variable(name, SandboxTypeSourceEmitter.ManifestTag(bound.OutputType)),
+            bound.OutputType);
+    }
+
+    private static LambdaExpressionSyntax? PreviousSelect(IReadOnlyList<HookChainStage> stages, int index)
+    {
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (stages[i].IsSelect)
+            {
+                return stages[i].Lambda;
+            }
+        }
+
+        return null;
     }
 
     private static bool HasWhereAtOrAfter(IReadOnlyList<HookChainStage> stages, int index)

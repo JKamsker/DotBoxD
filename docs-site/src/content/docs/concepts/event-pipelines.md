@@ -84,6 +84,47 @@ Every stage offers an element-only (`x => ...`) and an `(element, context)` over
 `Where`/`Select` always run in the sandbox; only the terminal can be native plugin code - so what crosses the
 pipe is exactly *the projected value of each matching event*, and nothing for events that miss.
 
+### A `Select` with statements
+
+When one expression is not enough, give `Select` a lambda with a body. It can use locals, `if`, loops and awaited
+host calls, so the event arrives at your plugin with the data it needs instead of making the plugin ask for it:
+
+```csharp
+server.Subscriptions.On<PlayerSpawnedEvent>()
+    .Where(e => e.Level >= 10)
+    .Select(async (e, ctx) =>
+    {
+        var close = new List<string>();
+        foreach (var id in await ctx.World.GetPlayersAsync(e.PlayerId))
+        {
+            if (await ctx.World.GetDistanceAsync(e.PlayerId, id) <= 100)
+            {
+                close.Add(id);
+            }
+        }
+
+        return new SpawnSurroundings(e.PlayerId, close);
+    })
+    .RunLocal((surroundings, ctx) => Greet(surroundings));
+```
+
+The whole body is lowered to IR and runs on the host. Each host call in it is an ordinary metered,
+capability-checked call; none of them crosses the pipe.
+
+- The body accepts what a [server extension](/concepts/pushdown/) method accepts, and has one `return`, as its last
+  statement.
+- It cannot use variables from outside the lambda, except constants.
+- To use `ctx.World`, write the lambda as `async (e, ctx) => ...` and `await` each call, even when it is a single
+  expression.
+- `Where` stays a single expression. Compute what the filter needs in a `Select` before it.
+- Put filters on the event's own fields first. A `Where` that comes after a `Select` needs its result to decide, so
+  for a matching event that `Select` runs twice: once to filter and once to produce the value.
+- The body runs within the subscription's budget for fuel, host calls and time. A loop over many host calls may need
+  a larger budget in the host's policy.
+
+Without the generator, write the same step yourself: a `LoweredPipelineStep` holds the statements in `Prefix` and
+the resulting value in `Value`, and `LoweredPipelineComposer` joins the steps into one module.
+
 ## The terminals (run modes)
 
 The terminal is the last call - what happens when an event matches. Pick one on two axes: **where your

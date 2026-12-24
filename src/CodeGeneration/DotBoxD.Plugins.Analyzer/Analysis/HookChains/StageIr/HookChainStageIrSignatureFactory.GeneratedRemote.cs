@@ -10,6 +10,7 @@ internal static class HookChainStageIrGeneratedRemoteSignatureFactory
         HookChainStage stage,
         ITypeSymbol inputType,
         string outputTypeFullName,
+        bool returnsValueTask,
         INamedTypeSymbol eventType,
         GeneratedRemoteHookChainKind kind,
         string? serverContextTypeFullName,
@@ -31,7 +32,11 @@ internal static class HookChainStageIrGeneratedRemoteSignatureFactory
 
         return new HookChainStageIrSignature(
             receiverType,
-            DelegateType(inputTypeFullName, outputTypeFullName, hasContextParameter, delegateContextTypeFullName),
+            DelegateType(
+                inputTypeFullName,
+                DelegateResultType(outputTypeFullName, returnsValueTask),
+                hasContextParameter,
+                delegateContextTypeFullName),
             returnType,
             IRFuncType(inputTypeFullName, outputTypeFullName, hasContextParameter, delegateContextTypeFullName),
             stage.IsSelect ? "<" + outputTypeFullName + ">" : string.Empty,
@@ -69,6 +74,11 @@ internal static class HookChainStageIrGeneratedRemoteSignatureFactory
             (serverContextTypeFullName is null ? string.Empty : ", " + serverContextTypeFullName);
         return DotBoxDGenerationNames.TypeNames.GlobalPrefix + typeName + "<" + typeArguments + ">";
     }
+
+    private static string DelegateResultType(string outputTypeFullName, bool returnsValueTask)
+        => returnsValueTask
+            ? DotBoxDGenerationNames.TypeNames.GlobalValueTask + "<" + outputTypeFullName + ">"
+            : outputTypeFullName;
 
     private static string DelegateType(
         string inputTypeFullName,
