@@ -18,10 +18,16 @@ public static class PluginWorkerConnection
     public const int MaxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes;
 
     /// <summary>
-    /// Frames per second the worker accepts from the host before it drops the channel. The host applies its own,
-    /// much lower limit to what a worker sends (<c>ArenaLimits.WorkerFramesPerSecond</c>).
+    /// Frames per second the worker accepts from the host before it drops the channel. What a worker sends
+    /// is limited much lower (<see cref="HostFramesPerSecond"/>).
     /// </summary>
     public const int MaxFramesPerSecond = 20_000;
+
+    /// <summary>
+    /// Frames per second the host reads from a worker, and how many it may send in one burst; past it the host makes
+    /// the worker wait.
+    /// </summary>
+    public const int HostFramesPerSecond = 4_000;
 
     /// <summary>
     /// Returns an authenticated transport over standard input/output when <paramref name="args"/> request an

@@ -145,7 +145,7 @@ public sealed partial class PluginSupervisor(PluginHostContext host, PluginDefin
         => PluginConnectionHost<ArenaControlService>.StartAsync(
             host.Server,
             new CountingServerTransport(
-                new SingleConnectionServerTransport(channel, ownsConnection: true),
+                new SingleConnectionServerTransport(SimulatedLink.Wrap(channel, host.SimulatedPing), ownsConnection: true),
                 counters,
                 host.Limits,
                 reason => host.Metrics.Fault(Name, reason)),

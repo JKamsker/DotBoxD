@@ -98,15 +98,16 @@ public static class SmokeRunner
             Pass("Call + React: bots steer via typed RPC; combat events filtered host-side");
 
             runtime.Bots.RequestComparison();
-            await Until("execution-mode comparison", () => runtime.Metrics.LastComparison?.Status.StartsWith("complete", StringComparison.Ordinal) == true);
+            await Until("execution-mode comparison", () => runtime.Metrics.LastComparison?.Status.StartsWith("complete", StringComparison.Ordinal) == true,
+                runtime.Bots.ComparisonTime);
             var comparison = runtime.Metrics.LastComparison!;
-            Require(comparison.Status.Contains("identical", StringComparison.Ordinal) && comparison.Reports.Count == 3, comparison.Status);
+            Require(comparison.Status.Contains("identical", StringComparison.Ordinal) && comparison.Reports.Count == SensingModes.All.Count, comparison.Status);
             foreach (var r in comparison.Reports)
             {
                 Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"      {SensingModes.Name(r.Mode),-28} {r.ElapsedMs / r.Iterations,8:0.00} ms/pass  {r.RoundTrips / r.Iterations,6} round trips/pass  ({r.Bots} bots)"));
             }
 
-            Pass("comparison: per-entity RPC, batched RPC and pushdown produced identical selections");
+            Pass("comparison: the simple API, pushdown and the batch endpoint produced identical selections");
 
             var bots = runtime.Plugin("bots")!;
             Require(bots.State == PluginState.Running && bots.ProcessId is not null,
@@ -132,9 +133,9 @@ public static class SmokeRunner
         private static ArenaConfig config(ArenaRuntime runtime) => runtime.World.Config;
     }
 
-    private static async Task Until(string what, Func<bool> condition)
+    private static async Task Until(string what, Func<bool> condition, TimeSpan extra = default)
     {
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + Timeout + extra;
         while (!condition())
         {
             if (DateTime.UtcNow > deadline)

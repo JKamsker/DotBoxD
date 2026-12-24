@@ -100,8 +100,11 @@
         <div class="row"><button id="compare">Run comparison</button><span id="compare-status" class="muted"></span></div>
         <p class="note">
           The comparison pauses the simulation so every mode runs the same selection workload against the identical
-          world snapshot. Warm-up passes are excluded. Timings are measured inside the bot worker; IPC round trips are
-          counted at the host transport. No mode is assumed to be faster &mdash; the numbers below are whatever was
+          world snapshot. The host's API is simple: read a bot, list nearby dots, read a dot. A plugin either calls it
+          over RPC, or pushes its own logic into the host and calls it there. The purpose-built endpoint is a reference
+          point: it exists only because this host's author knew exactly what this plugin needs. Set
+          <code>DotArena:SimulatedPingMs</code> to see what round trips cost over a network. Warm-up passes are excluded.
+          Timings and round trips are measured inside the bot worker. No mode is assumed to be faster &mdash; the numbers below are whatever was
           measured on this machine, and equal checksums show the modes selected the same targets.
         </p>
         <div data-body="comparison"></div>

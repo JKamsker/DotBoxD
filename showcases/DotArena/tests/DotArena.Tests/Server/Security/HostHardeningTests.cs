@@ -166,19 +166,24 @@ public sealed class HostHardeningTests
         var wiring = new KernelWiring(
             server, new EventIndexRegistry(), new SilentCallback(), TimeSpan.FromMilliseconds(50), ticks => Interlocked.Add(ref waited, ticks));
 
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var inFlight = Enumerable.Range(0, 4).Select(_ => wiring.PushAsync("s", default, CancellationToken.None).AsTask()).ToArray();
         foreach (var push in inFlight)
         {
             await Assert.ThrowsAsync<TimeoutException>(() => push);
         }
 
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        await Assert.ThrowsAsync<TimeoutException>(() => wiring.PushAsync("s", default, CancellationToken.None).AsTask());
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        var charged = Interlocked.Read(ref waited);
+        var refused = await Assert.ThrowsAsync<TimeoutException>(() => wiring.PushAsync("s", default, CancellationToken.None).AsTask());
 
         Assert.Equal(1, wiring.PushTimeouts);
-        // The four pushes waited at the same time: the plugin is charged for that time once, not four times.
-        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(0, Interlocked.Read(ref waited)), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(150));
-        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(started), TimeSpan.Zero, TimeSpan.FromMilliseconds(40));
+        // The four pushes waited at the same time: the plugin is charged for that time once, not four times. Each alone
+        // waited at least the 50 ms deadline, so four charges would exceed the time that passed, however slow the machine.
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(0, charged), TimeSpan.FromMilliseconds(40), elapsed);
+        // The next push is dropped without asking the plugin, so nothing more is charged.
+        Assert.Contains("not accepting pushed events", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(charged, Interlocked.Read(ref waited));
     }
 
     // A one-function server extension, the smallest package a session can install without registered events.

@@ -7,7 +7,7 @@
   const POLL_MS = 1000;
   const STORE_KEY = 'dotarena.adminToken';
   const BASE_BOTS = ['drifters', 'hunter', 'coward', 'opportunist'];
-  const MODES = [[1, 'per-entity RPC'], [2, 'batched RPC'], [3, 'pushdown (server extension)']];
+  const MODES = [[1, 'simple API'], [4, 'simple API, tuned client'], [3, 'pushdown (server extension)'], [2, 'purpose-built batch endpoint']];
 
   const $ = (sel) => document.querySelector(sel);
   const body = (name) => document.querySelector('[data-body="' + name + '"]');
@@ -178,10 +178,11 @@
   function render(s) {
     const e = s.entities || {}, t = s.ticks || {}, r = s.rates || {}, tot = s.totals || {}, ph = s.perkHooks || {}, sec = s.security || {};
 
-    setChildren(body('world'), JSON.stringify([s.tick, s.paused, s.pauseReason, s.isolation, s.players, e]), () => [kv([
+    setChildren(body('world'), JSON.stringify([s.tick, s.paused, s.pauseReason, s.isolation, s.simulatedPingMs, s.players, e]), () => [kv([
       ['Tick', int(s.tick)],
       ['Simulation', s.paused ? 'paused' + (s.pauseReason ? ' (' + s.pauseReason + ')' : '') : 'running'],
       ['Worker isolation', s.isolation || '–'],
+      ['Worker ping', s.simulatedPingMs ? s.simulatedPingMs + ' ms (simulated)' : 'local pipe'],
       ['Players connected', int(s.players)],
       ['Entities', int(e.total) + ' (' + int(e.alive) + ' alive)'],
       ['Humans', int(e.humans)],
