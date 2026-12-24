@@ -20,7 +20,7 @@ internal static class HookChainBlockStageRules
         foreach (var identifier in stage.Block.DescendantNodes().OfType<IdentifierNameSyntax>())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (identifier.Parent is NameColonSyntax)
+            if (IsNameOnly(identifier, stage.Model, cancellationToken))
             {
                 continue;
             }
@@ -33,7 +33,35 @@ internal static class HookChainBlockStageRules
             }
         }
 
+        RequireAwaitedCalls(stage, cancellationToken);
         RpcLocalCollectionAliasValidator.Validate(stage.Block, stage.Model, cancellationToken, valueBoundary: true);
+    }
+
+    /// <summary>True for an identifier that is never read: an argument's name, or anything inside <c>nameof</c>.</summary>
+    public static bool IsNameOnly(IdentifierNameSyntax identifier, SemanticModel model, CancellationToken cancellationToken)
+        => identifier.Parent is NameColonSyntax ||
+           identifier.Ancestors().OfType<InvocationExpressionSyntax>().Any(
+               call => model.GetConstantValue(call, cancellationToken).HasValue);
+
+    // The server completes every call before the next statement, so a call that is not awaited would behave differently
+    // there. Only a Select that returns the call itself may leave the await out.
+    private static void RequireAwaitedCalls(HookChainBoundBlock stage, CancellationToken cancellationToken)
+    {
+        foreach (var call in stage.Block.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var parent = call.Parent;
+            while (parent is ParenthesizedExpressionSyntax)
+            {
+                parent = parent.Parent;
+            }
+
+            if (parent is not (AwaitExpressionSyntax or MemberAccessExpressionSyntax or ReturnStatementSyntax) &&
+                stage.Model.GetTypeInfo(call, cancellationToken).Type is { Name: "Task" or "ValueTask" } type &&
+                type.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks")
+            {
+                throw new NotSupportedException($"a Select must await '{call}'; write it as async (e, ctx) => ….");
+            }
+        }
     }
 
     private static bool IsDeclaredByStage(ISymbol symbol, BlockSyntax block)

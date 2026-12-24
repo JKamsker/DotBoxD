@@ -94,7 +94,7 @@ internal static class HookChainBlockStageLowerer
     private static HashSet<IdentifierNameSyntax> ElementUses(HookChainBoundBlock stage, CancellationToken cancellationToken)
         => new(stage.Block.DescendantNodes().OfType<IdentifierNameSyntax>().Where(identifier =>
             string.Equals(identifier.Identifier.ValueText, stage.Element, StringComparison.Ordinal) &&
-            identifier.Parent is not NameColonSyntax &&
+            !HookChainBlockStageRules.IsNameOnly(identifier, stage.Model, cancellationToken) &&
             stage.Model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol));
 
     // The property when the element is only read through it; null when the whole element is used.

@@ -10,9 +10,17 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         "takes the element and the context")]
     [InlineData("(e, ctx) => { var zones = new List<string>(); var same = zones; same.Add(e.Zone); return zones; }",
         "unaliased local")]
+    [InlineData("(e, ctx) => { ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); return e.Distance; }", "must await")]
+    [InlineData("(e, ctx) => { var value = ctx.Host<IAsyncTags>().GetValueAsync(e.Zone); return e.Distance; }", "must await")]
     public void A_select_body_that_cannot_run_on_the_server_says_why(string select, string reason)
     {
         var source = HostPrelude.Replace("using System;", "using System;\nusing System.Collections.Generic;") + $$"""
+
+            public interface IAsyncTags
+            {
+                [HostBinding("host.probe.getValue", "probe.read.value", SandboxEffect.Cpu | SandboxEffect.HostStateRead)]
+                System.Threading.Tasks.ValueTask<int> GetValueAsync(string id);
+            }
 
             public static class BrokenSelectUsage
             {
