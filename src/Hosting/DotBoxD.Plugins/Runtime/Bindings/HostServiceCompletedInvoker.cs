@@ -3,29 +3,17 @@ using LinqExpression = System.Linq.Expressions.Expression;
 
 namespace DotBoxD.Hosting.Execution;
 
-internal sealed partial class HostServiceCallTarget
+/// <summary>
+/// Invokes a host-service method without boxing a synchronously completed task. Returns <see langword="true"/> and the
+/// payload (null for no payload) when the call already completed successfully; otherwise returns
+/// <see langword="false"/> and the raw return value, which the caller then awaits.
+/// </summary>
+internal delegate bool HostServiceCompletedInvoker(object? target, object?[] arguments, out object? result);
+
+/// <summary>Builds <see cref="HostServiceCompletedInvoker"/> delegates.</summary>
+internal static class HostServiceCompletedInvokerFactory
 {
-    // Returns true with the payload when the call completed successfully and synchronously; otherwise returns false
-    // with the raw return value, which ReadReturnAsync then awaits.
-    private delegate bool CompletedInvoker(object? target, object?[] arguments, out object? result);
-
-    /// <summary>
-    /// Invokes the method without boxing a synchronously completed task. Returns <see langword="true"/> and the
-    /// payload (null for no payload) when the call already completed successfully; otherwise returns
-    /// <see langword="false"/> and the raw return value for <see cref="ReadReturnAsync"/>.
-    /// </summary>
-    public bool TryInvokeCompleted(object? target, object?[] arguments, out object? result)
-    {
-        if (_invokeCompleted is not null)
-        {
-            return _invokeCompleted(target, arguments, out result);
-        }
-
-        result = _invoke(target, arguments);
-        return false;
-    }
-
-    private static CompletedInvoker? CreateCompletedInvoker(MethodInfo method)
+    public static HostServiceCompletedInvoker? Create(MethodInfo method)
     {
         try
         {
@@ -42,8 +30,8 @@ internal sealed partial class HostServiceCallTarget
 
             var instance = method.IsStatic ? null : LinqExpression.Convert(target, method.DeclaringType!);
             var call = LinqExpression.Call(instance, method, callArguments);
-            return LinqExpression.Lambda<CompletedInvoker>(CompletedBody(call, method.ReturnType, result), target, arguments, result)
-                .Compile();
+            return LinqExpression.Lambda<HostServiceCompletedInvoker>(
+                CompletedBody(call, method.ReturnType, result), target, arguments, result).Compile();
         }
         catch (ArgumentException)
         {
@@ -64,7 +52,7 @@ internal sealed partial class HostServiceCallTarget
             return LinqExpression.Block(call, LinqExpression.Assign(result, none), completed);
         }
 
-        if (!IsTaskLike(returnType))
+        if (!HostServiceCallTarget.IsTaskLike(returnType))
         {
             return LinqExpression.Block(LinqExpression.Assign(result, LinqExpression.Convert(call, typeof(object))), completed);
         }

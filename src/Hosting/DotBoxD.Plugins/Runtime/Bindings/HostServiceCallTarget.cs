@@ -4,7 +4,7 @@ using LinqExpression = System.Linq.Expressions.Expression;
 
 namespace DotBoxD.Hosting.Execution;
 
-internal sealed partial class HostServiceCallTarget
+internal sealed class HostServiceCallTarget
 {
     private static readonly ConditionalWeakTable<Type, Func<object?, CancellationToken, ValueTask<object?>>> ReturnReaders = new();
     private static readonly MethodInfo ReadGenericTaskMethod =
@@ -14,7 +14,7 @@ internal sealed partial class HostServiceCallTarget
 
     private readonly Func<object?, object?[], object?> _invoke;
     private readonly Func<object?, CancellationToken, ValueTask<object?>> _readReturn;
-    private readonly CompletedInvoker? _invokeCompleted;
+    private readonly HostServiceCompletedInvoker? _invokeCompleted;
 
     public HostServiceCallTarget(MethodInfo method)
     {
@@ -24,7 +24,7 @@ internal sealed partial class HostServiceCallTarget
             .ToArray();
         _invoke = CreateInvoker(method);
         _readReturn = ReturnReaders.GetValue(method.ReturnType, CreateReturnReader);
-        _invokeCompleted = CreateCompletedInvoker(method);
+        _invokeCompleted = HostServiceCompletedInvokerFactory.Create(method);
     }
 
     public Type ReturnType { get; }
@@ -33,6 +33,21 @@ internal sealed partial class HostServiceCallTarget
 
     public object? Invoke(object? target, object?[] arguments)
         => _invoke(target, arguments);
+
+    /// <summary>
+    /// Invokes the method; returns <see langword="true"/> and the payload when it already completed successfully,
+    /// otherwise <see langword="false"/> and the raw return value for <see cref="ReadReturnAsync"/>.
+    /// </summary>
+    public bool TryInvokeCompleted(object? target, object?[] arguments, out object? result)
+    {
+        if (_invokeCompleted is not null)
+        {
+            return _invokeCompleted(target, arguments, out result);
+        }
+
+        result = _invoke(target, arguments);
+        return false;
+    }
 
     public ValueTask<object?> ReadReturnAsync(object? result, CancellationToken cancellationToken)
         => _readReturn(result, cancellationToken);
