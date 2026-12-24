@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using DotArena.Server.Operator;
 using DotArena.Server.Plugins.Hosting;
 
 namespace DotArena.Server.Plugins.Services;
@@ -30,27 +32,17 @@ internal sealed class ArenaGatekeeper(ArenaServices services, Func<PluginGrants?
     }
 
     /// <summary>
-    /// Authorizes like <see cref="Require"/> and runs <paramref name="work"/>. For direct RPC calls the host time it
-    /// takes is charged to the calling plugin, so the cost guard sees cheap-but-frequent world calls, not only
-    /// sandbox time. Sandbox bindings are not charged here: their time is already part of the kernel's run.
+    /// Authorizes like <see cref="Require"/> and returns a scope around the call's work. For direct RPC calls the host
+    /// time until the scope is disposed is charged to the calling plugin, so the cost guard sees cheap-but-frequent
+    /// world calls, not only sandbox time. Sandbox bindings are not charged here: their time is already part of the
+    /// kernel's run.
     /// </summary>
-    public T Metered<T>(string capability, string operation, Func<PluginGrants, T> work)
+    public MeteredCall Metered(string capability, string operation)
     {
         var grants = Require(capability, operation);
-        if (!countRpc)
-        {
-            return work(grants);
-        }
-
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try
-        {
-            return work(grants);
-        }
-        finally
-        {
-            Interlocked.Add(ref Services.Metrics.For(grants.PluginName).HostCallTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started);
-        }
+        return countRpc
+            ? new MeteredCall(grants, Services.Metrics.For(grants.PluginName), Stopwatch.GetTimestamp())
+            : new MeteredCall(grants, null, 0);
     }
 
     public void Deny(string capability, string operation)
@@ -61,13 +53,28 @@ internal sealed class ArenaGatekeeper(ArenaServices services, Func<PluginGrants?
     }
 
     public static DotPublicState Public(ArenaSnapshot snapshot, string id)
-        => snapshot.TryGet(id, out var dot) ? Public(dot) : new DotPublicState(id, 0, 0, false, false, false, false);
+        => snapshot.TryRead(id, Public, out var state) ? state : new DotPublicState(id, 0, 0, false, false, false, false);
 
-    public static DotPublicState Public(DotState dot)
+    public static DotPublicState Public(in DotState dot)
         => new(dot.Id, dot.X, dot.Y, dot.Alive, dot.CoolingDown, dot.RecentlyFought, dot.JustSpawned);
 
     public static BotSelf Self(ArenaSnapshot snapshot, string id)
-        => snapshot.TryGet(id, out var dot)
-            ? new BotSelf(dot.Id, dot.X, dot.Y, dot.Power, dot.Alive, dot.Alive && !dot.CoolingDown, dot.AttackRange)
-            : new BotSelf(id, 0, 0, 0, false, false, 0);
+        => snapshot.TryRead(id, Self, out var self) ? self : new BotSelf(id, 0, 0, 0, false, false, 0);
+
+    private static BotSelf Self(in DotState dot)
+        => new(dot.Id, dot.X, dot.Y, dot.Power, dot.Alive, dot.Alive && !dot.CoolingDown, dot.AttackRange);
+}
+
+/// <summary>One authorized world call: who made it, and (for direct RPC) the host time to charge on dispose.</summary>
+internal readonly struct MeteredCall(PluginGrants caller, PluginCounters? charge, long started) : IDisposable
+{
+    public PluginGrants Caller { get; } = caller;
+
+    public void Dispose()
+    {
+        if (charge is not null)
+        {
+            Interlocked.Add(ref charge.HostCallTicks, Stopwatch.GetTimestamp() - started);
+        }
+    }
 }

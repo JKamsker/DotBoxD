@@ -63,23 +63,20 @@ internal sealed class SpatialGrid
         return new SpatialGrid(cellSize, columns, rows, cellStart, items);
     }
 
-    public IEnumerable<int> Candidates(int x, int y, int radius)
+    /// <summary>The inclusive range of grid rows that a query square overlaps.</summary>
+    public (int First, int Last) Rows(int y, int radius)
+        => (Math.Clamp((y - radius) / _cellSize, 0, _rows - 1), Math.Clamp((y + radius) / _cellSize, 0, _rows - 1));
+
+    /// <summary>
+    /// The candidates in one grid row of a query square, in cell order. Cells of a row are stored next to each other,
+    /// so the overlapped ones form a single run.
+    /// </summary>
+    public ReadOnlySpan<int> CandidatesInRow(int row, int x, int radius)
     {
         var minCol = Math.Clamp((x - radius) / _cellSize, 0, _columns - 1);
         var maxCol = Math.Clamp((x + radius) / _cellSize, 0, _columns - 1);
-        var minRow = Math.Clamp((y - radius) / _cellSize, 0, _rows - 1);
-        var maxRow = Math.Clamp((y + radius) / _cellSize, 0, _rows - 1);
-        for (var row = minRow; row <= maxRow; row++)
-        {
-            for (var col = minCol; col <= maxCol; col++)
-            {
-                var cell = (row * _columns) + col;
-                for (var i = _cellStart[cell]; i < _cellStart[cell + 1]; i++)
-                {
-                    yield return _items[i];
-                }
-            }
-        }
+        var start = _cellStart[(row * _columns) + minCol];
+        return _items.AsSpan(start, _cellStart[(row * _columns) + maxCol + 1] - start);
     }
 
     private static int Cell(int x, int y, int cellSize, int columns, int rows)

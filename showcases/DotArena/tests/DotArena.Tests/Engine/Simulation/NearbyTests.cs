@@ -1,4 +1,5 @@
 using DotArena.Engine;
+using DotArena.Engine.Simulation;
 using DotArena.Tests.Engine.TestSupport;
 
 namespace DotArena.Tests.Engine.Simulation;
@@ -47,6 +48,35 @@ public sealed class NearbyTests
         var h = await CreateAsync(ArenaHarness.Quiet);
 
         Assert.Empty(h.World.Snapshot.Nearby("ghost", radius: 600));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Nearby_matches_a_full_scan_of_a_crowded_world(int seed)
+    {
+        var rng = new Random(seed);
+        // Coordinates on a coarse lattice give many equal distances, and cover grid cell borders and world edges.
+        var dots = Enumerable.Range(0, 300).Select(i => ("p" + i, rng.Next(0, 21) * 64, rng.Next(0, 21) * 64, 100)).ToArray();
+        var snapshot = (await ArenaHarness.CreateAsync(ArenaHarness.Quiet with { MaxNearbyResults = 1000 }, dots)).World.Snapshot;
+
+        foreach (var observer in snapshot.Dots.Take(60))
+        {
+            foreach (var radius in new[] { 0, 64, 200, 600 })
+            {
+                var expected = snapshot.Dots
+                    .Where(d => d.Alive && d.Id != observer.Id &&
+                        ArenaSnapshot.DistSq(observer.X, observer.Y, d.X, d.Y) <= (long)radius * radius)
+                    .OrderBy(d => ArenaSnapshot.DistSq(observer.X, observer.Y, d.X, d.Y))
+                    .ThenBy(d => d.Id, StringComparer.Ordinal)
+                    .Select(d => d.Id)
+                    .ToArray();
+
+                Assert.Equal(expected, snapshot.Nearby(observer.Id, radius).Select(d => d.Id));
+                Assert.Equal(expected, snapshot.Nearby(observer.Id, radius, static (in DotState d) => d.Id));
+            }
+        }
     }
 
     private static async Task<ArenaHarness> CreateAsync(ArenaConfig config)

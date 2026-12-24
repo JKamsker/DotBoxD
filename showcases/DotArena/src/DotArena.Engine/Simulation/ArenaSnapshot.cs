@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace DotArena.Engine.Simulation;
 
 /// <summary>
@@ -25,6 +27,9 @@ public readonly record struct DotState(
     IReadOnlyList<string> Loadout,
     IReadOnlyList<string>? PendingLoadout);
 
+/// <summary>Reads what a caller needs from a dot without copying the whole state.</summary>
+public delegate T DotProjection<out T>(in DotState dot);
+
 /// <summary>
 /// The world as of the end of a tick. Published atomically by the simulation; readers (client projection, plugin
 /// RPC, sandbox bindings) never lock and never observe a half-applied tick.
@@ -33,12 +38,15 @@ public sealed class ArenaSnapshot
 {
     private readonly Dictionary<string, int> _index;
     private readonly SpatialGrid _grid;
+    private readonly DotState[] _dots;
+    private readonly NearestFirst _nearestFirst;
 
     internal ArenaSnapshot(int tick, ArenaConfig config, DotState[] dots)
     {
         Tick = tick;
         Config = config;
-        Dots = dots;
+        _dots = dots;
+        _nearestFirst = new NearestFirst(dots);
         _index = new Dictionary<string, int>(dots.Length, StringComparer.Ordinal);
         for (var i = 0; i < dots.Length; i++)
         {
@@ -52,7 +60,7 @@ public sealed class ArenaSnapshot
 
     public ArenaConfig Config { get; }
 
-    public IReadOnlyList<DotState> Dots { get; }
+    public IReadOnlyList<DotState> Dots => _dots;
 
     public static ArenaSnapshot Empty(ArenaConfig config) => new(0, config, []);
 
@@ -60,11 +68,24 @@ public sealed class ArenaSnapshot
     {
         if (_index.TryGetValue(id, out var i))
         {
-            state = Dots[i];
+            state = _dots[i];
             return true;
         }
 
         state = default;
+        return false;
+    }
+
+    /// <summary>Reads one dot through <paramref name="project"/>; false when there is no such dot.</summary>
+    public bool TryRead<T>(string id, DotProjection<T> project, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T result)
+    {
+        if (_index.TryGetValue(id, out var i))
+        {
+            result = project(in _dots[i]);
+            return true;
+        }
+
+        result = default;
         return false;
     }
 
@@ -73,48 +94,69 @@ public sealed class ArenaSnapshot
     /// nearest first with ties broken by ordinal id. Radius and count are clamped to the configured bounds.
     /// </summary>
     public IReadOnlyList<DotState> Nearby(string observerId, int radius, int? maxResults = null)
+        => Nearby(observerId, radius, static (in DotState dot) => dot, maxResults);
+
+    /// <summary>
+    /// Like <see cref="Nearby(string, int, int?)"/>, but reads each dot through <paramref name="project"/>.
+    /// </summary>
+    public List<T> Nearby<T>(string observerId, int radius, DotProjection<T> project, int? maxResults = null)
     {
-        if (!TryGet(observerId, out var observer))
+        if (!_index.TryGetValue(observerId, out var observer))
         {
             return [];
         }
 
         var r = Math.Clamp(radius, 0, Config.MaxSenseRadius);
         var cap = Math.Clamp(maxResults ?? Config.MaxNearbyResults, 0, Config.MaxNearbyResults);
-        return Within(observer.X, observer.Y, r, cap, observerId);
+        return Within(_dots[observer].X, _dots[observer].Y, r, cap, observerId, project);
     }
 
     /// <summary>Unclamped spatial query for host-internal use (client view culling).</summary>
     public IReadOnlyList<DotState> Within(int x, int y, int radius, int maxResults, string? excludeId = null)
+        => Within(x, y, radius, maxResults, excludeId, static (in DotState dot) => dot);
+
+    private List<T> Within<T>(int x, int y, int radius, int maxResults, string? excludeId, DotProjection<T> project)
     {
-        var found = new List<(long DistSq, DotState Dot)>();
+        // A dot's state is large, so the query sorts (distance, index) pairs and reads the state once at the end.
+        var hits = ArrayPool<Hit>.Shared.Rent(_dots.Length);
+        try
+        {
+            var count = Collect(x, y, radius, excludeId, hits);
+            Array.Sort(hits, 0, count, _nearestFirst);
+            count = Math.Min(maxResults, count);
+            var result = new List<T>(count);
+            for (var i = 0; i < count; i++)
+            {
+                result.Add(project(in _dots[hits[i].Index]));
+            }
+
+            return result;
+        }
+        finally
+        {
+            ArrayPool<Hit>.Shared.Return(hits);
+        }
+    }
+
+    private int Collect(int x, int y, int radius, string? excludeId, Hit[] hits)
+    {
+        var count = 0;
         var radiusSq = (long)radius * radius;
-        foreach (var i in _grid.Candidates(x, y, radius))
+        var (firstRow, lastRow) = _grid.Rows(y, radius);
+        for (var row = firstRow; row <= lastRow; row++)
         {
-            var dot = Dots[i];
-            if (excludeId is not null && string.Equals(dot.Id, excludeId, StringComparison.Ordinal))
+            foreach (var i in _grid.CandidatesInRow(row, x, radius))
             {
-                continue;
-            }
-
-            var distSq = DistSq(x, y, dot.X, dot.Y);
-            if (distSq <= radiusSq)
-            {
-                found.Add((distSq, dot));
+                ref readonly var dot = ref _dots[i];
+                var distSq = DistSq(x, y, dot.X, dot.Y);
+                if (distSq <= radiusSq && !string.Equals(dot.Id, excludeId, StringComparison.Ordinal))
+                {
+                    hits[count++] = new Hit(distSq, i);
+                }
             }
         }
 
-        found.Sort(static (a, b) => a.DistSq != b.DistSq
-            ? a.DistSq.CompareTo(b.DistSq)
-            : string.CompareOrdinal(a.Dot.Id, b.Dot.Id));
-        var count = Math.Min(maxResults, found.Count);
-        var result = new DotState[count];
-        for (var i = 0; i < count; i++)
-        {
-            result[i] = found[i].Dot;
-        }
-
-        return result;
+        return count;
     }
 
     public static long DistSq(int x1, int y1, int x2, int y2)
@@ -122,5 +164,15 @@ public sealed class ArenaSnapshot
         long dx = x1 - x2;
         long dy = y1 - y2;
         return (dx * dx) + (dy * dy);
+    }
+
+    private readonly record struct Hit(long DistSq, int Index);
+
+    private sealed class NearestFirst(DotState[] dots) : IComparer<Hit>
+    {
+        public int Compare(Hit a, Hit b)
+            => a.DistSq != b.DistSq
+                ? a.DistSq.CompareTo(b.DistSq)
+                : string.CompareOrdinal(dots[a.Index].Id, dots[b.Index].Id);
     }
 }
