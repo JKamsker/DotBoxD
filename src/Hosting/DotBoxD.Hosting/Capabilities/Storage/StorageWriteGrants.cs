@@ -49,8 +49,7 @@ internal static class StorageWriteGrants
     public static IReadOnlyList<string> TreeLockScopes(CapabilityPolicy policy, string directory)
         => LockOrder(CoveringScopes(policy, directory).Concat(Directories(policy)
             .Where(granted => CapabilityStorageRootRegistry.IsWithinOrEqual(granted, directory))
-            .Select(TryCanonicalize)
-            .OfType<string>()));
+            .Select(CanonicalizeOrKeep)));
 
     private static IEnumerable<string> CoveringScopes(CapabilityPolicy policy, string directory)
         => Directories(policy)
@@ -65,8 +64,9 @@ internal static class StorageWriteGrants
         return scopes.Distinct(comparer).OrderBy(static scope => scope.Length).ThenBy(static scope => scope, comparer).ToArray();
     }
 
-    // A missing directory or a link cannot be pinned, so no write below it can be in progress.
-    private static string? TryCanonicalize(string directory)
+    // A missing directory can be created while the caller waits for the other locks. It then has this path
+    // as its canonical path, because pinning rejects links.
+    private static string CanonicalizeOrKeep(string directory)
     {
         try
         {
@@ -74,7 +74,7 @@ internal static class StorageWriteGrants
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CapabilityStorageException)
         {
-            return null;
+            return directory;
         }
     }
 

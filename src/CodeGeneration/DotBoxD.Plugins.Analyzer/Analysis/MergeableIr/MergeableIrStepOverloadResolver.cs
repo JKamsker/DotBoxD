@@ -1,37 +1,36 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace DotBoxD.Plugins.Analyzer.Analysis.MergeableIr;
 
 internal static class MergeableIrStepOverloadResolver
 {
     /// <summary>
-    /// Lets the compiler bind <c>receiver.Method(step)</c>, the call that the interceptor emits, and checks
-    /// that it finds an accessible overload for <c>LoweredPipelineStep</c> with a compatible result.
+    /// Lets the compiler bind <c>receiver.Method(step)</c>, the call that the interceptor emits, and returns
+    /// the called overload if it is accessible, takes a <c>LoweredPipelineStep</c> and has a compatible result.
     /// </summary>
-    public static bool HasCompatibleOverload(
-        InvocationExpressionSyntax invocation,
-        IMethodSymbol original,
-        SemanticModel model)
+    public static IMethodSymbol? FindCompatibleOverload(IMethodSymbol original, SemanticModel model)
     {
         var compilation = model.Compilation;
-        var typeArguments = original.TypeArguments.Length == 0 ? "" : "<" + string.Join(", ", original.TypeArguments.Select(Name)) + ">";
+        var typeArguments = original.TypeArguments.Length == 0
+            ? string.Empty
+            : "<" + string.Join(", ", original.TypeArguments.Select(MergeableIrContractNames.TypeSource)) + ">";
         var call = SyntaxFactory.ParseExpression(
-            $"default({Name(original.ContainingType)})!.{original.Name}{typeArguments}" +
+            $"default({MergeableIrContractNames.TypeSource(original.ContainingType)})!.{original.Name}{typeArguments}" +
             $"(default({MergeableIrContractNames.GlobalLoweredPipelineStep})!)");
-        return model.GetSpeculativeSymbolInfo(
-                   invocation.SpanStart, call, SpeculativeBindingOption.BindAsExpression).Symbol is IMethodSymbol
-        {
-            MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters: { Length: 1 } parameters
-        } overload &&
-               IsLoweredPipelineStep(parameters[0].Type, compilation) &&
+
+        // The interceptor sees neither the caller's private members, so position 0 is outside every type, nor
+        // extensions that the caller's file imports, so the receiver type itself must have the overload.
+        var overload = model.GetSpeculativeSymbolInfo(0, call, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
+        return overload is { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 1 } &&
+               compilation.ClassifyCommonConversion(original.ContainingType, overload.ContainingType).IsImplicit &&
+               IsLoweredPipelineStep(overload.Parameters[0].Type, compilation) &&
                compilation.IsSymbolAccessibleWithin(overload, compilation.Assembly) &&
                !MergeableIrErrorObsoleteTypeValidator.IsErrorObsolete(overload, compilation) &&
-               compilation.ClassifyCommonConversion(overload.ReturnType, original.ReturnType).IsImplicit;
+               compilation.ClassifyCommonConversion(overload.ReturnType, original.ReturnType).IsImplicit
+            ? overload
+            : null;
     }
-
-    private static string Name(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
     private static bool IsLoweredPipelineStep(ITypeSymbol type, Compilation compilation)
         => compilation.GetTypeByMetadataName(MergeableIrContractNames.LoweredPipelineStep) is { } expected &&

@@ -17,7 +17,8 @@ internal static class MergeableIrErrorObsoleteTypeValidator
         return FindErrorObsoleteType(call.InputType, obsoleteAttribute)?.Name ??
                FindErrorObsoleteType(call.OutputType, obsoleteAttribute)?.Name ??
                FindErrorObsoleteType(call.Parameter.Type, obsoleteAttribute)?.Name ??
-               FindErrorObsoleteType(call.Method.ReturnType, obsoleteAttribute)?.Name;
+               FindErrorObsoleteType(call.Method.ReturnType, obsoleteAttribute)?.Name ??
+               FindErrorObsoleteType(call.Method.ContainingType, obsoleteAttribute)?.Name;
     }
 
     private static INamedTypeSymbol? FindErrorObsoleteType(

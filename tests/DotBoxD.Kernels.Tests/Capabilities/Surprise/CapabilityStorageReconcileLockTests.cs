@@ -83,6 +83,32 @@ public sealed class CapabilityStorageReconcileLockTests : IDisposable
     }
 
     [Fact]
+    public async Task ReconcileLocksANestedDirectoryThatIsCreatedWhileItWaits()
+    {
+        var nested = Path.Combine(_root.FullName, "nested");
+        var context = Context("reconcile.created",
+            new Grant("file.write", _root.FullName + "/*", ["write"]),
+            new Grant("file.write", nested + "/*", ["write"]));
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        Task<CapabilityStorageReconcileResult> reconcile;
+        using (await StorageWriteLocks.AcquireAsync([nested], default))
+        {
+            using (await StorageWriteLocks.AcquireAsync([_root.FullName], default))
+            {
+                reconcile = broker.ReconcileAsync(context).AsTask();
+                Directory.CreateDirectory(nested);
+                await CreateTemporaryAsync(nested);
+            }
+
+            await Task.WhenAny(reconcile, Task.Delay(200));
+            Assert.False(reconcile.IsCompleted);
+        }
+
+        Assert.Equal(1, (await reconcile).RemovedTemporaryFiles);
+    }
+
+    [Fact]
     public async Task ReconcileWaitsForAWriterThatOnlyHasTheNestedGrant()
     {
         var nested = _root.CreateSubdirectory("nested");
