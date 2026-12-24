@@ -45,6 +45,8 @@ public sealed class WorkerSupervisor
         var process = await _backend.LaunchAsync(request, profile, startup.Token).ConfigureAwait(false);
         try
         {
+            startup.Token.ThrowIfCancellationRequested();
+
             if (profile.RequireAuthenticatedIpc || request.Session is not null)
             {
                 await process.AuthenticateAsync(
@@ -73,11 +75,22 @@ public sealed class WorkerSupervisor
             if (previous is not null)
             {
                 await previous.DisposeAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                request.Session?.RevocationToken.ThrowIfCancellationRequested();
             }
         }
-        catch
+        catch (Exception startupFailure)
         {
-            await process.DisposeAsync().ConfigureAwait(false);
+            RemoveIfCurrent(request.Identity.Id, process);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception cleanupFailure) when (startupFailure is OperationCanceledException canceled)
+            {
+                throw new OperationCanceledException(canceled.Message, cleanupFailure, canceled.CancellationToken);
+            }
+
             throw;
         }
 
@@ -110,6 +123,12 @@ public sealed class WorkerSupervisor
             return null;
         }
 
+        RemoveIfCurrent(pluginId, process);
+        return null;
+    }
+
+    private void RemoveIfCurrent(string pluginId, WorkerProcess process)
+    {
         lock (_gate)
         {
             if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
@@ -117,8 +136,6 @@ public sealed class WorkerSupervisor
                 _workers.Remove(pluginId);
             }
         }
-
-        return null;
     }
 
     private async Task ObserveExitAsync(string pluginId, WorkerProcess process)
@@ -137,13 +154,7 @@ public sealed class WorkerSupervisor
         }
         finally
         {
-            lock (_gate)
-            {
-                if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
-                {
-                    _workers.Remove(pluginId);
-                }
-            }
+            RemoveIfCurrent(pluginId, process);
         }
     }
 
