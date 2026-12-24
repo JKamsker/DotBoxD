@@ -12,27 +12,9 @@ internal static class StorageReconciler
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!CapabilityAuthorizer.IsCurrent(context.Policy, context.Session))
-        {
-            throw CapabilityStorageRoots.NotAuthorized();
-        }
-
-        // Every root is authorized before the first one is changed.
-        var existing = StorageWriteGrants.Directories(context.Policy).Where(Directory.Exists).ToArray();
-        var roots = existing
-            .Where(root => CapabilityStorageRoots.IsWritable(context, root))
-            .ToArray();
-        if (existing.Length > 0 && roots.Length == 0)
-        {
-            throw CapabilityStorageRoots.NotAuthorized();
-        }
-
-        // Every outermost root is also claimed first. A nested root is only claimed if it is processed by itself.
-        foreach (var root in roots.Where(root => !Array.Exists(roots, outer => outer.Length < root.Length &&
-                     CapabilityStorageRootRegistry.IsWithinOrEqual(root, outer))))
-        {
-            _ = CapabilityStorageRoots.Claim(registry, context, root);
-        }
+        // Every root is authorized, and every outermost root claimed, before the first one is changed.
+        var roots = AuthorizedRoots(context);
+        ClaimOutermost(registry, context, roots);
 
         var result = new CapabilityStorageReconcileResult(0, 0, 0);
         var processed = new List<string>(roots.Length);
@@ -71,5 +53,28 @@ internal static class StorageReconciler
 
         // Without a measured root there is no usage to report; do not publish it as zero.
         return denied && processed.Count == 0 ? throw CapabilityStorageRoots.NotAuthorized() : result;
+    }
+
+    private static string[] AuthorizedRoots(CapabilityBrokerContext context)
+    {
+        if (!CapabilityAuthorizer.IsCurrent(context.Policy, context.Session))
+        {
+            throw CapabilityStorageRoots.NotAuthorized();
+        }
+
+        var existing = StorageWriteGrants.Directories(context.Policy).Where(Directory.Exists).ToArray();
+        var roots = existing.Where(root => CapabilityStorageRoots.IsWritable(context, root)).ToArray();
+        return existing.Length > 0 && roots.Length == 0 ? throw CapabilityStorageRoots.NotAuthorized() : roots;
+    }
+
+    // A nested root is only claimed when it is processed by itself, so its claim cannot outlive the outer one.
+    private static void ClaimOutermost(
+        CapabilityStorageRootRegistry registry, CapabilityBrokerContext context, string[] roots)
+    {
+        foreach (var root in roots.Where(root => !Array.Exists(roots, outer => outer.Length < root.Length &&
+                     CapabilityStorageRootRegistry.IsWithinOrEqual(root, outer))))
+        {
+            _ = CapabilityStorageRoots.Claim(registry, context, root);
+        }
     }
 }

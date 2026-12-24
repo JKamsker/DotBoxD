@@ -11,23 +11,17 @@ public static class WorkerIpcProtocol
 
     public const int DefaultMaxFrameBytes = 1_048_576;
 
-    public static async ValueTask WriteChallengeAsync(
+    public static ValueTask WriteChallengeAsync(
         Stream stream,
         WorkerIpcChallenge challenge,
         CancellationToken cancellationToken = default)
-    {
-        Validate(challenge);
-        await WriteAsync(stream, challenge, cancellationToken).ConfigureAwait(false);
-    }
+        => WriteAsync(stream, challenge, Validate, cancellationToken);
 
-    public static async ValueTask WriteProofAsync(
+    public static ValueTask WriteProofAsync(
         Stream stream,
         WorkerIpcProof proof,
         CancellationToken cancellationToken = default)
-    {
-        Validate(proof);
-        await WriteAsync(stream, proof, cancellationToken).ConfigureAwait(false);
-    }
+        => WriteAsync(stream, proof, Validate, cancellationToken);
 
     public static async ValueTask<WorkerIpcChallenge> ReadChallengeAsync(
         Stream stream,
@@ -49,8 +43,10 @@ public static class WorkerIpcProtocol
         return proof;
     }
 
-    private static async ValueTask WriteAsync<T>(Stream stream, T value, CancellationToken cancellationToken)
+    private static async ValueTask WriteAsync<T>(
+        Stream stream, T value, Action<T> validate, CancellationToken cancellationToken)
     {
+        validate(value);
         ArgumentNullException.ThrowIfNull(stream);
         var payload = JsonSerializer.SerializeToUtf8Bytes(value);
         if (payload.Length > DefaultMaxFrameBytes)

@@ -83,15 +83,10 @@ public sealed partial class RpcPeerOptions
         init => _requestTimeout = RpcPeerOptionGuards.RequireTimeout(value, nameof(RequestTimeout), "Request timeout");
     }
 
-    /// <summary>
-    /// Optional service provider for dispatcher factories that resolve dependencies.
-    /// </summary>
+    /// <summary>Optional service provider for dispatcher factories that resolve dependencies.</summary>
     public IServiceProvider? ServiceProvider { get; init; }
 
-    /// <summary>
-    /// Optional sink for inbound capability decisions. A sink that throws does not block dispatch: the event
-    /// is dropped and the failure is reported through <see cref="Diagnostics.RpcDiagnostics.Error"/>.
-    /// </summary>
+    /// <summary>Optional sink for capability decisions. Its failures are reported as diagnostics, not thrown.</summary>
     public ICapabilityAuditSink? CapabilityAudit { get; init; }
 
     /// <summary>
