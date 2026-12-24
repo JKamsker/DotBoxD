@@ -21,6 +21,7 @@ public sealed class CapabilityStorageBroker : IDisposable
     private readonly CapabilityStorageRootRegistry _roots;
     private readonly Dictionary<string, CapabilityUsage> _usage = new(StringComparer.Ordinal);
     private readonly object _usageGate = new();
+    private int _disposed;
 
     public CapabilityStorageBroker(ICapabilityAuditSink? defaultAudit)
         : this(defaultAudit, admission: null, roots: null)
@@ -43,6 +44,7 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     public ValueTask<byte[]> ReadAsync(CapabilityBrokerContext context, string path, CancellationToken cancellationToken)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return RunAsync(context, "file.read", cancellationToken, (operation, token) => ReadCoreAsync(context, path, operation, token));
@@ -50,6 +52,7 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     public async ValueTask WriteAsync(CapabilityBrokerContext context, string path, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         await RunAsync(context, "file.write", cancellationToken, async (operation, token) =>
@@ -67,6 +70,7 @@ public sealed class CapabilityStorageBroker : IDisposable
     public async ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
         CapabilityBrokerContext context, CancellationToken cancellationToken = default)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
         var result = new CapabilityStorageReconcileResult(0, 0, 0);
         var roots = CapabilityStorageRoots.GetWritableRoots(context.Policy);
@@ -135,9 +139,12 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     public void Dispose()
     {
-        lock (_usageGate)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            _usage.Clear();
+            lock (_usageGate)
+            {
+                _usage.Clear();
+            }
         }
     }
 
@@ -305,6 +312,9 @@ public sealed class CapabilityStorageBroker : IDisposable
             };
         }
     }
+
+    private void ThrowIfDisposed()
+        => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
     private static void TryDeleteTemporary(PinnedDirectory directory, Microsoft.Win32.SafeHandles.SafeFileHandle temporary, string name)
     {
