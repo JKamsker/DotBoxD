@@ -187,6 +187,7 @@ public long NetworkBytesRead => _networkBytesRead
 public long NetworkBytesWritten { get => _networkBytesWritten; init => _networkBytesWritten = RequireNonNegative(value, nameof(NetworkBytesWritten)); }
 public long NetworkBytesWritten => _networkBytesWritten
 public long PolicyVersion { get; init; }
+public long SequenceNumber { get => _sequenceNumber; init => _sequenceNumber = value; }
 public long StringBytes { get => _stringBytes; init => _stringBytes = RequireNonNegative(value, nameof(StringBytes)); }
 public long StringBytes { get; private set; }
 public long? Bytes { get => _bytes; init => _bytes = RequireNonNegative(value, nameof(Bytes)); }
