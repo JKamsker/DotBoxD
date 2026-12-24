@@ -61,7 +61,7 @@ internal static class CapabilityStorageQuota
         foreach (var grant in context.Policy.Grants)
         {
             var resource = CapabilityResourcePaths.Normalize(grant.Resource);
-            if (!string.Equals(grant.Id, "file.write", StringComparison.Ordinal) ||
+            if (!MatchesFileWriteCapability(grant.Id) ||
                 !resource.EndsWith("/*", StringComparison.Ordinal) ||
                 !grant.IsActive(now) ||
                 !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
@@ -81,6 +81,11 @@ internal static class CapabilityStorageQuota
 
         return (scope, isDirectoryGrant);
     }
+
+    private static bool MatchesFileWriteCapability(string grantId)
+        => string.Equals(grantId, "*", StringComparison.Ordinal) ||
+            string.Equals(grantId, "file.write", StringComparison.Ordinal) ||
+            grantId is "file.*" or "file/*";
 
     /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
     internal static (long Bytes, int Files, int Removed) Measure(
