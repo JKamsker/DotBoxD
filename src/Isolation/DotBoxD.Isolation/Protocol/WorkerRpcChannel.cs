@@ -14,13 +14,23 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     private readonly Queue<long> _received = new();
     private readonly CapabilitySession? _authenticatedSession;
 
+    /// <summary>Creates a channel that owns both streams. A failed construction disposes them.</summary>
     public WorkerRpcChannel(Stream input, Stream output,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
     {
-        ValidateLimits(maxFrameBytes, maxFramesPerSecond);
-        _maxFramesPerSecond = maxFramesPerSecond;
-        _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
-        _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
+        try
+        {
+            ValidateLimits(maxFrameBytes, maxFramesPerSecond);
+            _maxFramesPerSecond = maxFramesPerSecond;
+            _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
+            _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
+        }
+        catch
+        {
+            DisposeAfterValidationFailure(output);
+            DisposeAfterValidationFailure(input);
+            throw;
+        }
     }
 
     internal static void ValidateLimits(int maxFrameBytes, int maxFramesPerSecond)
@@ -40,7 +50,8 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     {
         if (authenticatedSession is null)
         {
-            DisposeAfterAuthenticationValidationFailure();
+            DisposeAfterValidationFailure(output);
+            DisposeAfterValidationFailure(input);
             throw new ArgumentNullException(nameof(authenticatedSession));
         }
 
@@ -105,11 +116,11 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         };
     }
 
-    private void DisposeAfterAuthenticationValidationFailure()
+    private static void DisposeAfterValidationFailure(Stream? stream)
     {
         try
         {
-            DisposeAsync().AsTask().GetAwaiter().GetResult();
+            stream?.Dispose();
         }
         catch
         {
