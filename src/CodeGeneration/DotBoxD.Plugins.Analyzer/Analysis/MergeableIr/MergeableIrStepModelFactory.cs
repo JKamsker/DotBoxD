@@ -157,19 +157,26 @@ internal static class MergeableIrStepModelFactory
         var location = model.GetInterceptableLocation(invocation, cancellationToken)
             ?? throw new NotSupportedException("the call site is not interceptable.");
         var method = call.Method;
-        var receiverType = ReceiverType(invocation, model, cancellationToken)
-            ?? throw new NotSupportedException("the marked method must be called on an instance receiver.");
+        if (ReceiverType(invocation, model, cancellationToken) is null)
+        {
+            throw new NotSupportedException("the marked method must be called on an instance receiver.");
+        }
+
+        var interceptorReceiverType = method.ContainingType;
         if (call.InterceptionKind == MergeableIrInterceptionKind.LoweredPipelineStepOverload &&
-            !HasStepOverload(receiverType, method, model.Compilation))
+            !MergeableIrStepOverloadResolver.HasCompatibleOverload(
+                interceptorReceiverType,
+                method,
+                model.Compilation))
         {
             throw new NotSupportedException(
-                $"receiver type '{receiverType.Name}' must expose a '{method.Name}(LoweredPipelineStep)' overload.");
+                $"receiver type '{interceptorReceiverType.Name}' must expose a compatible '{method.Name}(LoweredPipelineStep)' overload.");
         }
 
         return new MergeableIrStepInterception(
             location.GetInterceptsLocationAttributeSyntax(),
             generatedAttributeSource,
-            receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            interceptorReceiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             call.Parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             method.Name,
@@ -236,34 +243,6 @@ internal static class MergeableIrStepModelFactory
            model.GetTypeInfo(member.Expression, cancellationToken).Type is INamedTypeSymbol receiver
             ? receiver
             : null;
-
-    private static bool HasStepOverload(
-        INamedTypeSymbol receiverType,
-        IMethodSymbol original,
-        Compilation compilation)
-    {
-        for (INamedTypeSymbol? current = receiverType; current is not null; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers(original.Name).OfType<IMethodSymbol>())
-            {
-                if (SymbolEqualityComparer.Default.Equals(member, original) ||
-                    member.TypeParameters.Length != original.TypeParameters.Length ||
-                    member.Parameters.Length != 1 ||
-                    !IsLoweredPipelineStep(member.Parameters[0].Type, compilation))
-                {
-                    continue;
-                }
-
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsLoweredPipelineStep(ITypeSymbol type, Compilation compilation)
-        => compilation.GetTypeByMetadataName(MergeableIrContractNames.LoweredPipelineStep) is { } expected &&
-           SymbolEqualityComparer.Default.Equals(type, expected);
 
     private static string MethodTypeArguments(IMethodSymbol method)
     {
