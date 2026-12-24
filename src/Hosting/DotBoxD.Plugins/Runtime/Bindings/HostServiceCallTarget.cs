@@ -7,6 +7,7 @@ namespace DotBoxD.Hosting.Execution;
 internal sealed class HostServiceCallTarget
 {
     private static readonly ConditionalWeakTable<Type, Func<object?, CancellationToken, ValueTask<object?>>> ReturnReaders = new();
+    private static readonly object NoTypedInvoker = new();
     private static readonly MethodInfo ReadGenericTaskMethod =
         typeof(HostServiceCallTarget).GetMethod(nameof(ReadGenericTaskAsync), BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly MethodInfo ReadGenericValueTaskMethod =
@@ -15,6 +16,8 @@ internal sealed class HostServiceCallTarget
     private readonly Func<object?, object?[], object?> _invoke;
     private readonly Func<object?, CancellationToken, ValueTask<object?>> _readReturn;
     private readonly HostServiceCompletedInvoker? _invokeCompleted;
+    private readonly MethodInfo _method;
+    private object? _typedInvoker;
 
     public HostServiceCallTarget(MethodInfo method)
     {
@@ -31,6 +34,25 @@ internal sealed class HostServiceCallTarget
     public Type ReturnType { get; }
 
     public Type[] ParameterTypes { get; }
+
+    /// <summary>
+    /// A <see cref="HostServiceTypedInvoker1"/> or <see cref="HostServiceTypedInvoker2"/> that takes the sandbox
+    /// arguments directly, built on first use. Null when the method's parameters are not one or two plain scalars.
+    /// </summary>
+    public Delegate? TypedInvoker
+    {
+        get
+        {
+            var invoker = Volatile.Read(ref _typedInvoker);
+            if (invoker is null)
+            {
+                invoker = HostServiceTypedInvokerFactory.Create(_method) ?? NoTypedInvoker;
+                Volatile.Write(ref _typedInvoker, invoker);
+            }
+
+            return invoker as Delegate;
+        }
+    }
 
     public object? Invoke(object? target, object?[] arguments)
         => _invoke(target, arguments);

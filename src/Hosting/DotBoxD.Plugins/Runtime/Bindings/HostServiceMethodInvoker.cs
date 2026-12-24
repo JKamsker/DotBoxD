@@ -62,7 +62,7 @@ internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITw
         try
         {
             var startedAt = Begin(context, cancellationToken);
-            if (_callTarget.TypedInvoker is HostServiceCallTarget.TypedCompletedInvoker1 typed)
+            if (_callTarget.TypedInvoker is HostServiceTypedInvoker1 typed)
             {
                 var completed = typed(_target, arg0, out var result);
                 return Finish(context, completed, result, FirstArgument(arg0), startedAt, cancellationToken);
@@ -92,7 +92,7 @@ internal sealed class HostServiceMethodInvoker : IOneArgumentBindingInvoker, ITw
         try
         {
             var startedAt = Begin(context, cancellationToken);
-            if (_callTarget.TypedInvoker is HostServiceCallTarget.TypedCompletedInvoker2 typed)
+            if (_callTarget.TypedInvoker is HostServiceTypedInvoker2 typed)
             {
                 var completed = typed(_target, arg0, arg1, out var result);
                 return Finish(context, completed, result, FirstArgument(arg0), startedAt, cancellationToken);

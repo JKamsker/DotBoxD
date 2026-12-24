@@ -1,8 +1,6 @@
 namespace DotBoxD.Kernels.Verifier;
 
 using System.Collections.Frozen;
-using System.Security.Cryptography;
-using System.Text;
 using DotBoxD.Kernels.Verifier.Generated;
 using static DotBoxD.Kernels.Verifier.VerificationPolicyDefaults;
 using static DotBoxD.Kernels.Verifier.VerifierTypeNames;
@@ -246,7 +244,7 @@ public sealed record VerificationPolicy(
     }
 
     public string AllowlistHash
-        => _allowlistHash ??= Hash(
+        => _allowlistHash ??= VerificationPolicyHash.Compute(
             "allowlist",
             AllowedAssemblies
                 .Concat(AllowedAssemblyIdentities)
@@ -255,7 +253,7 @@ public sealed record VerificationPolicy(
                 .Concat(ForbiddenTypePrefixes));
 
     public string RuntimeFacadeHash
-        => _runtimeFacadeHash ??= Hash(
+        => _runtimeFacadeHash ??= VerificationPolicyHash.Compute(
             "runtime-facade",
             AllowedMembers
                 .Where(m => m.StartsWith($"{CompiledRuntimeName}.", StringComparison.Ordinal))
@@ -265,24 +263,6 @@ public sealed record VerificationPolicy(
     {
         _allowlistHash = null;
         _runtimeFacadeHash = null;
-    }
-
-    private static string Hash(string prefix, IEnumerable<string> values)
-    {
-        var builder = new StringBuilder();
-        AppendHashPart(builder, prefix);
-        foreach (var value in values.Order(StringComparer.Ordinal))
-        {
-            AppendHashPart(builder, value);
-        }
-
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()))).ToLowerInvariant();
-    }
-
-    private static void AppendHashPart(StringBuilder builder, string value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-        builder.Append(value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(value);
     }
 
     private static IReadOnlySet<string> Freeze(IEnumerable<string> values, string parameterName)

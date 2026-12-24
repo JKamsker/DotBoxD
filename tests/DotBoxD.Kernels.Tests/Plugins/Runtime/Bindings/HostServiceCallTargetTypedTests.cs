@@ -25,9 +25,9 @@ public sealed class HostServiceCallTargetTypedTests
     {
         var service = new Service();
 
-        var echo = (HostServiceCallTarget.TypedCompletedInvoker1)Target(nameof(Service.Echo)).TypedInvoker!;
-        var offset = (HostServiceCallTarget.TypedCompletedInvoker2)Target(nameof(Service.Offset)).TypedInvoker!;
-        var mix = (HostServiceCallTarget.TypedCompletedInvoker2)Target(nameof(Service.Mix)).TypedInvoker!;
+        var echo = (HostServiceTypedInvoker1)Target(nameof(Service.Echo)).TypedInvoker!;
+        var offset = (HostServiceTypedInvoker2)Target(nameof(Service.Offset)).TypedInvoker!;
+        var mix = (HostServiceTypedInvoker2)Target(nameof(Service.Mix)).TypedInvoker!;
 
         Assert.True(echo(service, SandboxValue.FromString("dot-3"), out var echoed));
         Assert.Equal("dot-3", echoed);
@@ -42,7 +42,7 @@ public sealed class HostServiceCallTargetTypedTests
     [Fact]
     public void A_mismatched_argument_fails_like_the_general_marshaller()
     {
-        var echo = (HostServiceCallTarget.TypedCompletedInvoker1)Target(nameof(Service.Echo)).TypedInvoker!;
+        var echo = (HostServiceTypedInvoker1)Target(nameof(Service.Echo)).TypedInvoker!;
         var value = SandboxValue.FromInt32(1);
 
         var expected = Record.Exception(() => KernelRpcMarshaller.FromSandboxValue(value, typeof(string)));
@@ -58,7 +58,7 @@ public sealed class HostServiceCallTargetTypedTests
     {
         var service = new Service();
         var target = Target(nameof(Service.Pending));
-        var pending = (HostServiceCallTarget.TypedCompletedInvoker1)target.TypedInvoker!;
+        var pending = (HostServiceTypedInvoker1)target.TypedInvoker!;
 
         Assert.False(pending(service, SandboxValue.FromInt32(2), out var raw));
         var read = target.ReadReturnAsync(raw, CancellationToken.None);
