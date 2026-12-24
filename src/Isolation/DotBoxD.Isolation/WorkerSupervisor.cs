@@ -170,10 +170,20 @@ public sealed class WorkerSupervisor
             _workers.Clear();
         }
 
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? firstFailure = null;
         foreach (var process in processes)
         {
-            await process.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                firstFailure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+            }
         }
+
+        firstFailure?.Throw();
     }
 
     private static void ValidateSessionBinding(WorkerLaunchRequest request, IsolationProfile profile)
