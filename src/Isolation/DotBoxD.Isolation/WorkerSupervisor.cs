@@ -64,6 +64,9 @@ public sealed class WorkerSupervisor
             WorkerProcess? previous = null;
             lock (_gate)
             {
+                // Replacing the previous worker is the commit point. A later cancellation keeps the new worker,
+                // because the previous one cannot be restored; revocation still terminates it.
+                startup.Token.ThrowIfCancellationRequested();
                 if (_workers.TryGetValue(request.Identity.Id, out previous))
                 {
                     previous.KillTree();
@@ -78,7 +81,6 @@ public sealed class WorkerSupervisor
             if (previous is not null)
             {
                 await previous.DisposeAsync().ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
                 request.Session?.RevocationToken.ThrowIfCancellationRequested();
             }
         }

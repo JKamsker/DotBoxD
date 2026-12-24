@@ -188,7 +188,8 @@ A crash can leave a temporary file. Quota scans include it until the host calls
 `CapabilityStorageBroker.ReconcileAsync` or `CapabilityBroker.ReconcileStorageAsync`. These remove
 temporary files from the policy's writable roots under each root's writer lock and recompute
 stored usage. A reconciliation uses one operation slot, is bounded by the operation timeout and is
-audited as `file.reconcile`. It skips roots whose write grant expired and is denied when none is left. Delete retired data according to host retention policy. Binary streaming,
+audited as `file.reconcile`. It skips roots whose write grant already expired. It is denied when
+none is left or when a grant expires during the call, because its result would be incomplete. Delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
 
 The audit buffer drops its oldest entry at capacity and bounds its diagnostic text fields.

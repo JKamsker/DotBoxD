@@ -1,6 +1,7 @@
 using DotBoxD.Capabilities;
 using DotBoxD.Hosting.Capabilities;
 using DotBoxD.Hosting.Capabilities.Storage;
+using DotBoxD.Kernels.Runtime.PinnedFiles;
 using Grant = DotBoxD.Capabilities.CapabilityGrant;
 using Request = DotBoxD.Capabilities.CapabilityRequest;
 using SharedPolicy = DotBoxD.Capabilities.CapabilityPolicy;
@@ -44,14 +45,15 @@ public sealed class CapabilityStorageReconcileLockTests : IDisposable
         var nestedTemporary = await CreateTemporaryAsync(nested.FullName);
         using var broker = new CapabilityStorageBroker(null, null, _roots);
 
-        Task<CapabilityStorageReconcileResult> reconcile;
+        Task reconcile;
         using (await StorageWriteLocks.AcquireAsync([_root.FullName], default))
         {
             reconcile = broker.ReconcileAsync(context).AsTask();
             await Task.Delay(expiresAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100));
         }
 
-        Assert.Equal(new CapabilityStorageReconcileResult(1, 0, 0), await reconcile);
+        // The outer root was not cleaned, so the incomplete result is not reported as a success.
+        await Assert.ThrowsAsync<CapabilityStorageException>(() => reconcile);
         Assert.True(File.Exists(outerTemporary));
         Assert.False(File.Exists(nestedTemporary));
     }
@@ -78,6 +80,35 @@ public sealed class CapabilityStorageReconcileLockTests : IDisposable
         }
 
         await operation;
+    }
+
+    [Fact]
+    public async Task ReconcileAuthorizesEveryDeletion()
+    {
+        await CreateTemporaryAsync(_root.FullName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(_root.FullName, CapabilityStoragePathResolver.TemporaryPrefix + "crash2"), [1]);
+        using var scope = PinnedDirectory.Pin(_root.FullName);
+        var authorized = 0;
+
+        Assert.Throws<CapabilityStorageException>(() => CapabilityStorageQuota.Measure(scope, int.MaxValue, default,
+            () => _ = authorized++ == 0 ? 0 : throw CapabilityStorageRoots.NotAuthorized()));
+
+        Assert.Single(_root.GetFiles());
+    }
+
+    [Fact]
+    public async Task AFileThatIsAlsoGrantedAsADirectoryUsesItsContainingDirectory()
+    {
+        var file = Path.Combine(_root.FullName, "item");
+        var context = Context("reconcile.file", new Grant("file.write", file, ["write"]),
+            new Grant("file.write", file + "/*", ["write"]));
+        using var broker = new CapabilityStorageBroker(null, null, _roots);
+
+        await broker.WriteAsync(context, file, "a"u8.ToArray(), default);
+        await broker.WriteAsync(context, file, "b"u8.ToArray(), default);
+
+        Assert.Equal("b", await File.ReadAllTextAsync(file));
     }
 
     [Fact]

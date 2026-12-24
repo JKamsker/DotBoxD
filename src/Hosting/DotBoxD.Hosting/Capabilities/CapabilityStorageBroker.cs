@@ -62,8 +62,9 @@ public sealed class CapabilityStorageBroker : IDisposable
     /// the context's policy and recomputes stored usage. Each root is processed under its writer lock,
     /// so no write is in flight there in this process. Only one broker process may own a root.
     /// Like a read or write, it uses one operation slot, is bounded by the operation timeout and is audited
-    /// (as <c>file.reconcile</c>). Roots whose write grant expired are skipped; if none is left, it is denied.
-    /// A timeout can end it after some files were removed; calling it again continues.
+    /// (as <c>file.reconcile</c>). Roots whose write grant expired before the call are skipped; if none is
+    /// left, or a grant expires during the call, it is denied. A denial or timeout can follow after some
+    /// files were removed; calling it again continues.
     /// </summary>
     public async ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
         CapabilityBrokerContext context, CancellationToken cancellationToken = default)
@@ -150,13 +151,13 @@ public sealed class CapabilityStorageBroker : IDisposable
 
         operation.Admit();
         var claimedRoot = CapabilityStorageRoots.ClaimGrantRoot(_roots, context, resolved);
-        var lockKeys = StorageWriteGrants.LockScopes(context.Policy, resolved.FullPath, resolved.Directory);
+        var lockKeys = StorageWriteGrants.LockScopes(context.Policy, resolved.Directory);
         using (await StorageWriteLocks.AcquireAsync(lockKeys, token).ConfigureAwait(false))
         {
             // Expiry and revocation are checked again after the lock wait, immediately before use.
             resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
             // Only active grants define the quota, so files beneath an expired broader grant are not charged.
-            var activeRoot = StorageWriteGrants.Outermost(context.Policy, resolved.FullPath, DateTimeOffset.UtcNow);
+            var activeRoot = StorageWriteGrants.Outermost(context.Policy, resolved.Directory, DateTimeOffset.UtcNow);
             var scopeKey = activeRoot is null
                 ? CapabilityStorageRoots.Canonicalize(resolved.Directory)
                 : CapabilityStorageRoots.Claim(_roots, context, activeRoot);

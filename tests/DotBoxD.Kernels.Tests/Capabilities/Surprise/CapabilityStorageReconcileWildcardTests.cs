@@ -70,7 +70,7 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
                 new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
             ]);
 
-        var scopes = StorageWriteGrants.LockScopes(policy, Path.Combine(nested.FullName, "file.txt"), nested.FullName);
+        var scopes = StorageWriteGrants.LockScopes(policy, nested.FullName);
 
         Assert.Equal([_root.FullName, nested.FullName], scopes);
     }
@@ -133,7 +133,7 @@ public sealed class CapabilityStorageReconcileWildcardTests : IDisposable
                 new SharedCapabilityGrant("file.write", nested.FullName + "/*", ["write"])
             ]);
 
-        var scopes = StorageWriteGrants.LockScopes(policy, nested.FullName, nested.FullName);
+        var scopes = StorageWriteGrants.LockScopes(policy, nested.FullName);
 
         Assert.Equal([_root.FullName, nested.FullName], scopes);
     }

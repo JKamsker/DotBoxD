@@ -26,32 +26,27 @@ internal static class StorageWriteGrants
             .OrderBy(static directory => directory.Length)
             .ToArray();
 
-    /// <summary>Returns the outermost granted directory that contains <paramref name="path"/>, if any.</summary>
-    public static string? Outermost(CapabilityPolicy policy, string path, DateTimeOffset? activeAt = null)
+    /// <summary>
+    /// Returns the outermost granted directory that is or contains <paramref name="directory"/>, if any.
+    /// Pass a file's directory, not the file: a grant for the entries below a path does not cover the path itself.
+    /// </summary>
+    public static string? Outermost(CapabilityPolicy policy, string directory, DateTimeOffset? activeAt = null)
         => Directories(policy, activeAt)
-            .FirstOrDefault(directory => CapabilityStorageRootRegistry.IsWithinOrEqual(path, directory));
+            .FirstOrDefault(granted => CapabilityStorageRootRegistry.IsWithinOrEqual(directory, granted));
 
     /// <summary>
-    /// Returns the canonical directories to lock for a directory or file, outermost first. They include
+    /// Returns the canonical directories to lock for a changed directory, outermost first. They include
     /// expired grants, so the locks do not change when a grant expires while an operation holds them.
+    /// They always include the directory itself, which is the quota scope without an active directory grant.
     /// </summary>
-    /// <param name="policy">Policy whose grants are inspected.</param>
-    /// <param name="path">Directory or file that is changed.</param>
-    /// <param name="fallback">Directory to lock when no active directory grant covers the path.</param>
-    public static IReadOnlyList<string> LockScopes(CapabilityPolicy policy, string path, string fallback)
-    {
-        var scopes = Directories(policy)
-            .Where(directory => CapabilityStorageRootRegistry.IsWithinOrEqual(path, directory));
-        if (Outermost(policy, path, DateTimeOffset.UtcNow) is null)
-        {
-            scopes = scopes.Append(fallback);
-        }
-
-        return scopes.Select(CapabilityStorageRoots.Canonicalize)
+    public static IReadOnlyList<string> LockScopes(CapabilityPolicy policy, string directory)
+        => Directories(policy)
+            .Where(granted => CapabilityStorageRootRegistry.IsWithinOrEqual(directory, granted))
+            .Append(directory)
+            .Select(CapabilityStorageRoots.Canonicalize)
             .Distinct(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison))
             .OrderBy(static scope => scope.Length)
             .ToArray();
-    }
 
     /// <summary>
     /// Returns the directory of a <c>/*</c> resource. Relative, UNC and non-canonical directories can

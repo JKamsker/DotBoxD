@@ -29,7 +29,7 @@ internal static class StorageReconciler
                 continue;
             }
 
-            var lockKeys = StorageWriteGrants.LockScopes(context.Policy, root, root);
+            var lockKeys = StorageWriteGrants.LockScopes(context.Policy, root);
             using (await StorageWriteLocks.AcquireAsync(lockKeys, cancellationToken).ConfigureAwait(false))
             {
                 // The grant may expire or be revoked while another operation holds the lock.
@@ -42,7 +42,7 @@ internal static class StorageReconciler
                 var canonical = CapabilityStorageRoots.Claim(registry, context, root);
                 using var scope = PinnedDirectory.Pin(root);
                 CapabilityStorageRoots.EnsureSameRoot(scope, canonical);
-                var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
+                var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, () => EnsureWritable(context, root));
                 result = new CapabilityStorageReconcileResult(
                     checked(result.RemovedTemporaryFiles + measured.Removed),
                     checked(result.StoredBytes + measured.Bytes),
@@ -51,8 +51,16 @@ internal static class StorageReconciler
             }
         }
 
-        // Without a measured root there is no usage to report; do not publish it as zero.
-        return denied && processed.Count == 0 ? throw CapabilityStorageRoots.NotAuthorized() : result;
+        // A root that lost its grant while waiting was neither cleaned nor measured, so the result is incomplete.
+        return denied ? throw CapabilityStorageRoots.NotAuthorized() : result;
+    }
+
+    private static void EnsureWritable(CapabilityBrokerContext context, string root)
+    {
+        if (!CapabilityStorageRoots.IsWritable(context, root))
+        {
+            throw CapabilityStorageRoots.NotAuthorized();
+        }
     }
 
     private static string[] AuthorizedRoots(CapabilityBrokerContext context)

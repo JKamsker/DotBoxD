@@ -37,7 +37,7 @@ public sealed class WorkerSupervisorStartupCancellationSurpriseTests
     }
 
     [Fact]
-    public async Task StartAsyncRejectsReplacementWhenCanceledWhileDisposingThePreviousWorker()
+    public async Task StartAsyncKeepsTheReplacementWhenCanceledAfterThePreviousWorkerWasStopped()
     {
         using var callerCancellation = new CancellationTokenSource();
         var backend = new ReplacementBackend(callerCancellation);
@@ -49,12 +49,12 @@ public sealed class WorkerSupervisorStartupCancellationSurpriseTests
         try
         {
             await supervisor.StartAsync(request, profile);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                supervisor.StartAsync(request, profile, callerCancellation.Token).AsTask());
+            var replacement = await supervisor.StartAsync(request, profile, callerCancellation.Token);
 
-            Assert.Equal(2, backend.Launched.Count);
-            await Assert.ThrowsAsync<ObjectDisposedException>(() => backend.Launched[1].WaitForExitAsync().AsTask());
-            Assert.Null(supervisor.GetUsage(identity.Id));
+            Assert.True(callerCancellation.IsCancellationRequested);
+            Assert.Same(backend.Launched[1], replacement);
+            Assert.False(replacement.HasExited);
+            Assert.NotNull(supervisor.GetUsage(identity.Id));
         }
         finally
         {

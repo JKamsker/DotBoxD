@@ -23,7 +23,7 @@ internal static class CapabilityStorageQuota
         int incomingBytes,
         CancellationToken cancellationToken)
     {
-        var stored = Measure(scope, context.Limits.MaxStoredFiles, cancellationToken, removeTemporaries: false);
+        var stored = Measure(scope, context.Limits.MaxStoredFiles, cancellationToken);
         var existing = target.Stat(leaf);
         if (existing.Kind is PinnedEntryKind.Directory or PinnedEntryKind.Other)
         {
@@ -50,9 +50,12 @@ internal static class CapabilityStorageQuota
         return (nextBytes, stored.Files + (exists ? 0 : 1));
     }
 
-    /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
+    /// <summary>
+    /// Counts regular files and bytes. With <paramref name="authorizeRemoval"/>, which runs before each
+    /// deletion, stale temporary files are removed instead of counted.
+    /// </summary>
     internal static (long Bytes, int Files, int Removed) Measure(
-        PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
+        PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, Action? authorizeRemoval = null)
     {
         long bytes = 0;
         var files = 0;
@@ -82,16 +85,17 @@ internal static class CapabilityStorageQuota
                     continue;
                 }
 
-                if (removeTemporaries && entry.Kind == PinnedEntryKind.File &&
+                if (authorizeRemoval is not null && entry.Kind == PinnedEntryKind.File &&
                     entry.Name.StartsWith(CapabilityStoragePathResolver.TemporaryPrefix, StringComparison.Ordinal))
                 {
+                    authorizeRemoval();
                     directory.DeleteFile(entry.Name);
                     removed++;
                     continue;
                 }
 
                 files++;
-                if (!removeTemporaries && files > maxFiles)
+                if (authorizeRemoval is null && files > maxFiles)
                 {
                     throw new CapabilityStorageException("Storage file-count quota was exceeded.");
                 }
