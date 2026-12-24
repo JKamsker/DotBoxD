@@ -59,12 +59,6 @@ internal static class LoweredPipelineCompositionValidator
                 $"step {index} has unsupported kind '{step.Kind}'; only Filter and Projection compose.");
         }
 
-        if (step.Prefix.Count != 0)
-        {
-            throw new NotSupportedException(
-                $"step {index} carries prefix statements, which the composer does not yet support.");
-        }
-
         if (!string.Equals(step.InputType, currentTag, StringComparison.Ordinal))
         {
             throw new ArgumentException(

@@ -10,23 +10,17 @@ internal static class HookChainStageIrOutputFactory
 {
     private static ITypeSymbol OutputType(
         HookChainStage stage,
+        ITypeSymbol inputType,
         SemanticModel model,
         CancellationToken cancellationToken)
-    {
-        if (stage.Lambda.ExpressionBody is not { } body)
-        {
-            throw new NotSupportedException();
-        }
-
-        var typeInfo = model.GetTypeInfo(body, cancellationToken);
-        var type = typeInfo.ConvertedType ?? typeInfo.Type;
-        return type is { TypeKind: not TypeKind.Error }
+        => HookChainStageBody.ProjectedType(stage, inputType, model, cancellationToken)
+            is { TypeKind: not TypeKind.Error } type
             ? type
             : throw new NotSupportedException("the projection output type could not be resolved.");
-    }
 
     internal static bool TryOutputType(
         HookChainStage stage,
+        ITypeSymbol inputType,
         SemanticModel model,
         CancellationToken cancellationToken,
         out ITypeSymbol outputType)
@@ -34,7 +28,7 @@ internal static class HookChainStageIrOutputFactory
         outputType = null!;
         try
         {
-            outputType = OutputType(stage, model, cancellationToken);
+            outputType = OutputType(stage, inputType, model, cancellationToken);
             return true;
         }
         catch (NotSupportedException)
@@ -45,6 +39,7 @@ internal static class HookChainStageIrOutputFactory
 
     internal static HookChainStageOutputShape OutputShape(
         HookChainStage stage,
+        ITypeSymbol inputType,
         DotBoxDExpressionModel value,
         SemanticModel model,
         CancellationToken cancellationToken)
@@ -57,7 +52,7 @@ internal static class HookChainStageIrOutputFactory
                 boolType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
         }
 
-        if (TryOutputType(stage, model, cancellationToken, out var outputType))
+        if (TryOutputType(stage, inputType, model, cancellationToken, out var outputType))
         {
             return new HookChainStageOutputShape(
                 SandboxTypeSourceEmitter.ManifestTag(outputType),

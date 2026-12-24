@@ -33,13 +33,7 @@ internal static partial class HookChainModelFactory
                 continue;
             }
 
-            if (stage.Lambda.ExpressionBody is not { } body)
-            {
-                return null;
-            }
-
-            var typeInfo = model.GetTypeInfo(body, cancellationToken);
-            var type = typeInfo.ConvertedType ?? typeInfo.Type;
+            var type = HookChainStageBody.ProjectedType(stage, projected, model, cancellationToken);
             if (type is null || type.TypeKind == TypeKind.Error)
             {
                 return null;
@@ -187,6 +181,16 @@ internal static partial class HookChainModelFactory
         {
             if (!stage.IsSelect)
             {
+                continue;
+            }
+
+            if (HookChainStageBody.NeedsStatements(stage.Lambda, model, cancellationToken))
+            {
+                projectedType = HookChainStageBody.ProjectedType(
+                    stage, projectedType ?? eventType, model, cancellationToken)!;
+                projected = DotBoxDStatementBodyModelFactory.Variable(
+                    string.Empty, Rpc.SandboxTypeSourceEmitter.ManifestTag(projectedType));
+                terminalElementTypeFullName = projectedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 continue;
             }
 

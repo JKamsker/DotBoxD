@@ -12,7 +12,6 @@ namespace DotBoxD.Abstractions;
 /// </summary>
 public static class LoweredPipelineComposer
 {
-    private const string CurrentPlaceholder = "$dotboxd.current";
     private const string CurrentVariablePrefix = "current";
     private const string RequiredCapabilitiesMetadataKey = "dotboxd.requiredCapabilities";
     private const string EffectsMetadataKey = "dotboxd.effects";
@@ -68,7 +67,7 @@ public static class LoweredPipelineComposer
         for (var i = 0; i <= lastFilter; i++)
         {
             var step = steps[i];
-            var value = Rewrite(step.Value, current);
+            var value = LoweredPipelineStepRewriter.AppendTo(body, step, i, current);
             if (step.Kind == LoweredPipelineStepKind.Filter)
             {
                 body.Add(new IfStatement(
@@ -109,14 +108,14 @@ public static class LoweredPipelineComposer
     {
         var body = new List<Statement>();
         var current = InitialVariable();
-        foreach (var step in steps)
+        for (var i = 0; i < steps.Count; i++)
         {
-            if (step.Kind != LoweredPipelineStepKind.Projection)
+            if (steps[i].Kind != LoweredPipelineStepKind.Projection)
             {
                 continue;
             }
 
-            var value = Rewrite(step.Value, current);
+            var value = LoweredPipelineStepRewriter.AppendTo(body, steps[i], i, current);
             current = NextVariable(current);
             body.Add(new AssignmentStatement(current, value, Span));
         }
@@ -139,35 +138,6 @@ public static class LoweredPipelineComposer
         => CurrentVariablePrefix + (int.Parse(current[CurrentVariablePrefix.Length..], System.Globalization.CultureInfo.InvariantCulture) + 1);
 
     private static LiteralExpression Bool(bool value) => new(SandboxValue.FromBool(value), Span);
-
-    // Rewrites the fragment's $dotboxd.current placeholder to the scoped running-value variable.
-    private static Expression Rewrite(Expression expression, string current)
-        => expression switch
-        {
-            VariableExpression { Name: CurrentPlaceholder } variable => new VariableExpression(current, variable.Span),
-            VariableExpression variable => throw new NotSupportedException(
-                $"a fragment expression may only reference the '{CurrentPlaceholder}' placeholder, not the " +
-                $"variable '{variable.Name}' (which could collide with the composer's reserved running-value slots)."),
-            LiteralExpression => expression,
-            UnaryExpression unary => new UnaryExpression(unary.Operator, Rewrite(unary.Operand, current), unary.Span),
-            BinaryExpression binary => new BinaryExpression(
-                Rewrite(binary.Left, current), binary.Operator, Rewrite(binary.Right, current), binary.Span),
-            CallExpression call => new CallExpression(
-                call.Name, RewriteAll(call.Arguments, current), call.GenericType, call.Span),
-            _ => throw new NotSupportedException(
-                $"the composer cannot rewrite a '{expression.GetType().Name}' fragment expression.")
-        };
-
-    private static IReadOnlyList<Expression> RewriteAll(IReadOnlyList<Expression> expressions, string current)
-    {
-        var rewritten = new Expression[expressions.Count];
-        for (var i = 0; i < expressions.Count; i++)
-        {
-            rewritten[i] = Rewrite(expressions[i], current);
-        }
-
-        return rewritten;
-    }
 
     private static IReadOnlyDictionary<string, string> BuildMetadata(IReadOnlyList<LoweredPipelineStep> steps)
     {
