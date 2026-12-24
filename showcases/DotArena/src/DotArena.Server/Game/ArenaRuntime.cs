@@ -39,7 +39,10 @@ public sealed class ArenaRuntime : IAsyncDisposable
         Limits = new ArenaLimits();
         var perkRules = new PerkHookRules(Perks, Metrics, Limits.PerkTickBudget);
         World = new ArenaWorld(config, perkRules);
-        Bots = new BotDirector(World, Gate, Metrics, plugins.SelectMany(p => p.Behaviors.Select(b => KeyValuePair.Create(b, p.Name))));
+        Bots = new BotDirector(World, Gate, Metrics, plugins.SelectMany(p => p.Behaviors.Select(b => KeyValuePair.Create(b, p.Name))))
+        {
+            WorkerPing = options.SimulatedPing
+        };
         foreach (var (behavior, count) in options.Bots)
         {
             Bots.SetDesired(behavior, count);

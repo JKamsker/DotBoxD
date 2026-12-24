@@ -1,6 +1,9 @@
 using DotArena.Contracts;
 using DotArena.Contracts.Ipc;
 using DotArena.Plugins.Bots.Sensing;
+using DotArena.Server.Game;
+using DotArena.Server.Operator;
+using DotArena.Server.Plugins.State;
 
 namespace DotArena.Tests.Server.Bots;
 
@@ -40,6 +43,52 @@ public sealed class SensorsTests
         Assert.Equal(2 * (2 + 3), simple.RoundTrips);
         Assert.Equal((2 * 2) + 4, tuned.RoundTrips);
         Assert.Equal(1, batched.RoundTrips);
+    }
+
+    [Fact]
+    public async Task Calls_over_the_limit_wait_for_a_free_place()
+    {
+        var limit = new CallLimit(2);
+        var running = 0;
+        var most = 0;
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => limit.RunAsync(async () =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref running));
+            await Task.Delay(5);
+            Interlocked.Decrement(ref running);
+            return i;
+        })));
+
+        Assert.Equal(Enumerable.Range(0, 20), answers);
+        Assert.Equal(2, most);
+    }
+
+    [Fact]
+    public void Comparison_gets_more_time_over_a_slow_link()
+    {
+        static TimeSpan TimeAt(int pingMs) => new BotDirector(null!, new SimulationGate(), new ArenaMetrics())
+        {
+            WorkerPing = TimeSpan.FromMilliseconds(pingMs)
+        }.ComparisonTime;
+
+        Assert.Equal(TimeSpan.FromSeconds(30), TimeAt(0));
+        // Eleven passes with at least seven round trips each.
+        Assert.True(TimeAt(200) >= TimeSpan.FromSeconds(30 + (0.2 * 11 * 7)));
+    }
+
+    [Fact]
+    public async Task Comparison_results_that_arrive_after_the_pause_do_not_count()
+    {
+        var fixture = await ServerFixture.CreateAsync(("a", 100, 100, 100));
+        fixture.Bots.RegisterBehaviors("bots", ["hunter"]);
+        var reports = SensingModes.All.Select(mode => new SensingReport(mode, 1, 1, 1, 1, 1, 1)).ToArray();
+        var id = fixture.Bots.RequestComparison();
+        fixture.Gate.Resume();
+
+        fixture.Bots.CompleteComparison("bots", id, reports);
+
+        Assert.StartsWith("failed", fixture.Metrics.LastComparison!.Status, StringComparison.Ordinal);
     }
 
     [Fact]

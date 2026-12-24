@@ -70,7 +70,8 @@ test matrix.
 
 **Package validation** - after build/test and gates pass, CI packs every product package, runs
 `check-package-metadata.ps1`, runs the package consumer smoke test, and uploads the package artifact.
-Pushes to `main` in `JKamsker/DotBoxD` then publish `0.1.0-ci.<run>` prerelease packages to NuGet.org.
+When that run is a push to `main` in `JKamsker/DotBoxD`, `release.yml` then publishes its
+`0.1.0-ci.<run>` prerelease packages to NuGet.org through trusted publishing (no stored API key).
 
 Coverage floors and current baselines are documented in [`.config/code-enforcer/README.md`](.config/code-enforcer/README.md).
 

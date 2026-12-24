@@ -15,12 +15,17 @@ internal sealed class SimulatedLink : IRpcChannel
     // A full link makes the sender wait, as the pipe itself does.
     private const int MaxFramesInFlight = 4_096;
 
+    // The host paces a worker by when it takes frames from this link, so what the link holds needs its own limit.
+    internal const long MaxBytesToHost = 16 * 1024 * 1024;
+
     private readonly IRpcChannel _inner;
     private readonly TimeSpan _oneWay;
     private readonly CancellationTokenSource _closed = new();
     private readonly Channel<(long Sent, byte[] Frame)> _toWorker = Channel.CreateBounded<(long, byte[])>(MaxFramesInFlight);
     private readonly Channel<(long Sent, Payload Frame)> _toHost = Channel.CreateBounded<(long, Payload)>(MaxFramesInFlight);
+    private readonly SemaphoreSlim _bytesArrived = new(0);
     private readonly Task _pumps;
+    private long _bytesToHost;
     private int _disposed;
 
     public SimulatedLink(IRpcChannel inner, TimeSpan ping)
@@ -51,7 +56,18 @@ internal sealed class SimulatedLink : IRpcChannel
 
         // The frame stays queued while it travels, so a cancelled receive loses nothing.
         await ArriveAsync(next.Sent, ct).ConfigureAwait(false);
-        return _toHost.Reader.TryRead(out var arrived) ? arrived.Frame : Payload.Empty;
+        if (!_toHost.Reader.TryRead(out var arrived))
+        {
+            return Payload.Empty;
+        }
+
+        var left = Interlocked.Add(ref _bytesToHost, -arrived.Frame.Length);
+        if (left < MaxBytesToHost && left + arrived.Frame.Length >= MaxBytesToHost)
+        {
+            _bytesArrived.Release();
+        }
+
+        return arrived.Frame;
     }
 
     public async ValueTask DisposeAsync()
@@ -87,8 +103,11 @@ internal sealed class SimulatedLink : IRpcChannel
         }
         finally
         {
-            // Later sends fail with what broke the link.
+            // Later sends fail with what broke the link. The sends so far reported success, so their callers learn it
+            // from the receiving side, which would otherwise wait for answers that cannot come.
             _toWorker.Writer.TryComplete(failure);
+            _toHost.Writer.TryComplete(failure);
+            await _closed.CancelAsync().ConfigureAwait(false);
         }
     }
 
@@ -99,6 +118,8 @@ internal sealed class SimulatedLink : IRpcChannel
         {
             while (await _inner.ReceiveAsync(_closed.Token).ConfigureAwait(false) is { Length: > 0 } frame)
             {
+                // Not after the write: the receiver may already have taken the frame by then.
+                var held = Interlocked.Add(ref _bytesToHost, frame.Length);
                 try
                 {
                     await _toHost.Writer.WriteAsync((Stopwatch.GetTimestamp(), frame), _closed.Token).ConfigureAwait(false);
@@ -107,6 +128,12 @@ internal sealed class SimulatedLink : IRpcChannel
                 {
                     frame.Dispose();
                     throw;
+                }
+
+                while (held >= MaxBytesToHost)
+                {
+                    await _bytesArrived.WaitAsync(_closed.Token).ConfigureAwait(false);
+                    held = Interlocked.Read(ref _bytesToHost);
                 }
             }
         }

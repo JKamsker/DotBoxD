@@ -79,6 +79,43 @@ public sealed class SimulatedLinkTests
     }
 
     [Fact]
+    public async Task Failure_to_send_reaches_a_waiting_receiver()
+    {
+        var pipe = new FakePipe();
+        await using var link = SimulatedLink.Wrap(pipe, TimeSpan.FromMilliseconds(20));
+        var waiting = link.ReceiveAsync();
+        pipe.ToWorker.Writer.TryComplete(new IOException("broken pipe"));
+
+        await link.SendAsync(new byte[] { 1 });
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Contains("broken pipe", failure.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_flood_of_large_frames_stays_in_the_pipe()
+    {
+        const int FrameBytes = 1024 * 1024;
+        const int Frames = 40;
+        var most = (int)(SimulatedLink.MaxBytesToHost / FrameBytes);
+        var pipe = new FakePipe();
+        await using var link = SimulatedLink.Wrap(pipe, TimeSpan.FromMilliseconds(20));
+        for (var i = 0; i < Frames; i++)
+        {
+            pipe.FromWorker.Writer.TryWrite(Payload.Rent(FrameBytes));
+        }
+
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        Assert.Equal(Frames - most, pipe.FromWorker.Reader.Count);
+
+        for (var i = 0; i < Frames; i++)
+        {
+            using var received = await link.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(FrameBytes, received.Length);
+        }
+    }
+
+    [Fact]
     public async Task Disposing_closes_the_pipe_and_ends_a_waiting_receive()
     {
         var pipe = new FakePipe();
@@ -101,7 +138,7 @@ public sealed class SimulatedLinkTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(1001)]
+    [InlineData(201)]
     public void Ping_out_of_range_is_refused(int milliseconds)
         => Assert.Throws<InvalidOperationException>(() => new DotArenaOptions { SimulatedPingMs = milliseconds }.SimulatedPing);
 

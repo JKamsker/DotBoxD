@@ -98,7 +98,8 @@ public static class SmokeRunner
             Pass("Call + React: bots steer via typed RPC; combat events filtered host-side");
 
             runtime.Bots.RequestComparison();
-            await Until("execution-mode comparison", () => runtime.Metrics.LastComparison?.Status.StartsWith("complete", StringComparison.Ordinal) == true);
+            await Until("execution-mode comparison", () => runtime.Metrics.LastComparison?.Status.StartsWith("complete", StringComparison.Ordinal) == true,
+                runtime.Bots.ComparisonTime);
             var comparison = runtime.Metrics.LastComparison!;
             Require(comparison.Status.Contains("identical", StringComparison.Ordinal) && comparison.Reports.Count == SensingModes.All.Count, comparison.Status);
             foreach (var r in comparison.Reports)
@@ -132,9 +133,9 @@ public static class SmokeRunner
         private static ArenaConfig config(ArenaRuntime runtime) => runtime.World.Config;
     }
 
-    private static async Task Until(string what, Func<bool> condition)
+    private static async Task Until(string what, Func<bool> condition, TimeSpan extra = default)
     {
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + Timeout + extra;
         while (!condition())
         {
             if (DateTime.UtcNow > deadline)

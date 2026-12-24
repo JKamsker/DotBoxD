@@ -19,16 +19,19 @@ public static class Sensors
     /// </summary>
     public const int ChunkSize = 64;
 
-    /// <summary>Bots the simple-API modes sense at once, so their calls stay below the peer's pending-request limit.</summary>
-    private const int BotsAtOnce = 256;
+    /// <summary>
+    /// Calls a simple-API pass has waiting at once. A peer refuses more than 4 096 pending requests, and the worker's
+    /// other loops need some of them.
+    /// </summary>
+    private const int CallsAtOnce = 4_000;
 
     public static async Task<SensingPass> RunAsync(IArenaWorld server, int mode, IReadOnlyList<string> botIds, int radius)
     {
         var started = Stopwatch.GetTimestamp();
         var (selections, roundTrips) = mode switch
         {
-            SensingModes.PerEntityRpc => await InGroupsAsync(botIds, group => PerEntityAsync(server, group, radius)),
-            SensingModes.TunedPerEntityRpc => await InGroupsAsync(botIds, group => TunedPerEntityAsync(server, group, radius)),
+            SensingModes.PerEntityRpc => await PerEntityAsync(server, botIds, radius),
+            SensingModes.TunedPerEntityRpc => await TunedPerEntityAsync(server, botIds, radius),
             SensingModes.BatchedRpc => await InChunksAsync(botIds, chunk => BatchedAsync(server, chunk, radius)),
             _ => await InChunksAsync(botIds, chunk => PushdownAsync(server, chunk, radius))
         };
@@ -42,16 +45,17 @@ public static class Sensors
     /// </summary>
     private static async Task<(List<BotSelection>, int)> PerEntityAsync(IArenaWorld server, IReadOnlyList<string> botIds, int radius)
     {
+        var calls = new CallLimit(CallsAtOnce);
         var senses = await Task.WhenAll(botIds.Select(async botId =>
         {
-            var self = await server.Bots.GetSelfAsync(botId);
+            var self = await calls.RunAsync(() => server.Bots.GetSelfAsync(botId));
             if (!self.Alive)
             {
                 return (Selection: null, RoundTrips: 1);
             }
 
-            var ids = await server.Dots.NearbyAsync(botId, radius);
-            var states = await Task.WhenAll(ids.Select(id => server.Dots.GetPublicAsync(id).AsTask()));
+            var ids = await calls.RunAsync(() => server.Dots.NearbyAsync(botId, radius));
+            var states = await Task.WhenAll(ids.Select(id => calls.RunAsync(() => server.Dots.GetPublicAsync(id))));
             return (Selection: (BotSelection?)BotTargeting.Select(self, states), RoundTrips: 2 + ids.Count);
         }));
         return ([.. senses.Select(s => s.Selection).OfType<BotSelection>()], senses.Sum(s => s.RoundTrips));
@@ -64,12 +68,13 @@ public static class Sensors
     /// </summary>
     private static async Task<(List<BotSelection>, int)> TunedPerEntityAsync(IArenaWorld server, IReadOnlyList<string> botIds, int radius)
     {
-        var selfCalls = Task.WhenAll(botIds.Select(id => server.Bots.GetSelfAsync(id).AsTask()));
-        var nearbyCalls = Task.WhenAll(botIds.Select(id => server.Dots.NearbyAsync(id, radius).AsTask()));
+        var calls = new CallLimit(CallsAtOnce);
+        var selfCalls = Task.WhenAll(botIds.Select(id => calls.RunAsync(() => server.Bots.GetSelfAsync(id))));
+        var nearbyCalls = Task.WhenAll(botIds.Select(id => calls.RunAsync(() => server.Dots.NearbyAsync(id, radius))));
         var selves = await selfCalls;
         var nearby = await nearbyCalls;
         var dotIds = nearby.SelectMany(ids => ids).Distinct(StringComparer.Ordinal).ToArray();
-        var states = await Task.WhenAll(dotIds.Select(id => server.Dots.GetPublicAsync(id).AsTask()));
+        var states = await Task.WhenAll(dotIds.Select(id => calls.RunAsync(() => server.Dots.GetPublicAsync(id))));
         var stateOf = dotIds.Zip(states).ToDictionary(p => p.First, p => p.Second, StringComparer.Ordinal);
         var selections = selves.Zip(nearby)
             .Where(bot => bot.First.Alive)
@@ -97,18 +102,6 @@ public static class Sensors
     private static async Task<(List<BotSelection>, int)> InChunksAsync(
         IReadOnlyList<string> botIds, Func<string[], Task<(List<BotSelection> Selections, int RoundTrips)>> sense)
         => Combine(await Task.WhenAll(botIds.Chunk(ChunkSize).Select(sense)));
-
-    private static async Task<(List<BotSelection>, int)> InGroupsAsync(
-        IReadOnlyList<string> botIds, Func<string[], Task<(List<BotSelection> Selections, int RoundTrips)>> sense)
-    {
-        var parts = new List<(List<BotSelection>, int)>();
-        foreach (var group in botIds.Chunk(BotsAtOnce))
-        {
-            parts.Add(await sense(group));
-        }
-
-        return Combine(parts);
-    }
 
     private static (List<BotSelection>, int) Combine(IReadOnlyList<(List<BotSelection> Selections, int RoundTrips)> parts)
         => ([.. parts.SelectMany(p => p.Selections)], parts.Sum(p => p.RoundTrips));

@@ -183,11 +183,12 @@ passes per mode. Each mode's selections get an FNV checksum, and the host marks 
 produced the same selections. Timings are measured in the bot worker. Round trips are counted by the worker; bytes and
 frames are counted at the host transport. The worker waits between passes so that DotArena's limit of 4,000 frames per
 second per worker isn't part of the measured time. It waits the same way in live play, so with many bots the
-simple-API modes make decisions less often: a pass at 166 bots uses up about 0.4 s of that limit.
+simple-API modes make decisions less often: a pass at 166 bots uses up about 0.4 s of that limit. A single
+pass with more than 4,000 calls still runs into the limit, and its time includes the wait.
 
 The workers run on the same machine as the host. To see what round trips cost when they don't, start the server with
 `--DotArena:SimulatedPingMs=30`. Every frame between the host and its workers then arrives half a ping later. This
-adds delay only; it does not simulate limited bandwidth, jitter or packet loss.
+adds delay only; it does not simulate limited bandwidth, jitter or packet loss. The largest ping is 200.
 
 Median time per pass on an AMD Ryzen 9 3900X (24 logical CPUs), Linux 6.8, .NET 10, Release, worker isolation off:
 

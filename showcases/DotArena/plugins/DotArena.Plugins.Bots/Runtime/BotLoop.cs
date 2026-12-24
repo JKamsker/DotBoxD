@@ -127,7 +127,8 @@ internal sealed class BotLoop(IArenaWorldServer server, IArenaPluginRegistry reg
 
     // The host slows down a worker that sends too many frames, and its answers to pushed events then queue behind its
     // own calls. The host charges a plugin for that wait and stops one that keeps it up. Waiting until this pass's
-    // calls no longer count against the limit avoids both, and keeps the limit out of a comparison's timings.
+    // calls no longer count against the limit avoids both, and keeps the limit out of the next pass's timing. A single
+    // pass with more calls than the limit still waits for it, and its timing includes that wait.
     private static Task StayWithinFrameLimitAsync(SensingPass pass, CancellationToken ct)
         => Task.Delay(TimeSpan.FromSeconds(1.1 * pass.RoundTrips / PluginWorkerConnection.HostFramesPerSecond), ct);
 
