@@ -17,7 +17,7 @@ public sealed class ResourceMeter
     private long _fileBytesWritten;
     private long _networkBytesRead;
     private long _networkBytesWritten;
-    private long _deadline;
+    private ResourceMeterDeadline _deadline;
     private int _chargesSinceDeadlineCheck;
 
     public ResourceMeter(ResourceLimits limits)
@@ -238,10 +238,10 @@ public sealed class ResourceMeter
     }
 
     public void CheckDeadline()
-        => ResourceMeterDeadline.ThrowIfElapsed(_deadline);
+        => _deadline.ThrowIfElapsed();
 
     public TimeSpan RemainingWallTime()
-        => ResourceMeterDeadline.RemainingWallTime(_deadline);
+        => _deadline.RemainingWallTime();
 
     private void ChargeMeasuredShape(in ShapeInfo info)
     {

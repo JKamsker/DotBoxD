@@ -14,7 +14,8 @@ public sealed class SandboxHostCompiledNoAuditStateBypassAllocationTests
     private const int WarmupIterations = 5_000;
     private const int MeasuredIterations = 100_000;
     private const double MinimumFreshBytesPerRun = 500;
-    private const double MaximumFreshBytesPerRun = 520;
+    // +8 B since the resource meter keeps a coarse TickCount64 window for amortised deadline checks.
+    private const double MaximumFreshBytesPerRun = 528;
     private const int PendingWarmupIterations = 20;
     private const int PendingMeasuredIterations = 100;
     private const long ExpectedPendingBytesPerSuspension = 1_032;

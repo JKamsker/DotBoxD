@@ -11,13 +11,7 @@ public sealed partial class SandboxContext : IDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         CancellationToken.ThrowIfCancellationRequested();
         Budget.CheckDeadline();
-        var shared = GetOrCreateSharedWallTimeToken();
-        var registration = CancellationToken.CanBeCanceled
-            ? CancellationToken.UnsafeRegister(
-                static state => ((SharedWallTimeTokenSource)state!).CancelIgnoringCallbackExceptions(),
-                shared)
-            : default;
-        return new BindingWallTimeTokenLease(shared, registration);
+        return new BindingWallTimeTokenLease(GetOrCreateSharedWallTimeToken());
     }
 
     public CancellationTokenSource CreateWallTimeToken()
@@ -54,6 +48,8 @@ public sealed partial class SandboxContext : IDisposable
             return shared;
         }
 
+        // Linked once per context generation, not around every binding call; the source owns the registration.
+        created.LinkRunCancellation(CancellationToken);
         return created;
     }
 }

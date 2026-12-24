@@ -107,14 +107,31 @@ public sealed class Fix_PAL_0039_Tests
     }
 
     [Fact]
-    public async Task Disposed_final_lease_unlinks_run_cancellation_from_deadline_source()
+    public async Task Run_cancellation_stays_linked_to_the_deadline_source_after_a_lease_ends()
     {
+        // The run token is linked once per context generation, so a binding that outlives its lease (abandoned on
+        // timeout or cancellation) still observes the run being cancelled.
         using var runCancellation = new CancellationTokenSource();
         using var context = Context(runCancellation.Token);
         var lease = context.CreateBindingWallTimeToken();
         var deadlineToken = lease.Token;
 
         lease.Dispose();
+        await runCancellation.CancelAsync();
+
+        Assert.True(deadlineToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Released_execution_resources_unlink_run_cancellation_from_deadline_source()
+    {
+        using var runCancellation = new CancellationTokenSource();
+        using var context = Context(runCancellation.Token);
+        var lease = context.CreateBindingWallTimeToken();
+        var deadlineToken = lease.Token;
+        lease.Dispose();
+
+        context.ReleaseExecutionResources();
         await runCancellation.CancelAsync();
 
         Assert.False(deadlineToken.IsCancellationRequested);

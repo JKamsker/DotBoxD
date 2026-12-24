@@ -13,7 +13,8 @@ public sealed class CompiledNoAuditResultRunnerAllocationTests
 {
     private const int WarmupIterations = 5_000;
     private const int MeasuredIterations = 100_000;
-    private const long FreshBytesPerRun = 512;
+    // +8 B since the resource meter keeps a coarse TickCount64 window for amortised deadline checks.
+    private const long FreshBytesPerRun = 520;
     private const long ReusedBytesPerRun = 192;
     private const double MeasurementNoiseBytesPerRun = 0.1;
 

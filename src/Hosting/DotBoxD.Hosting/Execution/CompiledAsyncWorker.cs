@@ -5,19 +5,46 @@ using DotBoxD.Kernels.Sandbox;
 
 namespace DotBoxD.Hosting.Execution;
 
-internal sealed class CompiledAsyncWorker(Func<SandboxExecutionResult> execute)
+internal sealed class CompiledAsyncWorker(
+    Func<SandboxExecutionResult> execute,
+    AsyncBindingCompletionHistory? history)
 {
     private readonly TaskCompletionSource<SandboxExecutionResult> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public static ValueTask<SandboxExecutionResult> RunAsync(Func<SandboxExecutionResult> execute)
+        => RunAsync(execute, history: null);
+
+    /// <summary>
+    /// Runs <paramref name="execute"/> on a dedicated worker thread, or directly on the caller when
+    /// <paramref name="history"/> shows the entrypoint's async bindings have been completing synchronously and the
+    /// caller has no synchronization context or custom task scheduler a pending binding could need. A run that does
+    /// meet a pending binding there blocks the caller until it completes (bounded by the run's wall-time budget and
+    /// cancellation, as on the worker) and sends the entrypoint's following runs back to the worker.
+    /// </summary>
+    public static ValueTask<SandboxExecutionResult> RunAsync(
+        Func<SandboxExecutionResult> execute,
+        AsyncBindingCompletionHistory? history)
     {
-        var worker = new CompiledAsyncWorker(execute);
+        if (history is { PrefersInline: true } && CanRunOnCaller())
+        {
+            return ValueTask.FromResult(RunInline(execute, history));
+        }
+
+        var worker = new CompiledAsyncWorker(execute, history);
         worker.Start();
         return new ValueTask<SandboxExecutionResult>(worker._completion.Task);
     }
 
     public static SandboxExecutionResult RunInline(Func<SandboxExecutionResult> execute)
+        => RunInline(execute, history: null);
+
+    private static bool CanRunOnCaller()
+        => SynchronizationContext.Current is null && TaskScheduler.Current == TaskScheduler.Default;
+
+    private static SandboxExecutionResult RunInline(
+        Func<SandboxExecutionResult> execute,
+        AsyncBindingCompletionHistory? history)
     {
         using var pump = new CompiledAwaitPump();
         var previous = SynchronizationContext.Current;
@@ -30,6 +57,7 @@ internal sealed class CompiledAsyncWorker(Func<SandboxExecutionResult> execute)
         finally
         {
             SynchronizationContext.SetSynchronizationContext(previous);
+            history?.Record(pump.Waited);
         }
     }
 
@@ -49,7 +77,7 @@ internal sealed class CompiledAsyncWorker(Func<SandboxExecutionResult> execute)
     {
         try
         {
-            _completion.SetResult(RunInline(execute));
+            _completion.SetResult(RunInline(execute, history));
         }
         catch (Exception ex)
         {
@@ -64,11 +92,15 @@ internal sealed class CompiledAsyncWorker(Func<SandboxExecutionResult> execute)
         private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
         private bool _disposed;
 
+        /// <summary>Whether this run had to wait for a binding that did not complete synchronously.</summary>
+        public bool Waited { get; private set; }
+
         public SandboxValue RunToCompletion(ValueTask<SandboxValue> pending, CancellationToken cancellationToken)
         {
             var task = pending.AsTask();
             if (!task.IsCompleted)
             {
+                Waited = true;
                 _ = task.ContinueWith(
                     static (_, state) => ((CompiledAwaitPump)state!).Signal(),
                     this,
