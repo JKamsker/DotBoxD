@@ -97,7 +97,7 @@ public sealed class PendingLiveUpdateQueueBoundTests
             if (Interlocked.Increment(ref runs) == 1)
             {
                 started.SetResult();
-                release.Wait(Timeout);
+                Assert.True(release.Wait(TimeSpan.FromSeconds(30)));
                 throw failure;
             }
         };
@@ -147,40 +147,40 @@ public sealed class PendingLiveUpdateQueueBoundTests
 
         Task PublishAsync() => server.Hooks.PublishAsync(new DamageEvent("fire", 1, "player-1")).AsTask();
     }
+}
 
-    /// <summary>Pauses a read after it took the value, as when the run is descheduled before it commits.</summary>
-    private sealed class PausingFireDamageSettings
+/// <summary>Pauses a read after it took the value, as when the run is descheduled before it commits.</summary>
+internal sealed class PausingFireDamageSettings
+{
+    private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _pauseNextRead;
+    private int _minDamage = 100;
+    private int _reads;
+
+    public Task ReadStarted => _readStarted.Task;
+
+    public int Reads => Volatile.Read(ref _reads);
+
+    [LiveSetting]
+    public int MinDamage
     {
-        private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _pauseNextRead;
-        private int _minDamage = 100;
-        private int _reads;
-
-        public Task ReadStarted => _readStarted.Task;
-
-        public int Reads => Volatile.Read(ref _reads);
-
-        [LiveSetting]
-        public int MinDamage
+        get
         {
-            get
+            Interlocked.Increment(ref _reads);
+            var value = Volatile.Read(ref _minDamage);
+            if (Interlocked.Exchange(ref _pauseNextRead, 0) == 1)
             {
-                Interlocked.Increment(ref _reads);
-                var value = Volatile.Read(ref _minDamage);
-                if (Interlocked.Exchange(ref _pauseNextRead, 0) == 1)
-                {
-                    _readStarted.SetResult();
-                    _resume.Task.Wait(Timeout);
-                }
-
-                return value;
+                _readStarted.SetResult();
+                Assert.True(_resume.Task.Wait(TimeSpan.FromSeconds(30)));
             }
-            set => Volatile.Write(ref _minDamage, value);
+
+            return value;
         }
-
-        public void PauseNextRead() => Volatile.Write(ref _pauseNextRead, 1);
-
-        public void Resume() => _resume.TrySetResult();
+        set => Volatile.Write(ref _minDamage, value);
     }
+
+    public void PauseNextRead() => Volatile.Write(ref _pauseNextRead, 1);
+
+    public void Resume() => _resume.TrySetResult();
 }

@@ -9,6 +9,11 @@ namespace DotBoxD.Plugins.Kernel;
 /// </summary>
 public sealed partial class InstalledKernel
 {
+    private long _liveCommitVersion;
+
+    /// <summary>Changes with every commit of live settings through this kernel.</summary>
+    internal long LiveCommitVersion => Volatile.Read(ref _liveCommitVersion);
+
     public async ValueTask ModifySettingsAsync(
         IReadOnlyDictionary<string, object?> values,
         bool atomic = false,
@@ -76,18 +81,23 @@ public sealed partial class InstalledKernel
         }
     }
 
-    // A source view already holds the values it publishes. Writing them back would undo an assignment made to it since
-    // they were read, so only the other views are refreshed.
-    private void CommitSettings(IReadOnlyDictionary<string, object?> values, object? sourceView = null)
+    private void CommitSettings(
+        IReadOnlyDictionary<string, object?> values,
+        object? sourceView = null,
+        long sourceVersion = 0)
     {
         lock (_lifecycleGate)
         {
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
             var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
+            // The view the values were read from already holds them. Writing them back would undo an assignment made to
+            // it since. After another commit, which wrote to that view, it is refreshed like every other view.
+            var unchangedView = _liveCommitVersion == sourceVersion ? sourceView : null;
             Value.SetMany(values);
+            Volatile.Write(ref _liveCommitVersion, _liveCommitVersion + 1);
             try
             {
-                RefreshTypedValuesFromStore(sourceView);
+                RefreshTypedValuesFromStore(unchangedView, values);
             }
             catch
             {
@@ -110,6 +120,7 @@ public sealed partial class InstalledKernel
         var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
         var previousView = LiveKernelValueFactory.CreateDraft(current);
         Value.SetMany(LiveKernelValueFactory.ExtractSettings(draft, Manifest.LiveSettings));
+        Volatile.Write(ref _liveCommitVersion, _liveCommitVersion + 1);
         try
         {
             LiveKernelValueFactory.CopyLiveProperties(draft, current);
@@ -175,21 +186,24 @@ public sealed partial class InstalledKernel
         }
     }
 
-    internal void RefreshTypedValuesFromStore(object? except = null)
+    private void RefreshTypedValuesFromStore(
+        object? sourceView = null,
+        IReadOnlyDictionary<string, object?>? sourceValues = null)
     {
         lock (_typedValueGate)
         {
             List<Exception>? failures = null;
             foreach (var value in _typedValues.Values)
             {
-                if (ReferenceEquals(value, except) || value.GetType().IsInterface)
+                if (value.GetType().IsInterface)
                 {
                     continue;
                 }
 
                 try
                 {
-                    LiveKernelValueFactory.PullFromStore(this, value);
+                    LiveKernelValueFactory.PullFromStore(
+                        this, value, ReferenceEquals(value, sourceView) ? sourceValues : null);
                 }
                 catch (Exception exception)
                 {
@@ -209,6 +223,9 @@ public sealed partial class InstalledKernel
         }
     }
 
-    internal void CommitSynchronizedLiveValues(IReadOnlyDictionary<string, object?> values, object sourceView)
-        => CommitSettings(values, sourceView);
+    internal void CommitSynchronizedLiveValues(
+        IReadOnlyDictionary<string, object?> values,
+        object sourceView,
+        long sourceVersion)
+        => CommitSettings(values, sourceView, sourceVersion);
 }
