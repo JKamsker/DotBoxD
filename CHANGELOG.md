@@ -35,6 +35,14 @@ Services, Kernels, and Pushdown.
   steps with `Prefix` statements, so the same step can be written by hand. **Behaviour change:** on in-process
   pipelines a two-parameter lambda that returns `ValueTask<T>` is now awaited, and the next stage receives `T` instead of
   the task.
+- **MessagePack constructor checks follow the real formatter:** before sending a DTO with get-only properties,
+  `MessagePackRpcSerializer` checks that rebuilding it would not change those values. The check now uses the
+  constructor MessagePack itself would call, including `[SerializationConstructor]`, integer and string keys and
+  `[IgnoreMember]`, instead of the longest constructor whose parameter names match. **Behaviour change:** types
+  handled by a custom formatter or a built-in one, such as `Version`, are no longer checked, because that formatter
+  decides how to rebuild the value. DTOs whose keys feed the wrong constructor parameters now fail instead of being
+  sent with changed values. Frequently sent DTOs with get-only arrays or lists of simple values also skip the
+  serialize-and-compare round trip.
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one

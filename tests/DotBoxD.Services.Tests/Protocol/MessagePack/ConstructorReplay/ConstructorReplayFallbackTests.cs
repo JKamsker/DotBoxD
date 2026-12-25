@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Reflection;
 using DotBoxD.Codecs.MessagePack;
 using MessagePack;
-using MessagePack.Formatters;
+using MessagePack.Resolvers;
 using Xunit;
 
 namespace DotBoxD.Services.Tests.Protocol.MessagePack.ConstructorReplay;
@@ -43,7 +43,7 @@ public sealed class ConstructorReplayFallbackTests
     [Fact]
     public void Nonvisible_polymorphic_shape_remains_reflective_and_fails_closed()
     {
-        var serializer = MessagePackRpcSerializer.CreateWithResolver(NonvisibleResolver.Instance);
+        var serializer = MessagePackRpcSerializer.CreateWithResolver(ContractlessStandardResolverAllowPrivate.Instance);
         NonvisibleBaseDto stable = new NonvisibleDto(7, changesValue: false);
         var writer = ConstructorReplayTestSupport.Warm(serializer, stable);
         NonvisibleBaseDto changing = new NonvisibleDto(7, changesValue: true);
@@ -117,43 +117,6 @@ public sealed class ConstructorReplayFallbackTests
         public NonvisibleDto(int id, bool changesValue)
             : base(changesValue ? id + 1 : id, changesValue)
         {
-        }
-    }
-
-    private sealed class NonvisibleResolver : IFormatterResolver
-    {
-        public static readonly NonvisibleResolver Instance = new();
-
-        public IMessagePackFormatter<T>? GetFormatter<T>() =>
-            typeof(T) == typeof(NonvisibleBaseDto)
-                ? (IMessagePackFormatter<T>)(object)NonvisibleFormatter.Instance
-                : null;
-    }
-
-    private sealed class NonvisibleFormatter : IMessagePackFormatter<NonvisibleBaseDto>
-    {
-        public static readonly NonvisibleFormatter Instance = new();
-
-        public void Serialize(
-            ref MessagePackWriter writer,
-            NonvisibleBaseDto value,
-            MessagePackSerializerOptions options)
-        {
-            writer.WriteArrayHeader(2);
-            writer.WriteInt32(value.Id);
-            writer.Write(value.ChangesValue);
-        }
-
-        public NonvisibleBaseDto Deserialize(
-            ref MessagePackReader reader,
-            MessagePackSerializerOptions options)
-        {
-            if (reader.ReadArrayHeader() != 2)
-            {
-                throw new MessagePackSerializationException("Invalid nonvisible replay DTO payload.");
-            }
-
-            return new NonvisibleBaseDto(reader.ReadInt32(), reader.ReadBoolean());
         }
     }
 }

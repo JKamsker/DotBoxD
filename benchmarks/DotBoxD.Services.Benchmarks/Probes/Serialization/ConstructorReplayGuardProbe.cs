@@ -106,6 +106,7 @@ internal static class ConstructorReplayGuardProbe
             },
             alternatingFirstWire));
 
+        ConstructorReplayCollectionProbe.Run(serializer);
         ConstructorReplayAdmissionProbe.Run(serializer);
     }
 
