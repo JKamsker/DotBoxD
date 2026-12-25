@@ -16,26 +16,12 @@ internal static class StreamFrameSendFailure
     }
 
     /// <summary>
-    /// Close ends a started write or flush through the connection-lifetime token. The caller did not
-    /// cancel, so the send lost its connection: report it as the same exception a send after close gets
-    /// (as a socket transport does), never as a cancellation that callers and retry policies treat as
-    /// deliberate.
+    /// Close ends a started write or flush through the connection-lifetime token. The caller's token has no part in
+    /// that, so the send lost its connection: report it as the same exception a send after close gets (as a socket
+    /// transport does), never as a cancellation that callers and retry policies treat as deliberate.
     /// </summary>
-    public static bool IsCloseCancelledWrite(
-        StreamConnection connection,
-        Exception error,
-        CancellationToken callerToken) =>
-        error is OperationCanceledException &&
-        connection.WriteLifetimeToken.IsCancellationRequested &&
-        !callerToken.IsCancellationRequested;
-
-    public static Exception TranslateStartedWrite(
-        StreamConnection connection,
-        Exception error,
-        CancellationToken callerToken) =>
-        IsCloseCancelledWrite(connection, error, callerToken)
-            ? CreateClosed()
-            : error;
+    public static bool IsCloseCancelledWrite(StreamConnection connection, Exception error) =>
+        error is OperationCanceledException && connection.WriteLifetimeToken.IsCancellationRequested;
 
     public static ObjectDisposedException CreateClosed() => new(nameof(StreamConnection));
 

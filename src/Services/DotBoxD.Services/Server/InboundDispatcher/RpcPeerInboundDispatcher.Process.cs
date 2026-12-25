@@ -99,10 +99,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
         catch (Exception ex)
         {
-            _dispatchError(inbound, ex);
-            RpcDiagnostics.Report("Inbound request dispatch failed", ex);
-            await SendErrorSafelyAsync(inbound.MessageId, RpcErrors.FromException(ex, _exceptionTransformer))
-                .ConfigureAwait(false);
+            await ReportDispatchFailureAsync(inbound, ex).ConfigureAwait(false);
         }
         finally
         {
@@ -111,6 +108,20 @@ internal sealed partial class RpcPeerInboundDispatcher
                 ReleaseRequest(inbound);
             }
         }
+    }
+
+    private async Task ReportDispatchFailureAsync(RpcPeerInboundRequest inbound, Exception error)
+    {
+        if (inbound.IsCancellationRequested && error is IOException or ObjectDisposedException)
+        {
+            // Closing the channel ended the write of an answer that nobody waits for any more.
+            return;
+        }
+
+        _dispatchError(inbound, error);
+        RpcDiagnostics.Report("Inbound request dispatch failed", error);
+        await SendErrorSafelyAsync(inbound.MessageId, RpcErrors.FromException(error, _exceptionTransformer))
+            .ConfigureAwait(false);
     }
 
     private async Task SendErrorSafelyAsync(int messageId, RpcError error)

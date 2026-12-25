@@ -116,7 +116,14 @@ public sealed class CancelledCallSharedConnectionTests
         while (calls.Count < 32)
         {
             calls.Add(Invoke(peer, shape, ct));
-            await Task.Delay(200, CancellationToken.None);
+            var stalledChecks = 0;
+            do
+            {
+                await Task.Delay(20, CancellationToken.None);
+                stalledChecks++;
+            }
+            while (channel.HasWriteInProgress && stalledChecks < 25);
+
             if (channel.HasWriteInProgress)
             {
                 return calls;

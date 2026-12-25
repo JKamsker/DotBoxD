@@ -111,7 +111,7 @@ public sealed class StreamConnection : IValidatedSerialFrameChannel
                     await _stream.FlushAsync(_writeLifetimeToken).ConfigureAwait(false);
                 }
             }
-            catch (Exception error) when (StreamFrameSendFailure.IsCloseCancelledWrite(this, error, ct))
+            catch (Exception error) when (StreamFrameSendFailure.IsCloseCancelledWrite(this, error))
             {
                 // Close ended the write: the caller lost the connection, it did not cancel.
                 AbortAfterFailedWrite();

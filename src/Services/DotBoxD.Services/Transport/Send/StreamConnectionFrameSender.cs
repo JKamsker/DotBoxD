@@ -88,10 +88,10 @@ internal static class StreamConnectionFrameSender
         }
         catch (Exception error) when (!pendingHandoffStarted)
         {
-            return CompleteSynchronously(connection, frame, gateHeld, error, writeStarted, cancellationToken);
+            return CompleteSynchronously(connection, frame, gateHeld, error, writeStarted);
         }
 
-        return CompleteSynchronously(connection, frame, gateHeld, error: null, writeStarted, cancellationToken);
+        return CompleteSynchronously(connection, frame, gateHeld, error: null, writeStarted);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -141,16 +141,14 @@ internal static class StreamConnectionFrameSender
         PooledBufferWriter frame,
         bool gateHeld,
         Exception? error,
-        bool writeStarted,
-        CancellationToken cancellationToken)
+        bool writeStarted)
     {
         error = StreamFrameSendCleanup.Complete(
             connection,
             frame,
             gateHeld,
             error,
-            writeStarted,
-            cancellationToken);
+            writeStarted);
         return error is null
             ? default
             : StreamFrameSendFailure.Create(error);

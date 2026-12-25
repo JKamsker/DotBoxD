@@ -11,11 +11,10 @@ internal static class StreamFrameSendCleanup
         var connection = state.Connection;
         var frame = state.Frame;
         var gateHeld = state.GateHeld;
-        var callerToken = state.CallerToken;
         var writeStarted = state.Stage is StreamFrameSendStage.Write or StreamFrameSendStage.Flush;
         state = default;
 
-        return Complete(connection, frame, gateHeld, error, writeStarted, callerToken);
+        return Complete(connection, frame, gateHeld, error, writeStarted);
     }
 
     /// <summary>Cleans up the send and returns the exception to publish, or null on success.</summary>
@@ -24,19 +23,18 @@ internal static class StreamFrameSendCleanup
         PooledBufferWriter? frame,
         bool gateHeld,
         Exception? error,
-        bool writeStarted,
-        CancellationToken callerToken)
+        bool writeStarted)
     {
         var startedWriteFailed = error is not null && writeStarted;
-        var cleanupError = Finish(connection, frame, gateHeld, abortConnection: startedWriteFailed);
-        if (cleanupError is not null)
+        if (startedWriteFailed &&
+            connection is not null &&
+            StreamFrameSendFailure.IsCloseCancelledWrite(connection, error!))
         {
-            return cleanupError;
+            // Decided before the abort below, which closes the connection as well.
+            error = StreamFrameSendFailure.CreateClosed();
         }
 
-        return startedWriteFailed && connection is not null
-            ? StreamFrameSendFailure.TranslateStartedWrite(connection, error!, callerToken)
-            : error;
+        return Finish(connection, frame, gateHeld, abortConnection: startedWriteFailed) ?? error;
     }
 
     private static Exception? Finish(

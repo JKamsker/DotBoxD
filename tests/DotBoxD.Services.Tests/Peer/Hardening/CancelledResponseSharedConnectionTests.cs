@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using DotBoxD.Codecs.MessagePack;
@@ -62,20 +63,30 @@ public sealed class CancelledResponseSharedConnectionTests
         Assert.True(peer.IsConnected);
     }
 
-    [Fact]
-    public async Task Remote_half_close_during_a_response_write_ends_the_peer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ending_the_connection_during_a_response_write_ends_the_peer_quietly(bool halfClose)
     {
         await using var pair = await TcpSendTestPair.CreateAsync();
         await using var peer = RpcPeer.Over(pair.Connection, Serializer).Provide(new WorkDispatcher());
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         peer.Disconnected += (_, _) => disconnected.TrySetResult();
+        var dispatchErrors = new ConcurrentQueue<Exception>();
+        peer.DispatchError += (_, args) => dispatchErrors.Enqueue(args.Error);
         peer.Start();
         await using var remote = new TcpConnection(pair.Peer);
         await StallWriteAsync(pair, remote, "Download");
 
-        pair.Peer.Client.Shutdown(SocketShutdown.Send);
+        if (halfClose)
+        {
+            pair.Peer.Client.Shutdown(SocketShutdown.Send);
+            await disconnected.Task.WaitAsync(TestTimeout);
+        }
 
-        await disconnected.Task.WaitAsync(TestTimeout);
+        await peer.DisposeAsync().AsTask().WaitAsync(TestTimeout);
+
+        Assert.Empty(dispatchErrors);
     }
 
     private static async Task StallWriteAsync(TcpSendTestPair pair, TcpConnection remote, string method)

@@ -133,6 +133,26 @@ public sealed class StreamConnectionStalledWriteCloseTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Close_AfterCallerCancelledStartedWrite_StillFailsAsConnectionLoss(bool ownedFrame)
+    {
+        await using var stream = new ControlledSendStream(SendBlockPoint.Write);
+        var connection = new StreamConnection(stream, ownsStream: false);
+        using var frame = StreamSendTestFrames.Create(messageId: 764, out var bytes);
+        using var cancellation = new CancellationTokenSource();
+        var send = ownedFrame
+            ? connection.SendFrameValueAsync(frame, cancellation.Token).AsTask()
+            : connection.SendValueAsync(bytes, cancellation.Token).AsTask();
+        await stream.WriteEntered.WaitAsync(Guard);
+
+        cancellation.Cancel();
+        await connection.DisposeAsync().AsTask().WaitAsync(Guard);
+
+        await AssertConnectionClosedAsync(send);
+    }
+
     private static async Task AssertConnectionClosedAsync(Task send)
     {
         var error = await Record.ExceptionAsync(() => send.WaitAsync(Guard));
