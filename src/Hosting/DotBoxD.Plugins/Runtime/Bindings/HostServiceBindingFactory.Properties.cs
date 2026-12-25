@@ -48,9 +48,16 @@ internal static partial class HostServiceBindingFactory
         var startedAt = DateTimeOffset.UtcNow;
         var result = callTarget.Invoke(target, []);
         var payload = await callTarget.ReadReturnAsync(result, cancellationToken).ConfigureAwait(false);
-        var value = MarshalReturn(payload, payloadType);
-        WriteAudit(context, binding.BindingId, binding.Capability, effects, startedAt, firstArgument: null);
-        return value;
+        return HostServiceCallCompletion.Complete(
+            context,
+            context.Audit,
+            binding.BindingId,
+            binding.Capability,
+            effects,
+            startedAt,
+            firstArgument: null,
+            payload,
+            ReturnConverter(payloadType));
     }
 
     private static SandboxEffect DeclaredEffects(

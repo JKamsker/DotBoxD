@@ -81,8 +81,8 @@ internal static class CompiledResolvedBindingCalls
             return CompiledBindingDispatcher.CompleteCall(context, slot, auditInvocation, pending, timeoutToken);
         }
 
-        // The invoker checked cancellation and the deadline after its host call returned, before it wrote the audit
-        // (see IExplicitAuditBindingInvoker), and only the framework's in-memory append ran since. The deadline is
+        // The invoker checked cancellation and the deadline after its host code returned (see
+        // IExplicitAuditBindingInvoker), and at most the framework's in-memory append ran since. The deadline is
         // therefore not read again; cancellation is, as the first step of measuring the return.
         var value = context.ChargeBindingReturn(slot, pending.GetAwaiter().GetResult());
         if (!sink.TrySealCompletedCall())
