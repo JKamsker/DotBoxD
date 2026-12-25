@@ -29,8 +29,8 @@ public static class CommandLine
         Only the built-in host bindings are known here. For a package that calls bindings of your own
         host, call PluginServer.ExplainInstallAsync in that host.
 
-        Exit codes: 0 accepted, 1 rejected, 2 wrong arguments, or a file that is not a valid
-        package or module.
+        Exit codes: 0 accepted, 1 rejected, 2 wrong arguments, a file that is not a valid
+        package or module, or a report that could not be written.
         """;
 
     public static async Task<int> RunAsync(
@@ -49,20 +49,36 @@ public static class CommandLine
         }
 
         var json = args.Contains("--json", StringComparer.Ordinal);
+        string text;
+        int exit;
         try
         {
             var options = ExplainOptions.Parse(args);
             var report = await ExplainCommand.RunAsync(options, cancellationToken).ConfigureAwait(false);
-            await output.WriteLineAsync(json ? JsonReport.Write(report) : TextReport.Write(report)).ConfigureAwait(false);
-            return report.Inspection.Accepted ? Accepted : Rejected;
+            text = json ? JsonReport.Write(report) : TextReport.Write(report);
+            exit = report.Inspection.Accepted ? Accepted : Rejected;
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
             or JsonException or SandboxValidationException)
         {
-            await (json
-                    ? output.WriteLineAsync(JsonReport.WriteError(exception.Message))
-                    : error.WriteLineAsync(TextReport.WriteError(exception)))
-                .ConfigureAwait(false);
+            if (!json)
+            {
+                await error.WriteLineAsync(TextReport.WriteError(exception)).ConfigureAwait(false);
+                return InvalidInput;
+            }
+
+            text = JsonReport.WriteError(exception.Message);
+            exit = InvalidInput;
+        }
+
+        try
+        {
+            await output.WriteLineAsync(text).ConfigureAwait(false);
+            return exit;
+        }
+        catch (IOException exception)
+        {
+            await error.WriteLineAsync($"The report could not be written: {TextReport.WriteError(exception)}").ConfigureAwait(false);
             return InvalidInput;
         }
     }

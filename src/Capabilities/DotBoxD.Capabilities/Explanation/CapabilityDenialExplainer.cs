@@ -135,6 +135,8 @@ internal static class CapabilityDenialExplainer
         return policy.Revoked || policy.RevocationToken.IsCancellationRequested ||
             CapabilityRevocationState.IsRevoked(policy) || session.RevocationToken.IsCancellationRequested
             ? "The policy or session was revoked."
+            : policy.RevocationToken.CanBeCanceled && !session.PolicyToken.CanBeCanceled
+            ? "The session does not carry the policy's revocation token. Open it from the policy store."
             : "The session was opened against another snapshot of this policy version.";
     }
 

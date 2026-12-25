@@ -98,6 +98,19 @@ public sealed class CapabilityExplainTests
     }
 
     [Fact]
+    public void A_hand_built_session_without_the_policy_token_is_named()
+    {
+        using var store = new CapabilityPolicyStore();
+        var policy = store.Publish(Identity, [new Request("clock")], [new Grant("clock")]);
+
+        var explanation = CapabilityAuthorizer.Explain(
+            policy, new CapabilitySession(Identity, policy.Version), "clock", null, null, Now);
+
+        Assert.Equal(CapabilityDenialReason.PolicyNotCurrent, explanation.Reason);
+        Assert.Contains("does not carry the policy's revocation token", explanation.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_resource_without_an_action_is_an_argument_error()
         => Assert.Throws<ArgumentException>(() => CapabilityAuthorizer.Explain(Policy, Session(), "clock", "x", null, Now));
 

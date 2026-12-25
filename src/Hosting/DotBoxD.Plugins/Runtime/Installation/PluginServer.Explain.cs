@@ -18,8 +18,9 @@ public sealed partial class PluginServer
     /// <para>
     /// Not covered, because only a real install can decide them: session install limits, and whether another
     /// session already owns the plugin id. Compilation is not covered either; a failure there shows on the first
-    /// run that needs the compiled entrypoint. Wiring checks more: that the event is registered, and that the package
-    /// declares the <c>[Capability]</c> of each event property it receives (<c>DBXK044</c>).
+    /// run that needs the compiled entrypoint. Wiring checks more, for example that the event is registered, that a
+    /// result hook returns the type of the event's <c>[Hook]</c>, and that the package declares the <c>[Capability]</c>
+    /// of each event property it receives (<c>DBXK044</c>).
     /// </para>
     /// <para>
     /// Each call costs about as much as preparing the package, and the result names host policy details. Offer it

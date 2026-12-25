@@ -76,5 +76,5 @@ internal static class PluginInstallIdentityValidator
 
     internal static bool MatchesPackage(PluginIdentity identity, PluginPackage package)
         => string.Equals(identity.Id, package.Manifest.PluginId, StringComparison.Ordinal) &&
-           string.Equals(identity.Version, package.Module.Version.ToString(), StringComparison.Ordinal);
+           string.Equals(identity.Version, package.Module.Version?.ToString(), StringComparison.Ordinal);
 }

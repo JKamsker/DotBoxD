@@ -40,20 +40,22 @@ if (!inspection.Accepted)
 | `Operations` | The lowered kernel, one entry per statement and expression. Positions refer to the module's own JSON, not to the C# source. |
 | `Plan` | The prepared plan when the package is accepted. |
 
-If your host uses a shared capability policy, call `ExplainInstallAsync` on the `PluginSession` instead, so
-its session is checked too.
+If plugins install through a `PluginSession`, call `ExplainInstallAsync` on that session, so its identity and its
+shared capability policy are checked too.
 
 Two things only show up in a real install: a session's install limits, and a plugin id that another session
 already owns. A compiler failure shows on the first run that needs the compiled entrypoint.
 
-Wiring an installed kernel to its event, as `InstallAndWireAsync` does, checks two more things: the event must be
-registered, and the package must declare the `[Capability]` of each event property it receives. Generated packages
-declare them. A missing one fails with `DBXK044`.
+Wiring an installed kernel to its event, as `InstallAndWireAsync` does, checks more. For example, the event must be
+registered, a result hook must return the type of the event's `[Hook]`, and the package must declare the
+`[Capability]` of each event property it receives. Generated packages declare them. A missing one fails with
+`DBXK044`.
 
 Each call costs about as much as preparing the package, so do not offer it to
 plugins.
 
-For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`.
+For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`. With a shared
+capability policy, pass the session as the fourth argument.
 
 ### Why was one call denied?
 
@@ -64,10 +66,15 @@ call checks:
 | Call | Resource | Action |
 | --- | --- | --- |
 | Host message | The target id | `send` |
-| Method of an `[RpcService]` with `[RpcMethod(CapabilityId = "...")]` | The service name | The method's wire name |
+| Method of a root `[RpcService]` with `[RpcMethod(CapabilityId = "...")]` | The service name | The method's wire name |
+| Method of a nested service, called over RPC | `{parent resource}/{nested service name}` | The method's wire name |
+| Method of a nested service, called from a kernel | The binding id | `invoke` |
 | Binding that sets `AuthorizesCapabilityResource` | What the binding passes to `AuthorizeCapability` | The same |
 | Any other binding | The binding id | `invoke` |
 | File or HTTP | `null` | `null` |
+
+For a service method, use the capability id of its `[RpcMethod]`. If `[HostCapability]` names another one, a kernel
+needs both, so explain that one too, with `null` for resource and action.
 
 File and HTTP calls match paths and URLs with their own rules. With `null` the answer only covers whether the
 capability is granted at all, so compare the path or URL with the grant yourself. A binding that calls
@@ -116,7 +123,7 @@ The tool knows only the built-in bindings. If the package calls bindings of your
 | --- | --- |
 | `0` | Accepted. |
 | `1` | Rejected. The report says why. |
-| `2` | Wrong arguments, or a file that is not a valid package or module. This includes a package that fails the import checks, for example because its manifest and module ids differ. |
+| `2` | Wrong arguments, or a file that is not a valid package or module. This includes a package that fails the import checks, for example because its manifest and module ids differ. Also used when the report cannot be written. |
 
 Positions such as `(44:22)` are the line and column in the file you passed.
 

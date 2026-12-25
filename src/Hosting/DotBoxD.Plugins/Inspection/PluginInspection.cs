@@ -39,7 +39,7 @@ public static class PluginInspection
 
     /// <summary>
     /// Explains which backend an in-process run of <paramref name="entrypoint"/> starts on. <paramref name="runCount"/> counts
-    /// this run and the runs of the same plan and entrypoint before it. For <see cref="ExecutionMode.Auto"/> it
+    /// this run and the Auto runs of the same plan and entrypoint before it, without those that traced for debugging. For <see cref="ExecutionMode.Auto"/> it
     /// applies the built-in <see cref="HotnessExecutionModeSelector"/>; a custom selector makes its own decision.
     /// A compiled start is a prediction: compilation or verification can still reject the kernel. Checks that refuse a
     /// run before a backend is chosen, such as <see cref="SandboxExecutionOptions.RequireDeterministic"/>, are not covered.

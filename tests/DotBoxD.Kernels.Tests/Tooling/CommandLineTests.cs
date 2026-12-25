@@ -5,7 +5,7 @@ using DotBoxD.Plugins.Json;
 
 namespace DotBoxD.Kernels.Tests.Tooling;
 
-public sealed class CommandLineTests : IDisposable
+public sealed partial class CommandLineTests : IDisposable
 {
     private const string PureModule = """
         {"id":"example","version":"1.0.0","functions":[{"id":"main","visibility":"entrypoint","parameters":[],
@@ -86,22 +86,6 @@ public sealed class CommandLineTests : IDisposable
 
         Assert.DoesNotContain("E-CALL-UNKNOWN", result.Output, StringComparison.Ordinal);
         Assert.Contains("time.now (used by time.nowUnixMillis)", result.Output, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Duplicate_parameters_of_a_long_function_id_stay_a_short_report(bool json)
-    {
-        var parameters = string.Join(',', Enumerable.Range(0, 9_000).Select(i => $$"""{"name":"p{{i / 2}}","type":"I32"}"""));
-        var input = PureModule.Replace("main", new string('f', 60_000), StringComparison.Ordinal)
-            .Replace("\"parameters\":[]", $"\"parameters\":[{parameters}]", StringComparison.Ordinal);
-
-        var result = await ExplainAsync(input, json ? ["--json"] : []);
-
-        Assert.Equal(CommandLine.Rejected, result.Exit);
-        Assert.Contains("function id is longer than 256 characters", result.Output, StringComparison.Ordinal);
-        Assert.InRange(result.Output.Length, 1, 200_000);
     }
 
     [Fact]
@@ -203,41 +187,6 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal(call, position.GetProperty("line").GetInt32());
     }
 
-    [Fact]
-    public async Task Many_subscriptions_with_a_long_kernel_name_stay_a_short_error()
-    {
-        var subscriptions = string.Join(',', Enumerable.Repeat("""{"event":"e","kernel":"k"}""", 5_000));
-        var input = $$$"""
-            {"manifest":{"pluginId":"example","contract":"IEventKernel<e>","mode":"Auto","effects":["Cpu"],"liveSettings":[],
-            "subscriptions":[{{{subscriptions}}}]},"module":{{{PureModule[..^1]}}},
-            "metadata":{"pluginId":"example","kernel":"{{{new string('K', 60_000)}}}"} } }
-            """;
-
-        var result = await ExplainAsync(input);
-
-        Assert.Equal(CommandLine.InvalidInput, result.Exit);
-        Assert.Contains("exactly one hook subscription", result.Error, StringComparison.Ordinal);
-        Assert.InRange(result.Error.Length, 1, 10_000);
-    }
-
-    [Fact]
-    public async Task A_long_list_of_problems_is_cut()
-    {
-        const string call = """{"op":"return","value":{"call":"shop.price","args":[]}}""";
-        var bad = string.Join(',', Enumerable.Repeat(call, 300));
-        var input = PureModule.Replace("""{"op":"return","value":{"i32":42}}""", bad, StringComparison.Ordinal);
-        var result = await ExplainAsync(input);
-
-        Assert.Equal(CommandLine.Rejected, result.Exit);
-        Assert.Matches(@"\(and \d+ more\)", result.Output);
-        Assert.Equal(100, result.Output.Split('\n').Count(line => line.StartsWith("  E-", StringComparison.Ordinal)));
-        Assert.Contains("  E-CALL-UNKNOWN (2:", result.Output, StringComparison.Ordinal);
-
-        using var json = JsonDocument.Parse((await ExplainAsync(input, "--json")).Output);
-        Assert.Equal(100, json.RootElement.GetProperty("diagnostics").GetArrayLength());
-        Assert.True(json.RootElement.GetProperty("diagnosticsTruncated").GetBoolean());
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -258,21 +207,32 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task A_long_function_id_is_not_repeated_for_every_operation()
+    public async Task Help_succeeds()
     {
-        var body = string.Join(',', Enumerable.Repeat("{\"op\":\"break\"}", 2_000));
-        var input = PureModule.Replace("main", new string('f', 8_000), StringComparison.Ordinal)
-            .Replace("{\"op\":\"return\",\"value\":{\"i32\":42}}", body, StringComparison.Ordinal);
+        var help = await RunAsync("--help");
 
-        var result = await ExplainAsync(input, "--json");
-
-        Assert.Equal(CommandLine.Rejected, result.Exit);
-        Assert.InRange(result.Output.Length, 100_000, 1_000_000);
+        Assert.Equal(CommandLine.Accepted, help.Exit);
+        Assert.Contains("Exit codes", help.Output, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Help_succeeds()
-        => Assert.Contains("Exit codes", (await RunAsync("--help")).Output, StringComparison.Ordinal);
+    [Theory]
+    [InlineData]
+    [InlineData("--json")]
+    public async Task A_report_that_cannot_be_written_is_an_error(params string[] options)
+    {
+        await File.WriteAllTextAsync(_path, PureModule);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+        var exit = await CommandLine.RunAsync(["explain", _path, .. options], new FullWriter(), error);
+
+        Assert.Equal(CommandLine.InvalidInput, exit);
+        Assert.Contains("could not be written: disk full", error.ToString(), StringComparison.Ordinal);
+    }
+
+    private sealed class FullWriter : StringWriter
+    {
+        public override Task WriteLineAsync(string? value) => throw new IOException("disk full");
+    }
 
     private static JsonElement Only(JsonElement root, string list, string key, string value)
         => Assert.Single(root.GetProperty(list).EnumerateArray(), item => item.GetProperty(key).GetString() == value);
