@@ -139,4 +139,19 @@ public sealed partial class ExplainInstallTests
         var denied = Assert.Single(inspection.InstallPermissions, permission => !permission.Allowed);
         Assert.Equal(("kernel.install", CapabilityDenialReason.NotGranted), (denied.CapabilityId, denied.Reason));
     }
+
+    [Theory]
+    [InlineData(false, false, 3)]
+    [InlineData(true, false, 5)]
+    [InlineData(false, true, 5)]
+    public async Task Only_callback_subscriptions_need_the_project_and_callback_permissions(bool local, bool resultLocal, int count)
+    {
+        var package = ProjectingPackage();
+        var subscription = package.Manifest.Subscriptions[0] with { LocalTerminal = local, ResultLocalTerminal = resultLocal };
+
+        var inspection = await ExplainSharedAsync(
+            missing: null, package with { Manifest = package.Manifest with { Subscriptions = [subscription] } });
+
+        Assert.Equal(Permissions.Take(count), inspection.InstallPermissions.Select(permission => permission.CapabilityId));
+    }
 }

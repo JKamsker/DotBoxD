@@ -63,6 +63,7 @@ plugins.
 For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`. With a shared
 capability policy, pass the `CapabilitySession` as the fourth argument, and check
 the capabilities even when `Accepted` is true: module validation does not look at the shared policy.
+Capabilities that you withdrew with `SandboxHost.RevokeCapability` still show as granted there, because no host is involved.
 
 ### Why was one call denied?
 
