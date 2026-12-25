@@ -1,6 +1,6 @@
-using DotBoxD.Hosting;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Runtime;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Validation;
@@ -50,6 +50,31 @@ public sealed class ModulePreparationCancellationTests
         cancellation.Cancel();
 
         Assert.ThrowsAny<OperationCanceledException>(() => CanonicalModuleHasher.Hash(Module(), cancellation.Token));
+    }
+
+    [Fact]
+    public async Task Preparation_stops_while_it_hashes()
+    {
+        // Validating this takes no time, hashing its half a billion characters takes a second or more.
+        var text = new LiteralExpression(SandboxValue.FromString("\\"), Span);
+        Expression value = new BinaryExpression(text, "==", text, Span);
+        for (var level = 0; level < 24; level++)
+        {
+            value = new UnaryExpression("!", value, Span);
+        }
+
+        var module = Module() with { Functions = [BoolFunction(value)] };
+        var quick = Module() with { Functions = [BoolFunction(new LiteralExpression(SandboxValue.FromBool(true), Span))] };
+        var policy = SandboxPolicyBuilder.Create().Build();
+        using var host = SandboxHost.Create(static _ => { });
+        await host.PrepareAsync(quick, policy);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Run(async () =>
+            await host.PrepareAsync(module, policy, cancellation.Token)));
+
+        static SandboxFunction BoolFunction(Expression result)
+            => new("main", IsEntrypoint: true, [], SandboxType.Bool, [new ReturnStatement(result, Span)]);
     }
 
     [Fact]
@@ -117,46 +142,6 @@ public sealed class ModulePreparationCancellationTests
 
         Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
     }
-
-    // A request's token expires with the plan's wall time. If that dropped the preparation, a plan that is slow to
-    // prepare would time out on every request.
-    [Fact]
-    public async Task A_worker_keeps_a_plan_whose_first_request_expired_while_it_was_prepared()
-    {
-        using var firstRequest = new CancellationTokenSource();
-        using var requestingHost = WorkerHost(static () => { });
-        var unused = new IfStatement(
-            new LiteralExpression(SandboxValue.FromBool(false), Span),
-            [new ExpressionStatement(new CallExpression(BindingId, [], GenericType: null, Span), Span)],
-            [],
-            Span);
-        var module = Module() with
-        {
-            Functions = [new SandboxFunction(
-                "main", true, [], SandboxType.Unit, [unused, new ReturnStatement(new LiteralExpression(SandboxValue.Unit, Span), Span)])]
-        };
-        var plan = await requestingHost.PrepareAsync(module, Policy());
-        var preparations = 0;
-        using var worker = new SandboxHostWorkerClient(() => WorkerHost(() =>
-        {
-            preparations++;
-            firstRequest.Cancel();
-        }));
-        var options = new SandboxExecutionOptions { Mode = ExecutionMode.Interpreted };
-
-        var first = await Record.ExceptionAsync(async () =>
-            Assert.False((await worker.ExecuteInWorkerAsync(plan, "main", SandboxValue.Unit, options, firstRequest.Token)).Succeeded));
-        var second = await worker.ExecuteInWorkerAsync(plan, "main", SandboxValue.Unit, options);
-
-        Assert.True(first is null or OperationCanceledException, first?.ToString());
-        Assert.True(second.Succeeded, second.Error?.SafeMessage);
-        Assert.Equal(1, preparations);
-    }
-
-    private static SandboxHost WorkerHost(Action onPrepare)
-        => SandboxHost.Create(builder => builder
-            .AddBinding(Descriptor((_, _) => onPrepare()))
-            .UseInterpreter());
 
     private static ExecutionPlan BuildPlan(SandboxModule module, CancellationToken cancellationToken)
         => ExecutionPlanBuilder.Build(

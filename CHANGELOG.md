@@ -325,12 +325,19 @@ Services, Kernels, and Pushdown.
 - **Preparing a kernel has a size limit and can be cancelled:** a module that nests deeper than 512 levels
   (`E-IR-DEPTH`), or has more than 100,000 nodes, more than 1,048,576 characters of names and text, or a type of more
   than 1,024 nodes (`E-IR-LIMIT`), is refused before anything recursive walks it. A node counts each time it is
-  reached. Before, a deep module built in memory overflowed the host's stack, and one whose nodes shared their children
-  could keep validation busy forever. Of these limits only the one on types can refuse a module that JSON import accepts.
-  `SandboxHost.PrepareAsync` and plugin installs now observe their cancellation token during validation and hashing.
+  reached. Before, a deep module built in memory overflowed the host's stack, and one whose nodes shared their
+  children could keep validation busy forever. Of these limits only the ones on types and reached bindings can refuse
+  a module that JSON import accepts. The type limit also covers types that analysis derives and the return types of
+  bindings a module calls. Type names of more than 64 characters, which were never valid, and modules whose functions
+  reach more than 1,000,000 bindings in total (a binding counts for each function that reaches it) are refused the
+  same way. `SandboxHost.PrepareAsync` and plugin installs now observe their cancellation token during validation and
+  hashing.
+- **`SandboxHostWorkerClient` prepares a plan once for all requests that wait for it:** a request whose token expires
+  no longer waits for its preparation to end, and the preparation is kept for later requests.
 - **Hashing a module no longer builds its canonical form in memory:** each backslash or control character in a string
   doubles per level of nested expressions in that form, so a JSON module of under 1 KB could take gigabytes. It is now
-  hashed as it is written, with the same result, and refused past 1,073,741,824 characters (`E-IR-LIMIT`).
+  hashed as it is written, with the same result, and refused past 1,073,741,824 characters, or past 16,777,216 for one
+  entry of a map literal (`E-IR-LIMIT`).
 - **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
   loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
   host's own loop) before the first deadline check.

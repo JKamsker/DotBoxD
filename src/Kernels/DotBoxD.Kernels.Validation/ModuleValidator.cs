@@ -73,7 +73,8 @@ public sealed class ModuleValidator
                 return ModuleValidationResult.Failure(diagnostics);
             }
 
-            bindingReferences = BindingReferenceCollector.CollectByFunction(module, bindings, cancellationToken);
+            bindingReferences = BindingReferenceCollector.CollectByFunction(
+                module, bindings, BindingReferenceResolver.MaxPreparedReferences, cancellationToken);
             CatalogBindingSignatureValidator.ValidateReferenced(module, bindingReferences, bindings, diagnostics);
             if (diagnostics.Count > 0)
             {

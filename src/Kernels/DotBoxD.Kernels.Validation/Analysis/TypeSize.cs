@@ -12,6 +12,15 @@ internal static class TypeSize
     /// <summary>Most nodes a type may have, itself included. JSON import accepts larger types than this.</summary>
     public const int MaxNodes = 1_024;
 
+    /// <summary>
+    /// Most characters in a type's name, the most an opaque id type may have. Longer names are never valid, but
+    /// analysis would derive types that repeat them before it reports that.
+    /// </summary>
+    public const int MaxNameLength = 64;
+
+    public static SandboxDiagnostic NameTooLong()
+        => new("E-IR-LIMIT", $"a type name has more than {MaxNameLength} characters");
+
     public static SandboxDiagnostic TooLarge(SourceSpan? span = null)
         => new("E-IR-LIMIT", $"a type has more than {MaxNodes} nodes", Span: span);
 

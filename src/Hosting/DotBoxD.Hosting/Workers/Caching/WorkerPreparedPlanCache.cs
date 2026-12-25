@@ -62,7 +62,7 @@ internal sealed class WorkerPreparedPlanCache : IDisposable
 
     // Preserve value equality across independently prepared equivalent requests, including all
     // metadata dimensions. A shared seal alone does not identify the requested module and policy.
-    private readonly record struct CacheKey(
+    internal readonly record struct CacheKey(
         ExecutionPlanSeal PlanSeal,
         string ModuleHash,
         string PlanHash,

@@ -97,6 +97,22 @@ public sealed class ModulePreparationBudgetTests
         Assert.Equal("E-IR-LIMIT", diagnostic.Code);
     }
 
+    // Past 63 levels the length would no longer fit the counter, so it has to be checked on every level.
+    [Theory]
+    [InlineData(64)]
+    [InlineData(100)]
+    [InlineData(300)]
+    public void Escaped_text_is_refused_at_any_depth(int levels)
+    {
+        var text = new LiteralExpression(SandboxValue.FromString("\\"), Span);
+        Expression isEqual = new BinaryExpression(text, "==", text, Span);
+        var value = Nested(isEqual, levels, static inner => new UnaryExpression("!", inner, Span));
+
+        var diagnostic = Assert.Single(Refused(Module(value)).Diagnostics);
+
+        Assert.Equal("E-IR-LIMIT", diagnostic.Code);
+    }
+
     [Theory]
     [InlineData("unary")]
     [InlineData("binary")]

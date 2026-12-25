@@ -122,6 +122,12 @@ internal sealed class ModuleBudgetValidator
                 return;
             }
 
+            if (current.Type.Name?.Length > TypeSize.MaxNameLength)
+            {
+                _budget.Violation = TypeSize.NameTooLong();
+                return;
+            }
+
             _budget.AddText(current.Type.Name);
             foreach (var argument in current.Type.Arguments)
             {

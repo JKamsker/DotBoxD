@@ -32,8 +32,8 @@ internal readonly struct CanonicalField
 internal sealed class CanonicalRecord
 {
     /// <summary>
-    /// Most characters the canonical form of one module may have, about as many as a string can hold, so no module
-    /// that could be hashed as one string is refused. Only text with backslashes or control characters (escaped to a
+    /// Most characters the canonical form of one module may have: about as many as a string can hold, so no module
+    /// that could be hashed as one string is refused for its total length. Only text with backslashes or control characters (escaped to a
     /// backslash sequence) under many levels of expressions comes near it.
     /// </summary>
     public const long MaxLength = 1_073_741_824;

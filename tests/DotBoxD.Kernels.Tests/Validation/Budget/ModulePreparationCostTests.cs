@@ -8,6 +8,7 @@ using DotBoxD.Kernels.Tests._TestSupport;
 namespace DotBoxD.Kernels.Tests.Validation.Budget;
 
 // Modules inside the size limits whose shape used to multiply the cost of preparing them.
+[Collection(AllocationMeasurementCollection.Name)]
 public sealed class ModulePreparationCostTests
 {
     private const long ModestAllocation = 64L * 1024 * 1024;
@@ -101,6 +102,21 @@ public sealed class ModulePreparationCostTests
             var failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, module));
             Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
         }
+    }
+
+    // Each step derives a type that repeats the one before, so one long name was copied thousands of times.
+    [Theory]
+    [InlineData(64, "E-TYPE-UNKNOWN")]
+    [InlineData(65, "E-IR-LIMIT")]
+    public void The_length_of_a_type_name_is_limited(int length, string code)
+    {
+        using var host = SandboxTestHost.Create();
+        var parameter = new Parameter("p", SandboxType.Scalar(new string('T', length)));
+
+        var failure = Assert.Throws<SandboxValidationException>(() => Prepare(
+            host, Module(new SandboxFunction("main", true, [parameter], SandboxType.I32, [Return(Int(0))]))));
+
+        Assert.Equal(code, failure.Diagnostics[0].Code);
     }
 
     private static long Allocated(Action action)

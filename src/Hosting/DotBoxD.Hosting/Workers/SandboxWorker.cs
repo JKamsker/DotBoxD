@@ -45,11 +45,13 @@ public interface ISandboxWorkerClient
 public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
 {
     private readonly WorkerPreparedPlanCache _preparedPlans = new();
+    private readonly WorkerPlanPreparations _preparations;
     private Lazy<SandboxHost>? _workerHost;
 
     public SandboxHostWorkerClient(Func<SandboxHost> hostFactory)
     {
         ArgumentNullException.ThrowIfNull(hostFactory);
+        _preparations = new WorkerPlanPreparations(_preparedPlans);
         _workerHost = new Lazy<SandboxHost>(
             () => hostFactory() ?? throw new InvalidOperationException("worker host factory returned null"),
             LazyThreadSafetyMode.ExecutionAndPublication);
@@ -109,21 +111,9 @@ public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
         SandboxHost workerHost,
         ExecutionPlan plan,
         CancellationToken cancellationToken)
-    {
-        if (_preparedPlans.TryGet(plan, out var cached))
-        {
-            return cached;
-        }
-
-        // The request's token expires with the plan's wall time. Preparation is bounded and its result is kept for later
-        // requests, so cancelling it would make every request of a plan that is slow to prepare start over and time out.
-        cancellationToken.ThrowIfCancellationRequested();
-        var prepared = await workerHost
-            .PrepareAsync(plan.Module, plan.Policy, CancellationToken.None)
-            .ConfigureAwait(false);
-        _preparedPlans.TryAdd(plan, prepared);
-        return prepared;
-    }
+        => _preparedPlans.TryGet(plan, out var cached)
+            ? cached
+            : await _preparations.PrepareAsync(workerHost, plan, cancellationToken).ConfigureAwait(false);
 
     private SandboxHost WorkerHost()
     {
