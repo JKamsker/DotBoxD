@@ -11,7 +11,7 @@ need TCP or custom transports do not take a named-pipe dependency.
 dotnet add package DotBoxD.Transports.NamedPipes
 ```
 
-The package depends on `DotBoxD` and reuses `StreamConnection` for framing. That means
+The package depends on `DotBoxD.Services` and reuses `StreamConnection` for framing. That means
 named-pipe traffic uses the same length validation, serialized sends, pooled receive
 buffers, and clean EOF behavior as every other stream-backed DotBoxD connection.
 
@@ -60,7 +60,7 @@ var transport = new NamedPipeClientTransport("build-agent-01", "my-plugin-host")
 ## Duplex Peers
 
 Named-pipe streams are duplex, so a single `RpcPeer` over one pipe connection can both serve
-and call services when both processes need to talk over the same authenticated pipe. The
+and call services when both processes need to talk over the same pipe. The
 transports already hand back an `IRpcChannel` (`clientTransport.Connection!` /
 `serverConnection` from `AcceptAsync`); wrap a raw `PipeStream` in `StreamConnection` only when
 you manage the stream yourself. Each side calls `Provide...` for what it serves and `Get...` for
@@ -99,3 +99,9 @@ default `1` for bounded-concurrent dispatch instead of strict serial-per-connect
 surfaces read-loop failures with endpoint and error details. On a host, subscribe per peer inside
 `ForEachPeer` (for example `peer.ReadError += ...`) or watch `host.PeerDisconnected` for the
 aggregate signal.
+
+## Who can connect
+
+The server always uses `PipeOptions.CurrentUserOnly`: only processes of the same OS user can connect, and any of
+them can. See [transport security](/security/transport/) for what that means for a plugin host, and for running
+host and plugin as different users.

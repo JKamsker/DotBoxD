@@ -1,0 +1,81 @@
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+namespace DotBoxD.Services.Tests.Transport.Security;
+
+/// <summary>A throwaway private CA, so the TLS tests keep full chain, purpose and host-name validation on.</summary>
+internal sealed class TestCertificateAuthority : IDisposable
+{
+    private const string ServerAuthentication = "1.3.6.1.5.5.7.3.1";
+    private const string ClientAuthentication = "1.3.6.1.5.5.7.3.2";
+
+    private readonly X509Certificate2 _root;
+    private readonly List<X509Certificate2> _issued = [];
+
+    public TestCertificateAuthority()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=DotBoxD test CA", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        _root = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(2));
+    }
+
+    public X509Certificate2 IssueServer(string dnsName) => Issue(dnsName, ServerAuthentication);
+
+    public X509Certificate2 IssueClient(string name) => Issue(name, ClientAuthentication);
+
+    public SslServerAuthenticationOptions ServerOptions(X509Certificate2 certificate) => new()
+    {
+        ServerCertificate = certificate,
+        ClientCertificateRequired = true,
+        CertificateChainPolicy = TrustOnlyThisAuthority()
+    };
+
+    public SslClientAuthenticationOptions ClientOptions(X509Certificate2? certificate, string serverName = "localhost") => new()
+    {
+        TargetHost = serverName,
+        ClientCertificates = certificate is null ? null : [certificate],
+        CertificateChainPolicy = TrustOnlyThisAuthority()
+    };
+
+    public void Dispose()
+    {
+        _issued.ForEach(static certificate => certificate.Dispose());
+        _root.Dispose();
+    }
+
+    private X509ChainPolicy TrustOnlyThisAuthority()
+    {
+        var policy = new X509ChainPolicy
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            RevocationMode = X509RevocationMode.NoCheck // The throwaway CA publishes no revocation list.
+        };
+        policy.CustomTrustStore.Add(_root);
+        return policy;
+    }
+
+    private X509Certificate2 Issue(string name, string purpose)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(purpose)], true));
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName(name);
+        request.CertificateExtensions.Add(names.Build());
+        using var signed = request.Create(
+            _root,
+            DateTimeOffset.UtcNow.AddMinutes(-30),
+            DateTimeOffset.UtcNow.AddHours(1),
+            RandomNumberGenerator.GetBytes(16));
+        using var withKey = signed.CopyWithPrivateKey(key);
+
+        // Windows TLS cannot use an ephemeral key, so round-trip through PKCS#12.
+        var certificate = X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pfx), null);
+        _issued.Add(certificate);
+        return certificate;
+    }
+}

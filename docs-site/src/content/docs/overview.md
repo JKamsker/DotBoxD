@@ -120,8 +120,8 @@ maintained GameServer sample:
 
 Production-grade reference for the RPC/channel layer:
 [quick start](/channels/quick-start/), [API reference](/channels/api-reference/),
-[named-pipe](/channels/named-pipe-transport/) and [WebSocket](/channels/websocket-setup/)
-transports, [Unity integration](/channels/unity-integration/), and
+[named-pipe transport](/channels/named-pipe-transport/), [WebSocket](/channels/websocket-setup/),
+[transport security](/security/transport/), [Unity integration](/channels/unity-integration/), and
 [performance hot paths](/channels/performance/).
 
 ### Security & reference

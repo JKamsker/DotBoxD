@@ -5,6 +5,10 @@
 This release establishes **DotBoxD**, a single contract-first .NET extension runtime spanning
 Services, Kernels, and Pushdown.
 
+- **Transport security docs:** a tested mutual-TLS listener and client built from public API, with a warning that
+  `PluginConnectionHost` serves whichever peer connects first. See
+  [Transport security](https://dotboxd.kamsker.at/security/transport/). The WebSocket walkthrough, whose sample
+  transport did not work, is replaced by a tested composition for .NET 10.
 - **Merged repositories:** the formerly standalone ShaRPC (RPC framework) and Safe-IR (kernel
   sandbox) projects were combined into one monorepo via history-preserving subtree merges. See
   [Migration from standalone repos](https://dotboxd.kamsker.at/contributing/migration-from-standalone-repos/)

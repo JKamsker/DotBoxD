@@ -392,7 +392,8 @@ including the OS-assigned port when the transport is created with port `0`.
 The TCP transport sends cleartext and does not authenticate peers: anyone who can reach the port can
 call every provided service. Binding beyond loopback is therefore an explicit choice -
 `new TcpServerTransport(IPAddress.Any, port)` (or a specific interface address) - and requires the
-application to authenticate peers and run over a trusted network or a TLS tunnel.
+application to authenticate peers and encrypt the connection. See
+[transport security](/security/transport/) for a tested mutual-TLS setup.
 
 **Breaking change:** `TcpServerTransport(int port)` previously bound to `IPAddress.Any`. Servers that
 must stay reachable from other machines have to pass the address explicitly.

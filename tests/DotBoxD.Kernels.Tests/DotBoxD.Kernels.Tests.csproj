@@ -32,6 +32,10 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- The documented TLS recipe; DotBoxD.Services.Tests owns it, and here it feeds a PluginConnectionHost. -->
+    <Compile Include="../DotBoxD.Services.Tests/Transport/Security/TestCertificateAuthority.cs" Link="Plugins/Runtime/ConnectionHost/Tls/%(Filename)%(Extension)" />
+    <Compile Include="../DotBoxD.Services.Tests/Transport/Security/TlsClient.cs" Link="Plugins/Runtime/ConnectionHost/Tls/%(Filename)%(Extension)" />
+    <Compile Include="../DotBoxD.Services.Tests/Transport/Security/TlsServerTransport.cs" Link="Plugins/Runtime/ConnectionHost/Tls/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -32,6 +32,8 @@ internal static class GamePluginHost
 
                 // Two services per connection: the control-plane (install IR, settings, hold) and the domain
                 // world surface. ProvideGameWorldAccess is generated from [RpcService] on the interface.
+                // The world surface is raw access: the peer may call every method directly, and kernel capabilities
+                // do not apply. That is only right for a trusted plugin such as the one this sample launches.
                 peer.ProvideGamePluginControlService(service);
                 peer.ProvideGameWorldAccess(new GameWorldAccess(world));
                 return service;

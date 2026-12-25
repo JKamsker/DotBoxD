@@ -1,0 +1,362 @@
+---
+title: 'Transport security'
+description: 'What each DotBoxD transport protects, and a tested mutual-TLS setup for connections that leave the machine.'
+---
+A DotBoxD channel carries frames. Whether the other end is who you think it is, and whether anyone can read
+along, depends on the transport underneath:
+
+| Transport | Encrypted | Peer authenticated | Use it for |
+|---|---|---|---|
+| Named pipes (`NamedPipeServerTransport`) | Stays on the machine | Same OS user only (`PipeOptions.CurrentUserOnly`) | Plugins and sidecars on one machine |
+| TCP (`TcpServerTransport`) | **No** | **No** | Loopback, or inside a tunnel that does both |
+| TLS (the recipe below) | Yes | Yes, with client certificates | Anything that crosses a network |
+
+The frame-read timeout and size limits of these transports bound resource use. They are not authentication.
+
+## The single plugin slot
+
+`PluginConnectionHost` serves **the first peer its transport accepts** and closes every later one. It cannot
+tell whether that peer is your plugin:
+
+- Over plain TCP, any process that can reach the port can connect first. It then holds the plugin session with
+  every service you provide in `configure`, and your real plugin is turned away.
+- Loopback only narrows this to every process, of every user, on the machine.
+- Over a named pipe the peer must run as the same OS user, and the pipe name must be hard to guess
+  (`dotboxd-` plus a GUID, handed to the plugin when you launch it). Another process of that user can still
+  connect first if it learns the name.
+
+So let the transport hand over a connection only once the peer has proven who it is. That is what the recipe
+does: a refused peer never reaches `PluginConnectionHost` and does not use up the slot.
+
+## Mutual TLS
+
+DotBoxD ships no TLS transport, because certificates and trust are decisions of your application. The two
+classes below need only the `DotBoxD.Services` package and .NET 9 or later. Copy them into your application;
+the code is compiled and [tested](https://github.com/JKamsker/DotBoxD/blob/main/tests/DotBoxD.Services.Tests/Transport/Security/TlsTransportTests.cs)
+in the DotBoxD repository exactly as shown here.
+
+### Host
+
+```csharp
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+// Trust only the private CA that issues your plugin certificates, never the machine's public CAs.
+var clientTrust = new X509ChainPolicy
+{
+    TrustMode = X509ChainTrustMode.CustomRootTrust,
+    // Needs a CRL or OCSP endpoint in your certificates. With NoCheck, revoke by removing the hash below.
+    RevocationMode = X509RevocationMode.Online,
+};
+clientTrust.CustomTrustStore.Add(pluginAuthority);
+
+// Certificate hash -> principal. An unknown certificate is refused even if the CA issued it.
+var principals = new Dictionary<string, string> { [inventoryPluginSha256] = "inventory-plugin" };
+
+var transport = new TlsServerTransport(
+    new IPEndPoint(IPAddress.Any, 7443),
+    new SslServerAuthenticationOptions
+    {
+        ServerCertificate = serverCertificate,
+        ClientCertificateRequired = true,
+        CertificateChainPolicy = clientTrust,
+    },
+    certificate => principals.GetValueOrDefault(certificate.GetCertHashString(HashAlgorithmName.SHA256)))
+{
+    ConnectionRefused = exception => logger.LogWarning(exception, "Refused a connection"),
+};
+
+// One plugin:
+await using var plugin = await PluginConnectionHost<MyControlService>.StartAsync(server, transport, Configure);
+
+// Or any number of RPC clients. peer.RemoteEndpoint is the principal:
+await using var host = RpcHost
+    .Listen(transport, new MessagePackRpcSerializer())
+    .ForEachPeer(peer => peer.ProvideMyService(new MyService(caller: peer.RemoteEndpoint)));
+await host.StartAsync();
+```
+
+Use one of the two: a transport instance belongs to one host.
+
+### Client
+
+```csharp
+await using var connection = await TlsClient.ConnectAsync(
+    "host.example.com",
+    7443,
+    new SslClientAuthenticationOptions
+    {
+        TargetHost = "host.example.com", // must match the server certificate
+        ClientCertificates = [clientCertificate],
+        CertificateChainPolicy = serverTrust, // leave unset if a public CA issued the server certificate
+    },
+    timeout: TimeSpan.FromSeconds(10));
+
+await using var peer = RpcPeer
+    .Over(connection, new MessagePackRpcSerializer(), new RpcPeerOptions { RejectInboundCalls = true })
+    .Start();
+```
+
+A plugin that uses `RpcMessagePackIpc.ConnectAsync` or a generated plugin server passes
+`new SingleConnectionTransport(connection, ownsConnection: true)` as its transport.
+
+### `TlsServerTransport`
+
+```csharp
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Channels;
+using DotBoxD.Services.Transport;
+
+public sealed class TlsServerTransport : IServerTransport
+{
+    private const int MaxPendingHandshakes = 64;
+
+    private readonly TcpListener _listener;
+    private readonly SslServerAuthenticationOptions _tls;
+    private readonly Func<X509Certificate2, string?> _mapPrincipal;
+    private readonly SemaphoreSlim _handshakeSlots = new(MaxPendingHandshakes);
+    private readonly Channel<IRpcChannel> _authenticated = Channel.CreateBounded<IRpcChannel>(MaxPendingHandshakes);
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly object _lifecycle = new();
+    private Task? _acceptLoop;
+    private Task? _stopped;
+
+    /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
+    /// <param name="endpoint">The interface and port to listen on.</param>
+    /// <param name="tls">The server certificate and the trust policy for client certificates.</param>
+    /// <param name="mapPrincipal">
+    /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
+    /// returns null to refuse it. The principal becomes the peer's <c>RemoteEndpoint</c>. Handshakes call
+    /// this concurrently.
+    /// </param>
+    public TlsServerTransport(
+        IPEndPoint endpoint,
+        SslServerAuthenticationOptions tls,
+        Func<X509Certificate2, string?> mapPrincipal)
+    {
+        _listener = new TcpListener(endpoint);
+        _tls = tls;
+        _mapPrincipal = mapPrincipal;
+    }
+
+    /// <summary>A connection that does not finish its handshake in this time is closed.</summary>
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Reports refused connections, for logging. Must not throw; may be called concurrently.</summary>
+    public Action<Exception>? ConnectionRefused { get; init; }
+
+    public IPEndPoint LocalEndpoint => (IPEndPoint)_listener.LocalEndpoint;
+
+    public Task StartAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_lifecycle)
+        {
+            if (_acceptLoop is not null || _stopped is not null)
+            {
+                throw new InvalidOperationException("The transport was already started or stopped.");
+            }
+
+            _listener.Start();
+            _acceptLoop = Task.Run(AcceptLoopAsync, CancellationToken.None);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public async Task<IRpcChannel> AcceptAsync(CancellationToken ct = default) =>
+        await _authenticated.Reader.ReadAsync(ct).ConfigureAwait(false);
+
+    public Task StopAsync(CancellationToken ct = default)
+    {
+        lock (_lifecycle)
+        {
+            _stopped ??= Task.Run(StopCoreAsync, CancellationToken.None);
+        }
+
+        return _stopped.WaitAsync(ct);
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+
+    private async Task AcceptLoopAsync()
+    {
+        while (!_stopping.IsCancellationRequested)
+        {
+            // Handshakes run concurrently, so one silent client cannot hold up the others, but their
+            // number is bounded, so unauthenticated clients cannot use unlimited memory.
+            await _handshakeSlots.WaitAsync(_stopping.Token).ConfigureAwait(false);
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync(_stopping.Token).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _handshakeSlots.Release();
+                if (_stopping.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                // For example a reset before the accept, or no free sockets: back off, then keep listening.
+                ConnectionRefused?.Invoke(exception);
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _stopping.Token).ConfigureAwait(false);
+                continue;
+            }
+
+            _ = AuthenticateAndReleaseSlotAsync(client);
+        }
+    }
+
+    private async Task AuthenticateAndReleaseSlotAsync(TcpClient client)
+    {
+        try
+        {
+            await AuthenticateAsync(client).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            client.Dispose();
+            if (!_stopping.IsCancellationRequested)
+            {
+                ConnectionRefused?.Invoke(exception);
+            }
+        }
+        finally
+        {
+            _handshakeSlots.Release();
+        }
+    }
+
+    private async Task AuthenticateAsync(TcpClient client)
+    {
+        client.NoDelay = true;
+        var stream = new SslStream(client.GetStream());
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+            deadline.CancelAfter(HandshakeTimeout);
+            await stream.AuthenticateAsServerAsync(_tls, deadline.Token).ConfigureAwait(false);
+
+            // Fails closed when the options do not require a client certificate.
+            var principal = stream.RemoteCertificate is X509Certificate2 certificate ? _mapPrincipal(certificate) : null;
+            if (principal is null)
+            {
+                throw new AuthenticationException("The client certificate does not map to an allowed principal.");
+            }
+
+            await _authenticated.Writer
+                .WriteAsync(new StreamConnection(stream, principal), _stopping.Token)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            await stream.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task StopCoreAsync()
+    {
+        await _stopping.CancelAsync().ConfigureAwait(false);
+        _listener.Stop();
+        if (_acceptLoop is not null)
+        {
+            await _acceptLoop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        // Every slot is free again once the last handshake has ended.
+        for (var slot = 0; slot < MaxPendingHandshakes; slot++)
+        {
+            await _handshakeSlots.WaitAsync().ConfigureAwait(false);
+        }
+
+        // Connections nobody accepted are still ours to close.
+        _authenticated.Writer.TryComplete();
+        while (_authenticated.Reader.TryRead(out var connection))
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+}
+```
+
+### `TlsClient`
+
+```csharp
+using System.Net.Security;
+using System.Net.Sockets;
+using DotBoxD.Services.Transport;
+
+public static class TlsClient
+{
+    /// <summary>Connects, authenticates the server, and returns a channel for <c>RpcPeer.Over</c>.</summary>
+    public static async Task<StreamConnection> ConnectAsync(
+        string host,
+        int port,
+        SslClientAuthenticationOptions tls,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        // Without a name there is nothing to check the server certificate against.
+        ArgumentException.ThrowIfNullOrEmpty(tls.TargetHost);
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(timeout);
+        var client = new TcpClient { NoDelay = true };
+        try
+        {
+            await client.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
+            var stream = new SslStream(client.GetStream());
+            await stream.AuthenticateAsClientAsync(tls, deadline.Token).ConfigureAwait(false);
+            return new StreamConnection(stream, $"{tls.TargetHost}:{port}");
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+}
+```
+
+### What to know before you change it
+
+- **Never "fix" a certificate error with `RemoteCertificateValidationCallback = (_, _, _, _) => true`.** That
+  accepts everyone. Correct the trust store or the name instead, and never retry in plaintext.
+- **A valid certificate is identity, not permission.** `mapPrincipal` decides who may connect. What a principal
+  may do is still up to the services you provide and the kernel policy you grant.
+- **With TLS 1.3 a client can connect successfully and be refused a moment later.** It finishes its half of the
+  handshake before the server has checked the client certificate, so the refusal shows up on the first call.
+- **Unauthenticated clients can still cost you something.** At most 64 handshakes run at once, each for at most
+  `HandshakeTimeout`. Someone who keeps all 64 busy delays real clients, so limit who can reach the port.
+- **Give certificates the right purpose.** .NET checks the extended key usage, so a certificate issued only for
+  servers is refused as a client certificate.
+- **On Windows, load certificates from a store or a PKCS#12 file.** Its TLS stack cannot use the in-memory key
+  that `X509Certificate2.CreateFromPemFile` produces.
+
+If a proxy, service mesh or tunnel such as WireGuard already authenticates and encrypts the connection, plain
+`TcpServerTransport` on the tunnel's address is enough. The host then trusts everyone the tunnel lets in.
+
+## Named pipes
+
+`NamedPipeServerTransport` always uses `PipeOptions.CurrentUserOnly`, on Windows and on Unix, and there is no
+switch to turn it off. This separates OS users. It does not separate two processes of the same user.
+
+If host and plugin run as different users, create the `NamedPipeServerStream` yourself with an access rule for
+exactly that account (`NamedPipeServerStreamAcl.Create` on Windows), wait for the connection, and pass
+`new SingleConnectionServerTransport(new StreamConnection(pipe), ownsConnection: true)` to the host.
+
+## A transport is not the sandbox
+
+Transport security decides *who* is connected. An authenticated plugin can still be buggy or hostile, so
+[kernel policies](/security/sandbox-caveats/) and the choice of services you provide still matter. In particular,
+every service passed to `peer.Provide...` is directly callable by the peer, outside the kernel sandbox and
+without any capability check.
