@@ -399,7 +399,8 @@ Services, Kernels, and Pushdown.
   from, which could undo a newer assignment.
 - **Interpreter and worker results:** a call that recorded its success and then failed, for example because its return
   value had the wrong type, now keeps its error code and audit trail. Before, only quota, timeout and cancellation
-  errors did, and the run reported `HostFailure` without either for the others.
+  errors did, and the run reported `HostFailure` without either for the others. A parent host on an older version still
+  reports `HostFailure` for such a result from a newer worker, so update the parent host first.
 
 ---
 

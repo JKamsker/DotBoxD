@@ -79,8 +79,9 @@ public sealed class PluginTypedLiveSettingViewTests
             commit = Task.Run(() => view.Kernel.ModifySettingsAsync(
                 new Dictionary<string, object?> { ["MinDamage"] = 200 }).AsTask());
             await view.Value.WriteStarted.WaitAsync(timeout);
+            view.Value.PauseNextRead();
             push = Task.Run(update);
-            Assert.True(SpinWait.SpinUntil(() => view.Value.Reads > 0, timeout));
+            await view.Value.ReadStarted.WaitAsync(timeout);
         }
         finally
         {
