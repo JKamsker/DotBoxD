@@ -105,7 +105,15 @@ internal static class ExplainCommand
             builder.Grant(grant, new { }, effects);
         }
 
-        return builder.Build();
+        try
+        {
+            return builder.Build();
+        }
+        catch (InvalidOperationException exception)
+        {
+            // The builder refuses reserved capabilities, such as dotboxd.runtime.reentrant.
+            throw new ArgumentException(exception.Message, exception);
+        }
     }
 
     private static EntrypointExecution[] Execution(ExecutionPlan? plan)

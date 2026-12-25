@@ -27,6 +27,11 @@ if (!inspection.Accepted)
         logger.LogWarning("{Id}: {Reason} {Detail}",
             capability.Decision.CapabilityId, capability.Decision.Reason, capability.Decision.Detail);
     }
+
+    foreach (var permission in inspection.InstallPermissions.Where(p => !p.Allowed))
+    {
+        logger.LogWarning("{Id}: {Reason} {Detail}", permission.CapabilityId, permission.Reason, permission.Detail);
+    }
 }
 ```
 
@@ -55,7 +60,8 @@ Each call costs about as much as preparing the package, so do not offer it to
 plugins.
 
 For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`. With a shared
-capability policy, pass the session as the fourth argument.
+capability policy, pass the session as the fourth argument, and check
+the capabilities even when `Accepted` is true: module validation does not look at the shared policy.
 
 ### Why was one call denied?
 
@@ -63,18 +69,16 @@ A shared policy can deny a single call because of its resource or action. `Capab
 takes the same arguments as `Authorize` and names the check that failed. Pass the resource and action that the
 call checks:
 
-| Call | Resource | Action |
-| --- | --- | --- |
-| Host message | The target id | `send` |
-| Method of a root `[RpcService]` with `[RpcMethod(CapabilityId = "...")]` | The service name | The method's wire name |
-| Method of a nested service, called over RPC | `{parent resource}/{nested service name}` | The method's wire name |
-| Method of a nested service, called from a kernel | The binding id | `invoke` |
-| Binding that sets `AuthorizesCapabilityResource` | What the binding passes to `AuthorizeCapability` | The same |
-| Any other binding | The binding id | `invoke` |
-| File or HTTP | `null` | `null` |
+| Call | Capability | Resource | Action |
+| --- | --- | --- | --- |
+| A kernel sends a host message | `host.message.write` | The target id | `send` |
+| A kernel calls a binding you registered without `AuthorizesCapabilityResource` | The binding's `RequiredCapability` | The binding id | `invoke` |
+| A plugin calls an `[RpcMethod(CapabilityId = "...")]` over RPC, on a service you provide | That `CapabilityId` | The service name | The method's wire name |
+| A file or HTTP call | The file or HTTP capability | `null` | `null` |
 
-For a service method, use the capability id of its `[RpcMethod]`. If `[HostCapability]` names another one, a kernel
-needs both, so explain that one too, with `null` for resource and action.
+Generated service bindings, returned service handles, callbacks and events have their own rules. The
+[permission checks table](https://github.com/JKamsker/DotBoxD/blob/main/docs/design/plugin-capability-policy/README.md#permission-checks)
+lists them all.
 
 File and HTTP calls match paths and URLs with their own rules. With `null` the answer only covers whether the
 capability is granted at all, so compare the path or URL with the grant yourself. A binding that calls
@@ -113,7 +117,7 @@ dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --gran
 Create `package.json` in the plugin with `PluginPackageJsonSerializer.Export(package)`. The tool never loads
 plugin assemblies. It starts with every capability denied, and each `--grant <capability>` adds one, without
 parameters. A bare module is rejected for a grant it cannot use: a wildcard that matches none of its
-capabilities, or an id that no built-in binding uses. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
+capabilities or one that no built-in binding uses, or an id that no built-in binding uses. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
 parameters, such as `file.read`, can only be explained in a host.
 
 The tool knows only the built-in bindings. If the package calls bindings of your own host, it reports
@@ -125,7 +129,8 @@ The tool knows only the built-in bindings. If the package calls bindings of your
 | `1` | Rejected. The report says why. |
 | `2` | Wrong arguments, or a file that is not a valid package or module. This includes a package that fails the import checks, for example because its manifest and module ids differ. Also used when the report cannot be written. |
 
-Positions such as `(44:22)` are the line and column in the file you passed.
+Positions such as `(44:22)` are the line and column in the file you passed. `Export` writes a single line; pass
+`indented: true` for readable positions.
 
 `--json` writes one object with `schemaVersion: 1`, `moduleId`, `accepted`, `diagnostics` (at most 100),
 `diagnosticsTruncated`, `capabilities`, `bindings`, `execution`, `functions` (the lowered operations of each function) and `operationsTruncated`. A

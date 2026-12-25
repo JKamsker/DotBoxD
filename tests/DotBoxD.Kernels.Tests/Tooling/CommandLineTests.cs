@@ -218,20 +218,34 @@ public sealed partial class CommandLineTests : IDisposable
     [Theory]
     [InlineData]
     [InlineData("--json")]
+    public async Task A_reserved_grant_is_an_argument_error(params string[] options)
+    {
+        var result = await ExplainAsync(PureModule, ["--grant", "dotboxd.runtime.reentrant", .. options]);
+
+        Assert.Equal(CommandLine.InvalidInput, result.Exit);
+        Assert.Contains("reserved", result.Output + result.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("--json")]
+    [InlineData("--help")]
     public async Task A_report_that_cannot_be_written_is_an_error(params string[] options)
     {
         await File.WriteAllTextAsync(_path, PureModule);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
+        string[] args = ["explain", _path, .. options];
 
-        var exit = await CommandLine.RunAsync(["explain", _path, .. options], new FullWriter(), error);
+        var exit = await CommandLine.RunAsync(args, new FullWriter(), error);
 
         Assert.Equal(CommandLine.InvalidInput, exit);
+        Assert.Equal(CommandLine.InvalidInput, await CommandLine.RunAsync(args, new FullWriter(), new FullWriter()));
         Assert.Contains("could not be written: disk full", error.ToString(), StringComparison.Ordinal);
     }
 
     private sealed class FullWriter : StringWriter
     {
-        public override Task WriteLineAsync(string? value) => throw new IOException("disk full");
+        public override Task WriteLineAsync(string? value) => throw new UnauthorizedAccessException("disk full");
     }
 
     private static JsonElement Only(JsonElement root, string list, string key, string value)

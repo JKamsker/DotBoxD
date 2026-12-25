@@ -103,12 +103,13 @@ internal static class CapabilityDenialExplainer
         }
 
         var listed = active.Length > 0 ? active : covering;
+        var state = active.Length > 0 ? "is granted" : "was granted, until it expired,";
         var sameResource = listed.Where(grant => CapabilityIdentifiers.Matches(grant.Resource, resource)).ToArray();
         return sameResource.Length == 0
             ? (CapabilityDenialReason.ResourceNotGranted,
-                $"'{capabilityId}' is granted for {List(listed.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
+                $"'{capabilityId}' {state} for {List(listed.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
             : (CapabilityDenialReason.ActionNotGranted,
-                $"'{capabilityId}' on '{resource}' is granted for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for '{action}'.");
+                $"'{capabilityId}' on '{resource}' {state} for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for '{action}'.");
     }
 
     // Admission passes with any covering grant, but a scoped one still denies calls outside its scope.
@@ -135,9 +136,8 @@ internal static class CapabilityDenialExplainer
         return policy.Revoked || policy.RevocationToken.IsCancellationRequested ||
             CapabilityRevocationState.IsRevoked(policy) || session.RevocationToken.IsCancellationRequested
             ? "The policy or session was revoked."
-            : policy.RevocationToken.CanBeCanceled && !session.PolicyToken.CanBeCanceled
-            ? "The session does not carry the policy's revocation token. Open it from the policy store."
-            : "The session was opened against another snapshot of this policy version.";
+            : "The session does not carry this policy snapshot's revocation token. It was built by hand or opened " +
+              "against another snapshot; open it from the policy store.";
     }
 
     private static string Describe(PluginIdentity identity) => $"'{identity.Id}' version '{identity.Version}'";

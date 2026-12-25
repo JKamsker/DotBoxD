@@ -22,8 +22,8 @@ public static class CommandLine
 
         --grant  Grants a capability id without parameters, such as log.write or host.message.*.
                  Repeat it for several. Without it every capability is denied. A bare module
-                 is rejected for a wildcard that matches none of its capabilities, and for an
-                 id that no built-in binding uses.
+                 is rejected for a wildcard that matches none of its capabilities, or one that no
+                 built-in binding uses, and for an id that no built-in binding uses.
         --json   Writes one JSON object instead of text, for failures too.
 
         Only the built-in host bindings are known here. For a package that calls bindings of your own
@@ -44,42 +44,45 @@ public static class CommandLine
         ArgumentNullException.ThrowIfNull(error);
         if (args.Count == 0 || args.Any(argument => argument is "--help" or "-h"))
         {
-            await output.WriteLineAsync(Help).ConfigureAwait(false);
-            return args.Count == 0 ? InvalidInput : Accepted;
+            return await WriteAsync(output, Help, args.Count == 0 ? InvalidInput : Accepted, error).ConfigureAwait(false);
         }
 
         var json = args.Contains("--json", StringComparer.Ordinal);
-        string text;
-        int exit;
         try
         {
             var options = ExplainOptions.Parse(args);
             var report = await ExplainCommand.RunAsync(options, cancellationToken).ConfigureAwait(false);
-            text = json ? JsonReport.Write(report) : TextReport.Write(report);
-            exit = report.Inspection.Accepted ? Accepted : Rejected;
+            return await WriteAsync(
+                    output,
+                    json ? JsonReport.Write(report) : TextReport.Write(report),
+                    report.Inspection.Accepted ? Accepted : Rejected,
+                    error)
+                .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
             or JsonException or SandboxValidationException)
         {
-            if (!json)
-            {
-                await error.WriteLineAsync(TextReport.WriteError(exception)).ConfigureAwait(false);
-                return InvalidInput;
-            }
-
-            text = JsonReport.WriteError(exception.Message);
-            exit = InvalidInput;
+            return await (json
+                    ? WriteAsync(output, JsonReport.WriteError(exception.Message), InvalidInput, error)
+                    : WriteAsync(error, TextReport.WriteError(exception), InvalidInput, error))
+                .ConfigureAwait(false);
         }
+    }
 
+    private static async Task<int> WriteAsync(TextWriter target, string text, int exit, TextWriter error)
+    {
         try
         {
-            await output.WriteLineAsync(text).ConfigureAwait(false);
+            await target.WriteLineAsync(text).ConfigureAwait(false);
             return exit;
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            await error.WriteLineAsync($"The report could not be written: {TextReport.WriteError(exception)}").ConfigureAwait(false);
-            return InvalidInput;
+            // A full or closed output. If the error output is the one that failed, only the exit code is left.
+            return ReferenceEquals(target, error)
+                ? InvalidInput
+                : await WriteAsync(error, $"The report could not be written: {TextReport.WriteError(exception)}", InvalidInput, error)
+                    .ConfigureAwait(false);
         }
     }
 }

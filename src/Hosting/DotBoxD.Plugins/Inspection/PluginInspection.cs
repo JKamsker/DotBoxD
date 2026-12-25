@@ -21,7 +21,8 @@ public static class PluginInspection
     /// <summary>
     /// Validates <paramref name="module"/> and explains each capability it requests or requires. When
     /// <paramref name="policy"/> carries a shared capability policy, pass the host's <paramref name="session"/>
-    /// to have its grants explained too. To explain a plugin package with the checks of an install, use
+    /// to have its grants explained too; <see cref="KernelInspection.Accepted"/> does not take that policy into account,
+    /// so check the capabilities as well. To explain a plugin package with the checks of an install, use
     /// <see cref="PluginServer.ExplainInstallAsync"/>.
     /// </summary>
     public static KernelInspection Explain(
@@ -118,7 +119,8 @@ public static class PluginInspection
             ? module.Functions
                 .Where(function => function is { IsEntrypoint: true })
                 .SelectMany(function => validation.BindingReferences.GetValueOrDefault(function.Id) ?? Enumerable.Empty<string>())
-            : operations.Where(operation => operation.Kind == LoweredOperationCollector.CallKind).Select(operation => operation.Name);
+            : operations.Where(operation => operation.Kind == LoweredOperationCollector.CallKind).Select(operation => operation.Name)
+                .Except(module.Functions.Select(function => function?.Id));
         var reachable = new List<BindingSignature>();
         foreach (var id in ids.OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

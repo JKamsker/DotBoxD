@@ -45,6 +45,59 @@ public sealed class PluginInspectionTests
         Assert.True(logical.Accepted);
     }
 
+    [Theory]
+    [InlineData("granted", CapabilityDenialReason.None)]
+    [InlineData("not requested", CapabilityDenialReason.NotRequested)]
+    [InlineData("not granted", CapabilityDenialReason.NotGranted)]
+    [InlineData("expired", CapabilityDenialReason.GrantExpired)]
+    [InlineData("no session", CapabilityDenialReason.SessionMissing)]
+    public void A_shared_policy_decides_each_module_capability(string state, CapabilityDenialReason reason)
+    {
+        var identity = new PluginIdentity("inspected", "1.0.0");
+        var id = SafeTimeBindings.NowUnixMillis.RequiredCapability!;
+        var shared = new CapabilityPolicy(
+            identity,
+            1,
+            state == "not requested" ? [] : [new DotBoxD.Capabilities.CapabilityRequest(id)],
+            state == "not granted"
+                ? []
+                : [new DotBoxD.Capabilities.CapabilityGrant(id, expiresAt: state == "expired" ? DateTimeOffset.UnixEpoch : null)]);
+        var policy = SandboxPolicyBuilder.Create().GrantTimeNow().WithCapabilityPolicy(shared).Build();
+
+        var inspection = PluginInspection.Explain(
+            ClockModule(), Bindings, policy, state == "no session" ? null : new CapabilitySession(identity, 1));
+
+        Assert.Equal(reason, Assert.Single(inspection.Capabilities).Decision.Reason);
+    }
+
+    [Fact]
+    public void Only_bindings_that_an_entrypoint_reaches_are_listed()
+    {
+        var module = ClockModule();
+        var unused = module with
+        {
+            Functions = [.. PureModule().Functions, module.Functions[0] with { Id = "unused", IsEntrypoint = false }]
+        };
+
+        Assert.Empty(PluginInspection.Explain(unused, Bindings, SandboxPolicyBuilder.Create().Build()).Bindings);
+    }
+
+    [Fact]
+    public void A_function_that_shadows_a_binding_is_not_listed_as_one()
+    {
+        var module = ClockModule();
+        var shadowed = module with
+        {
+            Id = "",
+            Functions = [.. module.Functions, PureModule().Functions[0] with { Id = SafeTimeBindings.NowUnixMillis.Id, IsEntrypoint = false }]
+        };
+
+        var inspection = PluginInspection.Explain(shadowed, Bindings, SandboxPolicyBuilder.Create().Build());
+
+        Assert.False(inspection.Accepted);
+        Assert.Empty(inspection.Capabilities);
+    }
+
     [Fact]
     public void A_module_rejected_early_still_names_its_capabilities()
     {

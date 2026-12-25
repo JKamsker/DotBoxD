@@ -28,7 +28,7 @@ public sealed class CapabilityExplainTests
     [InlineData("files.read", "/tmp/a", "read", CapabilityDenialReason.GrantExpired, "2019-12-31T")]
     [InlineData("files.read", "/etc/a", "read", CapabilityDenialReason.ResourceNotGranted, "'/data/*', not for '/etc/a'")]
     [InlineData("mail.send", "team", "send", CapabilityDenialReason.GrantExpired, "2019-12-31T")]
-    [InlineData("mail.send", "other", "send", CapabilityDenialReason.ResourceNotGranted, "'team', not for 'other'")]
+    [InlineData("mail.send", "other", "send", CapabilityDenialReason.ResourceNotGranted, "was granted, until it expired, for 'team', not for 'other'")]
     [InlineData("mail.send", "team", "read", CapabilityDenialReason.ActionNotGranted, "'send', not for 'read'")]
     [InlineData("ungranted", "x", "y", CapabilityDenialReason.NotGranted, "policy version 3")]
     [InlineData("unrequested", "x", "y", CapabilityDenialReason.NotRequested, "did not request")]
@@ -107,7 +107,7 @@ public sealed class CapabilityExplainTests
             policy, new CapabilitySession(Identity, policy.Version), "clock", null, null, Now);
 
         Assert.Equal(CapabilityDenialReason.PolicyNotCurrent, explanation.Reason);
-        Assert.Contains("does not carry the policy's revocation token", explanation.Detail, StringComparison.Ordinal);
+        Assert.Contains("does not carry this policy snapshot's revocation token", explanation.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
