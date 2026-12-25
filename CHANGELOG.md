@@ -404,10 +404,11 @@ Services, Kernels, and Pushdown.
 - **Audit trails of interpreted runs:** the check on an interpreted run's result no longer replaces the result and its
   audit trail with a bare `HostFailure` when a redacted plugin message is longer than the original, a grant is denied
   in the middle of the run, the host-call budget refuses a call, or a grant expires between a call and the end of the
-  run. The check on worker results changes in the same way, except that a worker result that reports a denied capability
-  is still refused. When an interpreted run's error text looks like it holds a secret, for example because the binding id
+  run. After a denial the trail holds the failed call; only compiled runs also keep the separate `PolicyDenied` record.
+  When the error text of an in-process interpreted run looks like it holds a secret, for example because the binding id
   contains `token`, or is over 1,024 characters, the run keeps its error code and audit trail and only the text is
-  withheld.
+  withheld. The check on worker results changes in the same way, except that a worker result with a denied capability or
+  such an error text is still refused.
 
 ---
 

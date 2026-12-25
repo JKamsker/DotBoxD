@@ -69,6 +69,7 @@ internal struct SandboxWorkerBindingEvidenceSequence
         return _terminalFailureCode switch
         {
             SandboxErrorCode.QuotaExceeded => SandboxWorkerBindingEvidenceRelationship.TerminalQuotaFailure,
+            SandboxErrorCode.Cancelled => SandboxWorkerBindingEvidenceRelationship.TerminalCancellation,
             SandboxErrorCode.PermissionDenied => SandboxWorkerBindingEvidenceRelationship.TerminalDenial,
             _ => SandboxWorkerBindingEvidenceRelationship.Ordinary
         };
@@ -90,6 +91,7 @@ internal enum SandboxWorkerBindingEvidenceRelationship
 {
     Ordinary,
     TerminalQuotaFailure,
+    TerminalCancellation,
 
     /// <summary>Admission denied the call before it was charged, or the binding denied it afterwards.</summary>
     TerminalDenial,

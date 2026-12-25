@@ -135,7 +135,7 @@ internal static class WorkerAuditValidator
         }
 
         return !string.IsNullOrWhiteSpace(auditEvent.ResourceId) &&
-            AuditKindMatchesBinding(auditEvent.Kind, binding) &&
+            AuditKindMatchesBinding(auditEvent, binding) &&
             CapabilityMatches(auditEvent, binding) &&
             EffectMatches(auditEvent, binding) &&
             ResultMatches(auditEvent) &&
@@ -173,8 +173,11 @@ internal static class WorkerAuditValidator
         return binding.AuditLevel != AuditLevel.None;
     }
 
-    private static bool AuditKindMatchesBinding(string kind, BindingSignature binding)
-        => string.Equals(kind, binding.AuditKind, StringComparison.Ordinal);
+    // The runtime records a call that failed before its binding wrote an audit as a BindingCall, whatever the binding's kind.
+    private static bool AuditKindMatchesBinding(SandboxAuditEvent auditEvent, BindingSignature binding)
+        => string.Equals(auditEvent.Kind, binding.AuditKind, StringComparison.Ordinal) ||
+           (auditEvent is { Success: false, Kind: BindingAuditKinds.BindingCall } &&
+            string.Equals(auditEvent.ResourceId, $"binding:{binding.Id}", StringComparison.Ordinal));
 
     private static bool CapabilityMatches(SandboxAuditEvent auditEvent, BindingSignature binding)
         => string.Equals(auditEvent.CapabilityId, binding.RequiredCapability, StringComparison.Ordinal);

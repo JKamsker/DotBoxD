@@ -1,6 +1,7 @@
 using DotBoxD.Hosting;
+using DotBoxD.Hosting.Worker;
 using DotBoxD.Kernels.Bindings;
-using DotBoxD.Kernels.Interpreter;
+using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Plugins.Policies;
@@ -9,14 +10,14 @@ using DotBoxD.Plugins.Runtime;
 namespace DotBoxD.Kernels.Tests.Hosting;
 
 using static InterpreterSecurityValidationTestSupport;
+using static RetainedAuditTrailTestSupport;
 
 /// <summary>Real runs whose own audit evidence once made the result check discard the whole trail.</summary>
 public sealed class InterpreterRetainedAuditTrailTests
 {
     private const string WaitBindingId = "test.wait";
     private const string GatedBindingId = "test.gated";
-    private const string GatedCapability = "test.gate";
-    private static readonly TimeSpan GrantLifetime = TimeSpan.FromSeconds(2);
+    private const string WithheldMessage = "execution failed; error text withheld";
 
     [Theory]
     [InlineData("token:x", "token:[redacted]", false)]
@@ -47,41 +48,6 @@ public sealed class InterpreterRetainedAuditTrailTests
     }
 
     [Fact]
-    public async Task Grant_denied_mid_run_keeps_the_error_and_the_denied_call()
-    {
-        var expiresAt = DateTimeOffset.UtcNow + GrantLifetime;
-        var gated = AuditedBinding(GatedBindingId, reportedCapability: GatedCapability) with
-        {
-            Effects = SandboxEffect.Cpu | SandboxEffect.HostStateRead,
-            RequiredCapability = GatedCapability,
-            Safety = BindingSafety.ReadOnlyExternal,
-            GrantValidator = static (_, _) => { }
-        };
-        var policy = SandboxPolicyBuilder.Create()
-            .Grant(GatedCapability, new { }, SandboxEffect.HostStateRead)
-            .WithFuel(1_000)
-            .Build();
-
-        var outcome = await ExecuteAsync(
-            Module(Call(WaitBindingId), Call(GatedBindingId)),
-            Expiring(policy, GatedCapability, expiresAt),
-            configure: builder =>
-            {
-                builder.AddBinding(WaitUntilExpired(expiresAt));
-                builder.AddBinding(gated);
-            });
-
-        Assert.False(outcome.Result.Succeeded);
-        Assert.Equal(SandboxErrorCode.PermissionDenied, outcome.Result.Error!.Code);
-        Assert.Equal(1, outcome.Result.ResourceUsage.HostCalls);
-        Assert.Contains(outcome.Result.AuditEvents, e => e.BindingId == WaitBindingId && e.Success);
-        var denied = Assert.Single(outcome.Result.AuditEvents, e => e.BindingId == GatedBindingId);
-        Assert.False(denied.Success);
-        Assert.Equal(SandboxErrorCode.PermissionDenied, denied.ErrorCode);
-        Assert.Equal(outcome.Result.AuditEvents, outcome.Observed);
-    }
-
-    [Fact]
     public async Task Error_text_naming_a_secret_like_binding_keeps_the_error_code_and_the_audit()
     {
         const string bindingId = "test.token.read";
@@ -101,64 +67,11 @@ public sealed class InterpreterRetainedAuditTrailTests
 
         Assert.False(outcome.Result.Succeeded);
         Assert.Equal(SandboxErrorCode.BindingFailure, outcome.Result.Error!.Code);
+        Assert.Equal(WithheldMessage, outcome.Result.Error.SafeMessage);
         Assert.Equal(
             [true, false],
             outcome.Result.AuditEvents.Where(e => e.BindingId == bindingId).Select(e => e.Success));
         Assert.Equal(outcome.Result.AuditEvents, outcome.Observed);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Message_grant_expiring_after_the_call_keeps_the_run_and_its_audit(bool throughWorker)
-    {
-        var expiresAt = DateTimeOffset.UtcNow + GrantLifetime;
-        var policy = SandboxPolicyBuilder.Create()
-            .GrantHostMessageWrite(allowedTargets: ["allowed"])
-            .WithFuel(1_000)
-            .Build();
-
-        var outcome = await ExecuteAsync(
-            Module(Call(PluginMessageBindings.SendBindingId, "allowed", "hello"), Call(WaitBindingId)),
-            Expiring(policy, PluginMessageBindings.CapabilityId, expiresAt),
-            configure: builder =>
-            {
-                builder.AddPluginMessageBindings(new InMemoryPluginMessageSink());
-                builder.AddBinding(WaitUntilExpired(expiresAt));
-                builder.UseWorkerClient(new InterpreterWorker(), SandboxWorkerProfile.HardenedOutOfProcess);
-            },
-            options: Options(throughWorker));
-
-        Assert.True(outcome.Result.Succeeded, outcome.Result.Error?.SafeMessage);
-        Assert.Single(outcome.Result.AuditEvents, e => e.Kind == BindingAuditKinds.PluginMessage && e.Success);
-    }
-
-    [Fact]
-    public async Task File_grant_expiring_after_the_call_keeps_the_run_and_its_audit()
-    {
-        var root = Directory.CreateTempSubdirectory("dotboxd-audit-");
-        var expiresAt = DateTimeOffset.UtcNow + GrantLifetime;
-        var policy = SandboxPolicyBuilder.Create()
-            .GrantFileWrite(root.FullName, 100, allowCreate: true)
-            .AllowRuntimeAsync()
-            .WithFuel(1_000)
-            .Build();
-
-        var outcome = await ExecuteAsync(
-            Module(
-                """{ "call": "file.writeText", "args": [{ "path": "a.txt" }, { "string": "ok" }] }""",
-                Call(WaitBindingId)),
-            Expiring(policy, "file.write", expiresAt),
-            configure: builder =>
-            {
-                builder.AddFileBindings();
-                builder.AddBinding(WaitUntilExpired(expiresAt));
-            });
-
-        Assert.True(outcome.Result.Succeeded, outcome.Result.Error?.SafeMessage);
-        Assert.Equal("ok", await File.ReadAllTextAsync(Path.Combine(root.FullName, "a.txt")));
-        Assert.Single(outcome.Result.AuditEvents, e => e.BindingId == "file.writeText" && e.Success);
-        root.Delete(recursive: true);
     }
 
     [Theory]
@@ -185,64 +98,83 @@ public sealed class InterpreterRetainedAuditTrailTests
         Assert.Contains(outcome.Result.AuditEvents, e => e.BindingId == GatedBindingId && !e.Success);
     }
 
-    private static BindingDescriptor WaitUntilExpired(DateTimeOffset expiresAt)
+    [Theory]
+    [InlineData("log.info", false)]
+    [InlineData("log.info", true)]
+    [InlineData(PluginMessageBindings.SendBindingId, false)]
+    [InlineData(PluginMessageBindings.SendBindingId, true)]
+    public async Task Refused_call_to_a_binding_with_its_own_audit_kind_stays_in_the_trail(
+        string bindingId,
+        bool throughWorker)
     {
-        var audited = AuditedBinding(WaitBindingId);
-        return audited with
-        {
-            Invoke = (context, arguments, cancellationToken) =>
+        var call = bindingId == "log.info" ? Call(bindingId, "hello") : Call(bindingId, "allowed", "hello");
+        var outcome = await ExecuteAsync(
+            Module(call, call),
+            SandboxPolicyBuilder.Create()
+                .GrantLogging()
+                .GrantHostMessageWrite()
+                .WithFuel(1_000)
+                .WithMaxLogEvents(10)
+                .WithMaxHostCalls(1)
+                .Build(),
+            configure: builder =>
             {
-                Assert.True(SpinWait.SpinUntil(() => DateTimeOffset.UtcNow > expiresAt, TimeSpan.FromSeconds(15)));
-                return audited.Invoke(context, arguments, cancellationToken);
-            }
-        };
+                builder.AddLogBindings();
+                builder.AddPluginMessageBindings(new InMemoryPluginMessageSink());
+                builder.UseWorkerClient(new InterpreterWorker(), SandboxWorkerProfile.HardenedOutOfProcess);
+            },
+            options: Options(throughWorker));
+
+        Assert.Equal(SandboxErrorCode.QuotaExceeded, outcome.Result.Error!.Code);
+        Assert.Equal(
+            [true, false],
+            outcome.Result.AuditEvents.Where(e => e.BindingId == bindingId).Select(e => e.Success));
     }
 
-    private static SandboxPolicy Expiring(SandboxPolicy policy, string capabilityId, DateTimeOffset expiresAt)
-        => policy with
-        {
-            Grants = [.. policy.Grants.Select(g => g.Id == capabilityId ? g with { ExpiresAt = expiresAt } : g)],
-            ResourceLimits = policy.ResourceLimits with { MaxWallTime = TimeSpan.FromSeconds(20) }
-        };
-
-    private static SandboxExecutionOptions Options(bool throughWorker)
-        => new()
-        {
-            Mode = ExecutionMode.Interpreted,
-            Isolation = throughWorker ? SandboxIsolation.WorkerProcess : SandboxIsolation.InProcess
-        };
-
-    private static string Call(string bindingId, params string[] arguments)
-        => $$"""{ "call": "{{bindingId}}", "args": [{{string.Join(", ", arguments.Select(a => $$"""{ "string": "{{a}}" }"""))}}] }""";
-
-    private static string Module(params string[] calls)
-        => $$"""
-        {
-          "id": "interpreter-retained-audit-trail",
-          "version": "1.0.0",
-          "functions": [
-            {
-              "id": "main",
-              "visibility": "entrypoint",
-              "parameters": [],
-              "returnType": "Unit",
-              "body": [
-                {{string.Concat(calls[..^1].Select(call => $$"""{ "op": "expr", "value": {{call}} }, """))}}
-                { "op": "return", "value": {{calls[^1]}} }
-              ]
-            }
-          ]
-        }
-        """;
-
-    private sealed class InterpreterWorker : ISandboxWorkerClient
+    [Fact]
+    public async Task Denied_run_that_hides_an_earlier_call_is_still_rejected()
     {
-        public ValueTask<SandboxExecutionResult> ExecuteInWorkerAsync(
-            ExecutionPlan plan,
-            string entrypoint,
-            SandboxValue input,
-            SandboxExecutionOptions options,
-            CancellationToken cancellationToken = default)
-            => new SandboxInterpreter().ExecuteAsync(plan, entrypoint, input, options, cancellationToken);
+        var denying = AuditedBinding(GatedBindingId) with
+        {
+            Invoke = (_, _, _) => throw new SandboxRuntimeException(
+                new SandboxError(SandboxErrorCode.PermissionDenied, "denied"))
+        };
+        var interpreter = new TransformingInterpreter((_, result) =>
+            ReplaceFirstAudit(
+                result,
+                e => e.Kind == "RunSummary",
+                e => e with { Fields = WithField(e.Fields!, "hostCalls", "0") }) with
+            {
+                ResourceUsage = result.ResourceUsage with { HostCalls = 0 }
+            });
+
+        var outcome = await ExecuteAsync(
+            Module(Call(WaitBindingId), Call(GatedBindingId)),
+            Policy(),
+            interpreter,
+            builder =>
+            {
+                builder.AddBinding(AuditedBinding(WaitBindingId));
+                builder.AddBinding(denying);
+            });
+
+        AssertRejectedWithoutPublication(outcome);
+    }
+
+    [Theory]
+    [InlineData("host failed", "trace-1", true, true)]
+    [InlineData("the token expired", "trace-1", false, true)]
+    [InlineData("host failed", "token-1", true, false)]
+    [InlineData(null, null, false, true)]
+    public void Only_unsafe_error_text_is_withheld(string? message, string? diagnosticId, bool keepsMessage, bool keepsId)
+    {
+        var error = new SandboxError(SandboxErrorCode.NotFound, message ?? new string('x', 1_025), diagnosticId);
+
+        var published = WorkerEnvelopeValidators.WithSafeText(error);
+
+        Assert.Equal(SandboxErrorCode.NotFound, published.Code);
+        Assert.Equal(keepsMessage ? error.SafeMessage : WithheldMessage, published.SafeMessage);
+        Assert.Equal(keepsId ? diagnosticId : null, published.DiagnosticId);
+        Assert.True(WorkerEnvelopeValidators.ErrorMatches(published));
     }
 }

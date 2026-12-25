@@ -44,25 +44,6 @@ public sealed class InterpreterResultValidationTests
     }
 
     [Fact]
-    public async Task Unsafe_error_text_is_withheld_without_replacing_the_result()
-    {
-        var interpreter = new MalformedResultInterpreter(MalformedResultKind.UnsafeFailureError);
-        var observed = new List<SandboxAuditEvent>();
-        using var host = CreateHost(interpreter, observed.Add);
-        var plan = await PrepareAsync(host);
-
-        var result = await ExecuteAsync(host, plan, SandboxRunId.New(), suppressSuccessfulSummary: false);
-
-        Assert.False(result.Succeeded);
-        Assert.Equal(
-            new SandboxError(SandboxErrorCode.ValidationError, "execution failed; error text withheld"),
-            result.Error);
-        Assert.Equal(interpreter.ReturnedResult!.ResourceUsage, result.ResourceUsage);
-        Assert.Equal(SandboxErrorCode.ValidationError, Assert.Single(result.AuditEvents).ErrorCode);
-        Assert.Equal(result.AuditEvents, observed);
-    }
-
-    [Fact]
     public async Task Post_execution_cancellation_does_not_legitimize_a_malformed_result()
     {
         using var cancellation = new CancellationTokenSource();
@@ -179,7 +160,6 @@ public sealed class InterpreterResultValidationTests
         SuccessWithoutValue,
         FailureWithoutError,
         WrongValueType,
-        UnsafeFailureError,
         WrongModuleHash,
         WrongPlanHash,
         WrongPolicyHash,
@@ -204,7 +184,7 @@ public sealed class InterpreterResultValidationTests
             SandboxExecutionOptions options,
             CancellationToken cancellationToken)
         {
-            var valid = kind is MalformedResultKind.FailureWithoutError or MalformedResultKind.UnsafeFailureError
+            var valid = kind is MalformedResultKind.FailureWithoutError
                 ? await _inner.ExecuteAsync(plan, "missing", input, options, CancellationToken.None)
                     .ConfigureAwait(false)
                 : await _inner.ExecuteAsync(plan, entrypoint, input, options, CancellationToken.None)
@@ -224,10 +204,6 @@ public sealed class InterpreterResultValidationTests
                 MalformedResultKind.SuccessWithoutValue => valid with { Value = null },
                 MalformedResultKind.FailureWithoutError => WithoutError(valid),
                 MalformedResultKind.WrongValueType => valid with { Value = SandboxValue.FromString("wrong") },
-                MalformedResultKind.UnsafeFailureError => valid with
-                {
-                    Error = new SandboxError(valid.Error!.Code, "authorization bearer secret token", "token:1")
-                },
                 MalformedResultKind.WrongModuleHash => valid with { ModuleHash = new string('a', 64) },
                 MalformedResultKind.WrongPlanHash => valid with { PlanHash = new string('b', 64) },
                 MalformedResultKind.WrongPolicyHash => valid with { PolicyHash = new string('c', 64) },

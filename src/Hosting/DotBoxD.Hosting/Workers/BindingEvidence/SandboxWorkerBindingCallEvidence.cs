@@ -23,9 +23,10 @@ internal static class SandboxWorkerBindingCallEvidence
         }
 
         observedBindingCalls[bindingId] = calls;
-        // A call refused by a host-call limit is counted before its base fuel would be charged, so the last call of a
-        // run that ended on a quota does not prove that fuel.
-        return relationship == SandboxWorkerBindingEvidenceRelationship.TerminalQuotaFailure ||
+        // A host-call limit and a cancellation can stop a call after it is counted but before its base fuel is charged,
+        // so the last call of such a run does not prove that fuel.
+        return relationship is SandboxWorkerBindingEvidenceRelationship.TerminalQuotaFailure or
+                SandboxWorkerBindingEvidenceRelationship.TerminalCancellation ||
             TryAddBindingBaseFuel(binding, ref observedBindingBaseFuel);
     }
 

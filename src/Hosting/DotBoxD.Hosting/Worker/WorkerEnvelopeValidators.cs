@@ -54,17 +54,13 @@ internal static class WorkerEnvelopeValidators
     /// "token" in its id, so that the error code and the audit trail can still be published.
     /// </summary>
     internal static SandboxError WithSafeText(SandboxError error)
-    {
-        var messageIsSafe = IsSafeText(error.SafeMessage, MaxSafeMessageLength, allowColon: true);
-        var diagnosticIdIsSafe = IsSafeOptionalDiagnosticId(error.DiagnosticId);
-        return messageIsSafe && diagnosticIdIsSafe
-            ? error
-            : error with
-            {
-                SafeMessage = messageIsSafe ? error.SafeMessage : WithheldMessage,
-                DiagnosticId = diagnosticIdIsSafe ? error.DiagnosticId : null
-            };
-    }
+        => error with
+        {
+            SafeMessage = IsSafeText(error.SafeMessage, MaxSafeMessageLength, allowColon: true)
+                ? error.SafeMessage
+                : WithheldMessage,
+            DiagnosticId = IsSafeOptionalDiagnosticId(error.DiagnosticId) ? error.DiagnosticId : null
+        };
 
     internal static bool BudgetFieldsMatch(ExecutionPlan plan, SandboxAuditEvent summary)
     {
