@@ -63,6 +63,12 @@ internal sealed partial class RpcPeerOutboundInvoker
             var deadline = GetRequestDeadline();
             var written = await AwaitRequestWriteAsync(SendOwnedFrameAsync(frame, ct), pending, deadline, ct)
                 .ConfigureAwait(false);
+            if (!written && pending.CancellationKind == PendingCancellationKind.None)
+            {
+                // A response may have arrived first, but the call's uploads never started, so cancellation wins.
+                ct.ThrowIfCancellationRequested();
+            }
+
             // Written, or timed out while still queued: either way the request may reach the remote, so a cancel follows.
             requestSent = true;
             if (written)

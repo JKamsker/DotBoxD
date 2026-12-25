@@ -16,6 +16,7 @@ internal sealed class RpcPeerReadLoop
     private readonly RpcPeerOutboundInvoker _outbound;
     private readonly RpcStreamManager _streams;
     private readonly RpcPeerFrameProcessor _frameProcessor;
+    private readonly Func<bool> _hasWriteInProgress;
     private readonly Action _markClosed;
     private readonly Action<Exception> _readError;
     private readonly Action<Exception?> _disconnected;
@@ -27,6 +28,7 @@ internal sealed class RpcPeerReadLoop
         RpcPeerOutboundInvoker outbound,
         RpcStreamManager streams,
         RpcPeerFrameProcessor frameProcessor,
+        Func<bool> hasWriteInProgress,
         Action markClosed,
         Action<Exception> readError,
         Action<Exception?> disconnected)
@@ -38,6 +40,7 @@ internal sealed class RpcPeerReadLoop
         _outbound = outbound;
         _streams = streams;
         _frameProcessor = frameProcessor;
+        _hasWriteInProgress = hasWriteInProgress;
         _markClosed = markClosed;
         _readError = readError;
         _disconnected = disconnected;
@@ -152,9 +155,9 @@ internal sealed class RpcPeerReadLoop
                 : new ServiceConnectionException("Connection lost.", readError));
         _streams.Stop();
         var inboundStopped = _inbound.StopAsync();
-        if (!inboundStopped.IsCompleted && _channel is IValidatedSerialFrameChannel { HasWriteInProgress: true })
+        if (_hasWriteInProgress())
         {
-            // The stop may wait for a response write that the remote no longer reads.
+            // The remote may no longer read it, and the stop above or an upload may wait for it.
             CloseChannelInBackground();
         }
 

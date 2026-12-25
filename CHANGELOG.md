@@ -309,7 +309,8 @@ Services, Kernels, and Pushdown.
   it. A cancelled call still ends at once with the caller's `OperationCanceledException`, and a cancel frame follows if
   its request was written after all. Code that calls `SendAsync` on such a connection directly and cancels a started
   write now waits until the write ends or the connection closes, so to give up on a remote that stopped reading, close
-  the connection. A started write that closing a `StreamConnection` ends fails with `ObjectDisposedException`.
+  the connection. A peer whose remote closed its sending side closes the connection if a write is still in progress.
+  A started write that closing a `StreamConnection` ends fails with `ObjectDisposedException`.
 - **Credit and cancel frames for unknown streams count as protocol errors:** these frames name the receiving side's
   outbound streams, and ones naming no stream were accepted silently, so a remote could send them without limit. A
   well-behaved remote can still send a few for a stream that just ended (credit it returned before it saw the end, at

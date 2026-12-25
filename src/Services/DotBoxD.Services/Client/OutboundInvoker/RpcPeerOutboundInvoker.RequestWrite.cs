@@ -19,8 +19,8 @@ internal sealed partial class RpcPeerOutboundInvoker
     /// connection, none of which interrupts a write in progress (a frame cut off midway would corrupt the connection).
     /// False when the deadline or the connection's end came first; <paramref name="pending"/> then has its outcome, so
     /// awaiting it reports the timeout or the connection error, and the caller's timeout path queues a cancel frame.
-    /// Caller cancellation throws, even when a response arrived before the write ended; a cancel frame then follows
-    /// only if the request is written after all.
+    /// Caller cancellation throws, and a cancel frame follows only if the request is written after all. False when a
+    /// response arrived first: <paramref name="pending"/> then has the response.
     /// </summary>
     internal ValueTask<bool> AwaitRequestWriteAsync(
         ValueTask write,
@@ -64,7 +64,8 @@ internal sealed partial class RpcPeerOutboundInvoker
             if (end != RequestWriteEnd.Written)
             {
                 ReleaseWhenWritten(write, frame);
-                if (end == RequestWriteEnd.CallerCanceled)
+                if (end == RequestWriteEnd.CallerCanceled &&
+                    _pending.TryCancel(messageId, pending, PendingCancellationKind.Caller))
                 {
                     SendCancelWhenWritten(write, messageId);
                     throw new OperationCanceledException(callerToken);
