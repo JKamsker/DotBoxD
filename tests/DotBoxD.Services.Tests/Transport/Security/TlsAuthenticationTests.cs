@@ -35,14 +35,14 @@ public sealed class TlsAuthenticationTests : TlsTransportTestBase
     }
 
     [Fact]
-    public async Task Client_without_a_certificate_isRefused()
+    public async Task Client_without_a_certificate_is_refused()
     {
         await using var transport = await StartTransportAsync();
         await AssertRefusedAsync(transport, certificate: null);
     }
 
     [Fact]
-    public async Task Client_certificate_from_anotherAuthority_isRefused()
+    public async Task Client_certificate_from_another_authority_is_refused()
     {
         using var otherAuthority = new TestCertificateAuthority();
         await using var transport = await StartTransportAsync();
@@ -57,14 +57,14 @@ public sealed class TlsAuthenticationTests : TlsTransportTestBase
     }
 
     [Fact]
-    public async Task Trusted_certificate_without_a_principal_isRefused()
+    public async Task Trusted_certificate_without_a_principal_is_refused()
     {
         await using var transport = await StartTransportAsync();
         await AssertRefusedAsync(transport, Authority.IssueClient("mallory"));
     }
 
     [Fact]
-    public async Task Connection_isRefused_when_the_options_forget_to_require_a_client_certificate()
+    public async Task Connection_is_refused_when_the_options_forget_to_require_a_client_certificate()
     {
         var options = Authority.ServerOptions(ServerCertificate);
         options.ClientCertificateRequired = false;
@@ -82,7 +82,7 @@ public sealed class TlsAuthenticationTests : TlsTransportTestBase
     }
 
     [Fact]
-    public async Task Client_refuses_a_server_from_anotherAuthority()
+    public async Task Client_refuses_a_server_from_another_authority()
     {
         using var otherAuthority = new TestCertificateAuthority();
         await using var transport = await StartTransportAsync();

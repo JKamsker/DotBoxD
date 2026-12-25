@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
 using DotBoxD.Services.Transport;
@@ -10,7 +9,7 @@ using Xunit;
 
 namespace DotBoxD.Services.Tests.Transport.Security;
 
-/// <summary>A loopback TLS listener that maps exactly one certificate, Alice's, to a principal.</summary>
+/// <summary>A loopback TLS listener that admits validated clients under their subject name, except Mallory.</summary>
 public abstract class TlsTransportTestBase : IDisposable
 {
     protected static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
@@ -18,7 +17,7 @@ public abstract class TlsTransportTestBase : IDisposable
     private protected TestCertificateAuthority Authority { get; } = new();
     protected Channel<Exception> Refused { get; } = Channel.CreateUnbounded<Exception>();
     protected X509Certificate2 ServerCertificate { get; }
-    protected X509Certificate2 Alice { get; set; }
+    protected X509Certificate2 Alice { get; }
 
     protected TlsTransportTestBase()
     {
@@ -53,10 +52,10 @@ public abstract class TlsTransportTestBase : IDisposable
         return transport;
     }
 
-    private string? MapPrincipal(X509Certificate2 certificate) =>
-        certificate.GetCertHashString(HashAlgorithmName.SHA256) == Alice.GetCertHashString(HashAlgorithmName.SHA256)
-            ? "alice"
-            : null;
+    // Admits every validated certificate except Mallory's, so the other refusals prove that TLS validation did it.
+    // An application should map known certificate hashes instead, as the documentation does.
+    private static string? MapPrincipal(X509Certificate2 certificate) =>
+        certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false) is var name and not "mallory" ? name : null;
 
     protected Task<StreamConnection> ConnectAsync(TlsServerTransport transport, X509Certificate2? certificate) =>
         TlsClient.ConnectAsync("127.0.0.1", transport.LocalEndpoint.Port, Authority.ClientOptions(certificate), Timeout);

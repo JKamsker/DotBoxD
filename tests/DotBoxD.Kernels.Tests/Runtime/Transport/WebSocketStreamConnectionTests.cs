@@ -22,7 +22,9 @@ public sealed class WebSocketStreamConnectionTests
         await using var sending = Wrap(client);
         await using var receiving = Wrap(server);
         using var small = MessageFramer.FrameToPayload(1, MessageType.Cancel, []);
-        using var large = MessageFramer.FrameToPayload(2, MessageType.Request, new byte[300_000]);
+        var body = new byte[300_000];
+        new Random(1).NextBytes(body);
+        using var large = MessageFramer.FrameToPayload(2, MessageType.Request, body);
 
         var send = SendBothAsync();
         using var first = await receiving.ReceiveAsync().WaitAsync(Timeout);

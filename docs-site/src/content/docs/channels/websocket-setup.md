@@ -11,6 +11,13 @@ HTTP gets through; otherwise use [named pipes](/channels/named-pipe-transport/) 
 .NET 10 can present a `WebSocket` as a `Stream`, and `StreamConnection` turns any stream into a DotBoxD channel:
 
 ```csharp
+using System.Net.WebSockets;
+using System.Security.Claims;
+using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Services.Generated;
+using DotBoxD.Services.Peer;
+using DotBoxD.Services.Transport;
+
 static StreamConnection Wrap(WebSocket socket, string remoteEndpoint) =>
     new(
         WebSocketStream.Create(socket, WebSocketMessageType.Binary, closeTimeout: TimeSpan.FromSeconds(5)),
@@ -73,6 +80,8 @@ await using var peer = RpcPeer
 - A connection that receives nothing for 30 seconds is closed. If yours sit idle, pass
   `frameReadIdleTimeout: Timeout.InfiniteTimeSpan` to `StreamConnection` on both ends, and set `KeepAliveInterval` and
   `KeepAliveTimeout` in the WebSocket options so that a vanished peer is still noticed.
+- When the server ends the connection, the client can raise `ReadError` with a `WebSocketException` before
+  `Disconnected`.
 - Use `wss://` anywhere but on your own machine.
 - Browsers send cookies with cross-site WebSocket requests and do not apply CORS to them. If you authenticate
   with cookies, set `WebSocketOptions.AllowedOrigins`.

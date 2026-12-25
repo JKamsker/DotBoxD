@@ -134,7 +134,8 @@ Two `[RpcService]` implementations are provided per connection (the control plan
 `peer.ProvideGameWorldAccess(...)` lets the connected plugin call every world method directly, including `KillAsync`.
 `[HostBinding]` capabilities and `ServerPolicy` gate the *kernels* a plugin installs, not these RPC calls. The
 sample can afford that because it launches its own plugin over a same-user pipe. For a plugin you do not trust,
-provide only a narrow service that checks each call, or only the control service. Before moving this host to TCP, read
+provide only narrow services that check each call, and install its kernels under a fixed policy that you choose:
+`ServerPolicy.ForKernel` grants whatever a kernel asks for, including killing monsters. Before moving this host to TCP, read
 [transport security](/security/transport/): whoever connects first gets the plugin session.
 :::
 

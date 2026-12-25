@@ -93,6 +93,10 @@ Use one of the two: a transport instance belongs to one host.
 ### Client
 
 ```csharp
+using System.Net.Security;
+using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Services.Peer;
+
 await using var connection = await TlsClient.ConnectAsync(
     "host.example.com",
     7443,
@@ -397,7 +401,8 @@ public static class TlsClient
 - **A connection that receives nothing for 30 seconds is closed**, like on the TCP and pipe transports, and a dropped
   plugin needs a new `PluginConnectionHost`. If your connections sit idle, make a small call every few seconds, or
   set the frame-read idle timeout to `Timeout.InfiniteTimeSpan` on **both** ends. TCP keep-alive then
-  still closes the connection within about a minute if the other machine disappears.
+  still closes an idle connection within about a minute if the other machine disappears. If data was on its way at
+  that moment, the operating system's retransmission limit applies instead, which can take many minutes.
 - **Never "fix" a certificate error with `RemoteCertificateValidationCallback = (_, _, _, _) => true`.** That
   accepts everyone. Correct the trust store or the name instead, and never retry in plaintext.
 - **A valid certificate is identity, not permission.** `mapPrincipal` decides who may connect. What a principal

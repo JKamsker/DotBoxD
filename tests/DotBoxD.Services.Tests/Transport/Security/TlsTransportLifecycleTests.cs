@@ -75,14 +75,14 @@ public sealed class TlsTransportLifecycleTests : TlsTransportTestBase
     public async Task Client_with_an_intermediate_certificate_can_reconnect()
     {
         using var intermediate = new TestCertificateAuthority(Authority);
-        Alice = intermediate.IssueClient("alice");
+        var certificate = intermediate.IssueClient("alice");
         await using var transport = await StartTransportAsync();
         using var frame = MessageFramer.FrameToPayload(1, MessageType.Cancel, []);
 
         for (var attempt = 0; attempt < 4; attempt++)
         {
             await using var connection = await TlsClient.ConnectAsync(
-                "127.0.0.1", transport.LocalEndpoint.Port, intermediate.ClientOptions(Alice), Timeout);
+                "127.0.0.1", transport.LocalEndpoint.Port, intermediate.ClientOptions(certificate), Timeout);
             await using var accepted = await transport.AcceptAsync().WaitAsync(Timeout);
 
             // Reading is what hands the client a session ticket, if the server sends one.
