@@ -73,6 +73,20 @@ public sealed partial class GeneratedInternalKeyDto
     internal int Revision { get; }
 }
 
+// A private member with a key puts the generated formatter inside the contract.
+[MessagePackObject(AllowPrivate = true)]
+public sealed partial class GeneratedPrivateKeyDto(int id, int revision)
+{
+    [Key(1)]
+    private readonly int _revision = revision;
+
+    [Key(0)]
+    public int Id { get; } = id < 0 ? id - 1 : id;
+
+    [IgnoreMember]
+    public int Revision => _revision;
+}
+
 [MessagePackObject(keyAsPropertyName: true)]
 public sealed class GeneratedMapDto(int[] values)
 {

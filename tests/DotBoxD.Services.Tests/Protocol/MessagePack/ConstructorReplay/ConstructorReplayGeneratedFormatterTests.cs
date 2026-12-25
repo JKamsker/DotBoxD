@@ -49,6 +49,16 @@ public sealed class ConstructorReplayGeneratedFormatterTests
         AssertFailsClosed(new GeneratedInternalKeyDto(7, 3));
 
     [Fact]
+    public void Formatter_generated_inside_its_contract_is_validated()
+    {
+        Assert.Equal(
+            typeof(GeneratedPrivateKeyDto),
+            _serializer.Options.Resolver.GetFormatter<GeneratedPrivateKeyDto>()!.GetType().DeclaringType);
+        Assert.Equal(3, RoundTrip(new GeneratedPrivateKeyDto(5, 3)).Revision);
+        AssertFailsClosed(new GeneratedPrivateKeyDto(-5, 3));
+    }
+
+    [Fact]
     public void Lost_computed_state_fails_closed_after_warmup()
     {
         var value = new GeneratedMapDto([1]);

@@ -84,6 +84,7 @@ public sealed class ConstructorReplayFallbackTests
         AssertFailsClosed(new SwappingDto(1, 2));
         AssertFailsClosed(new HiddenSwapDto(1, 2));
         AssertFailsClosed(new OrderDto(["a"]) { Pair = new SwappingDto(1, 2) });
+        AssertFailsClosed(new PrivateTagsDto(["a"]) { Pair = new SwappingDto(1, 2) });
     }
 
     [Fact]
@@ -154,6 +155,21 @@ public sealed class ConstructorReplayFallbackTests
 
         [Key(1)]
         public int Second { get; } = first;
+
+        public int CountRead() => ++_reads;
+    }
+
+    [MessagePackObject(AllowPrivate = true)]
+    public sealed partial class PrivateTagsDto(List<string> tags)
+    {
+        [IgnoreMember]
+        private int _reads;
+
+        [Key(0)]
+        public List<string> Tags { get; } = tags;
+
+        [Key(1)]
+        public SwappingDto? Pair { get; set; }
 
         public int CountRead() => ++_reads;
     }

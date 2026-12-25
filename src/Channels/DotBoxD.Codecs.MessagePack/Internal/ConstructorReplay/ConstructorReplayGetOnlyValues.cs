@@ -17,7 +17,7 @@ internal sealed class ConstructorReplayGetOnlyValues
 
     private ConstructorReplayGetOnlyValues(PropertyInfo[]? properties) => _properties = properties;
 
-    /// <summary>Covers nothing when a value exists that cannot be read here.</summary>
+    /// <summary>Covers nothing when a value exists that is not a public scalar.</summary>
     public static ConstructorReplayGetOnlyValues Create(Type type)
     {
         var properties = new List<PropertyInfo>();
@@ -41,7 +41,9 @@ internal sealed class ConstructorReplayGetOnlyValues
                     continue;
                 }
 
+                // A collection or nested object means that the bytes of settable members are checked as well.
                 if (property.GetGetMethod() is null ||
+                    !ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType) ||
                     property.IsDefined(typeof(MessagePackFormatterAttribute), true))
                 {
                     return new(null);
