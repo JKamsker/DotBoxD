@@ -16,6 +16,7 @@ public static class TlsClient
         int port,
         SslClientAuthenticationOptions tls,
         TimeSpan timeout,
+        TimeSpan? frameReadIdleTimeout = null,
         CancellationToken ct = default)
     {
         // Without a name there is nothing to check the server certificate against.
@@ -26,15 +27,25 @@ public static class TlsClient
         var client = new TcpClient { NoDelay = true };
         try
         {
+            EnableKeepAlive(client.Client);
             await client.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
             var stream = new SslStream(client.GetStream());
             await stream.AuthenticateAsClientAsync(tls, deadline.Token).ConfigureAwait(false);
-            return new StreamConnection(stream, $"{tls.TargetHost}:{port}");
+            return new StreamConnection(stream, $"{tls.TargetHost}:{port}", frameReadIdleTimeout: frameReadIdleTimeout);
         }
         catch
         {
             client.Dispose();
             throw;
         }
+    }
+
+    // Without traffic, TCP alone never notices that the other machine is gone.
+    private static void EnableKeepAlive(Socket socket)
+    {
+        socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
     }
 }

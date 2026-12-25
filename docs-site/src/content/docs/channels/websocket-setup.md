@@ -50,7 +50,11 @@ app.Map("/rpc", async context =>
         .ProvideMyService(new MyService());
     peer.Disconnected += (_, _) => closed.TrySetResult();
     peer.Start();
-    await closed.Task.WaitAsync(context.RequestAborted);
+
+    // Ends when the peer leaves, the request is aborted, or the application shuts down.
+    using var ending = CancellationTokenSource.CreateLinkedTokenSource(
+        context.RequestAborted, app.Lifetime.ApplicationStopping);
+    await closed.Task.WaitAsync(ending.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 }).RequireAuthorization();
 ```
 
@@ -66,6 +70,9 @@ await using var peer = RpcPeer
     .Start();
 ```
 
+- A connection that receives nothing for 30 seconds is closed. If yours sit idle, pass
+  `frameReadIdleTimeout: Timeout.InfiniteTimeSpan` to `StreamConnection` on both ends, and set `KeepAliveInterval` and
+  `KeepAliveTimeout` in the WebSocket options so that a vanished peer is still noticed.
 - Use `wss://` anywhere but on your own machine.
 - Browsers send cookies with cross-site WebSocket requests and do not apply CORS to them. If you authenticate
   with cookies, set `WebSocketOptions.AllowedOrigins`.

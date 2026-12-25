@@ -47,7 +47,7 @@ internal sealed class TestCertificateAuthority : IDisposable
 
     public SslServerAuthenticationOptions ServerOptions(X509Certificate2 certificate) => new()
     {
-        ServerCertificate = certificate,
+        ServerCertificateContext = SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true),
         ClientCertificateRequired = true,
         AllowTlsResume = false,
         CertificateChainPolicy = TrustOnlyThisAuthority()

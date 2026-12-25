@@ -22,8 +22,8 @@ tell whether that peer is your plugin:
   every service you provide in `configure`, and your real plugin is turned away.
 - Loopback only narrows this to every process, of every user, on the machine.
 - Over a named pipe the peer must run as the same OS user, and the pipe name must be hard to guess
-  (`dotboxd-` plus a GUID, handed to the plugin when you launch it). Another process of that user can still
-  connect first if it learns the name.
+  (`dotboxd-` plus a GUID, handed to the plugin when you launch it). That is not a password: any process of that
+  user can list the pipe names and connect first.
 
 So let the transport hand over a connection only once the peer has proven who it is. That is what the recipe
 does: a refused peer never reaches `PluginConnectionHost` and does not use up the slot.
@@ -31,8 +31,9 @@ does: a refused peer never reaches `PluginConnectionHost` and does not use up th
 ## Mutual TLS
 
 DotBoxD ships no TLS transport, because certificates and trust are decisions of your application. The two
-classes below need only the `DotBoxD.Services` package and .NET 9 or later. Copy them into your application;
-the code is compiled and [tested](https://github.com/JKamsker/DotBoxD/blob/main/tests/DotBoxD.Services.Tests/Transport/Security/TlsTransportTests.cs)
+classes below need only the `DotBoxD.Services` package and .NET 9 or later; the examples also use
+`DotBoxD.Codecs.MessagePack` and, for the plugin host, `DotBoxD.Pushdown.Services`. Copy them into your application;
+the code is compiled and [tested](https://github.com/JKamsker/DotBoxD/tree/main/tests/DotBoxD.Services.Tests/Transport/Security)
 in the DotBoxD repository exactly as shown here.
 
 ### Host
@@ -43,6 +44,10 @@ using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Pushdown.Services;
+using DotBoxD.Services.Generated;
+using DotBoxD.Services.Server;
 
 // Trust only the private CA that issues your plugin certificates, never the machine's public CAs.
 var clientTrust = new X509ChainPolicy
@@ -62,7 +67,8 @@ var transport = new TlsServerTransport(
     new IPEndPoint(IPAddress.Any, 7443),
     new SslServerAuthenticationOptions
     {
-        ServerCertificate = serverCertificate,
+        // Pass your intermediate certificates instead of null if the server certificate has any.
+        ServerCertificateContext = SslStreamCertificateContext.Create(serverCertificate, null, offline: true),
         ClientCertificateRequired = true,
         AllowTlsResume = false,
         CertificateChainPolicy = clientTrust,
@@ -137,8 +143,8 @@ public sealed class TlsServerTransport : IServerTransport
     /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
     /// <param name="endpoint">The interface and port to listen on.</param>
     /// <param name="tls">
-    /// The server certificate and the trust policy for client certificates, with certificate downloads
-    /// and session resumption disabled.
+    /// The server certificate context and the trust policy for client certificates, with certificate
+    /// downloads and session resumption disabled.
     /// </param>
     /// <param name="mapPrincipal">
     /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
@@ -157,6 +163,12 @@ public sealed class TlsServerTransport : IServerTransport
             throw new ArgumentException("Set a CertificateChainPolicy with DisableCertificateDownloads.", nameof(tls));
         }
 
+        // Given only a ServerCertificate, .NET rebuilds its chain, possibly downloading issuers, for every connection.
+        if (tls.ServerCertificateContext is null)
+        {
+            throw new ArgumentException("Set ServerCertificateContext instead of ServerCertificate.", nameof(tls));
+        }
+
         // A resumed session does not carry the client's intermediate certificates, so a reconnect would be refused.
         if (tls.AllowTlsResume)
         {
@@ -170,6 +182,9 @@ public sealed class TlsServerTransport : IServerTransport
 
     /// <summary>A connection that does not finish its handshake in this time is closed.</summary>
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Closes a connection that receives nothing for this long; null means 30 seconds.</summary>
+    public TimeSpan? FrameReadIdleTimeout { get; init; }
 
     /// <summary>Reports refused connections, for logging. Must not throw; may be called concurrently.</summary>
     public Action<Exception>? ConnectionRefused { get; init; }
@@ -241,7 +256,7 @@ public sealed class TlsServerTransport : IServerTransport
                 continue;
             }
 
-            _ = AuthenticateAndReleaseSlotAsync(client);
+            _ = Task.Run(() => AuthenticateAndReleaseSlotAsync(client), CancellationToken.None);
         }
     }
 
@@ -268,6 +283,7 @@ public sealed class TlsServerTransport : IServerTransport
     private async Task AuthenticateAsync(TcpClient client)
     {
         client.NoDelay = true;
+        EnableKeepAlive(client.Client);
         var stream = new SslStream(client.GetStream());
         try
         {
@@ -282,15 +298,23 @@ public sealed class TlsServerTransport : IServerTransport
                 throw new AuthenticationException("The client certificate does not map to an allowed principal.");
             }
 
-            await _authenticated.Writer
-                .WriteAsync(new StreamConnection(stream, principal), _stopping.Token)
-                .ConfigureAwait(false);
+            var connection = new StreamConnection(stream, principal, frameReadIdleTimeout: FrameReadIdleTimeout);
+            await _authenticated.Writer.WriteAsync(connection, _stopping.Token).ConfigureAwait(false);
         }
         catch
         {
             await stream.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // Without traffic, TCP alone never notices that the other machine is gone.
+    private static void EnableKeepAlive(Socket socket)
+    {
+        socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
     }
 
     private async Task StopCoreAsync()
@@ -333,6 +357,7 @@ public static class TlsClient
         int port,
         SslClientAuthenticationOptions tls,
         TimeSpan timeout,
+        TimeSpan? frameReadIdleTimeout = null,
         CancellationToken ct = default)
     {
         // Without a name there is nothing to check the server certificate against.
@@ -343,10 +368,11 @@ public static class TlsClient
         var client = new TcpClient { NoDelay = true };
         try
         {
+            EnableKeepAlive(client.Client);
             await client.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
             var stream = new SslStream(client.GetStream());
             await stream.AuthenticateAsClientAsync(tls, deadline.Token).ConfigureAwait(false);
-            return new StreamConnection(stream, $"{tls.TargetHost}:{port}");
+            return new StreamConnection(stream, $"{tls.TargetHost}:{port}", frameReadIdleTimeout: frameReadIdleTimeout);
         }
         catch
         {
@@ -354,11 +380,24 @@ public static class TlsClient
             throw;
         }
     }
+
+    // Without traffic, TCP alone never notices that the other machine is gone.
+    private static void EnableKeepAlive(Socket socket)
+    {
+        socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+    }
 }
 ```
 
 ### What to know before you change it
 
+- **A connection that receives nothing for 30 seconds is closed**, like on the TCP and pipe transports, and a dropped
+  plugin needs a new `PluginConnectionHost`. If your connections sit idle, make a small call every few seconds, or
+  set the frame-read idle timeout to `Timeout.InfiniteTimeSpan` on **both** ends. TCP keep-alive then
+  still closes the connection within about a minute if the other machine disappears.
 - **Never "fix" a certificate error with `RemoteCertificateValidationCallback = (_, _, _, _) => true`.** That
   accepts everyone. Correct the trust store or the name instead, and never retry in plaintext.
 - **A valid certificate is identity, not permission.** `mapPrincipal` decides who may connect. What a principal
@@ -391,13 +430,14 @@ If host and plugin run as different users, neither class fits, because the clien
 user owns. Create the pipe streams yourself on both ends:
 
 - The host creates a `NamedPipeServerStream` that admits exactly the plugin's account
-  (`NamedPipeServerStreamAcl.Create` on Windows), waits for the connection, and uses
+  (`NamedPipeServerStreamAcl.Create`, Windows only), waits for the connection, and uses
   `new SingleConnectionServerTransport(new StreamConnection(pipe), ownsConnection: true)`.
 - The plugin creates a `NamedPipeClientStream` without `CurrentUserOnly` and uses
   `new SingleConnectionTransport(new StreamConnection(pipe), ownsConnection: true)`. It must check that the host's
   account owns the pipe before it sends anything, or another user can pose as the host by creating the pipe first.
 
-This is not covered by tests here. [Mutual TLS](#mutual-tls) over loopback also works between users and is.
+.NET has no such access rules for pipes on Unix, and the steps above are not covered by tests here.
+[Mutual TLS](#mutual-tls) over loopback works between users on every system and is tested.
 
 ## A transport is not the sandbox
 

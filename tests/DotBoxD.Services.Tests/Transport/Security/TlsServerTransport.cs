@@ -31,8 +31,8 @@ public sealed class TlsServerTransport : IServerTransport
     /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
     /// <param name="endpoint">The interface and port to listen on.</param>
     /// <param name="tls">
-    /// The server certificate and the trust policy for client certificates, with certificate downloads
-    /// and session resumption disabled.
+    /// The server certificate context and the trust policy for client certificates, with certificate
+    /// downloads and session resumption disabled.
     /// </param>
     /// <param name="mapPrincipal">
     /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
@@ -51,6 +51,12 @@ public sealed class TlsServerTransport : IServerTransport
             throw new ArgumentException("Set a CertificateChainPolicy with DisableCertificateDownloads.", nameof(tls));
         }
 
+        // Given only a ServerCertificate, .NET rebuilds its chain, possibly downloading issuers, for every connection.
+        if (tls.ServerCertificateContext is null)
+        {
+            throw new ArgumentException("Set ServerCertificateContext instead of ServerCertificate.", nameof(tls));
+        }
+
         // A resumed session does not carry the client's intermediate certificates, so a reconnect would be refused.
         if (tls.AllowTlsResume)
         {
@@ -64,6 +70,9 @@ public sealed class TlsServerTransport : IServerTransport
 
     /// <summary>A connection that does not finish its handshake in this time is closed.</summary>
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Closes a connection that receives nothing for this long; null means 30 seconds.</summary>
+    public TimeSpan? FrameReadIdleTimeout { get; init; }
 
     /// <summary>Reports refused connections, for logging. Must not throw; may be called concurrently.</summary>
     public Action<Exception>? ConnectionRefused { get; init; }
@@ -135,7 +144,7 @@ public sealed class TlsServerTransport : IServerTransport
                 continue;
             }
 
-            _ = AuthenticateAndReleaseSlotAsync(client);
+            _ = Task.Run(() => AuthenticateAndReleaseSlotAsync(client), CancellationToken.None);
         }
     }
 
@@ -162,6 +171,7 @@ public sealed class TlsServerTransport : IServerTransport
     private async Task AuthenticateAsync(TcpClient client)
     {
         client.NoDelay = true;
+        EnableKeepAlive(client.Client);
         var stream = new SslStream(client.GetStream());
         try
         {
@@ -176,15 +186,23 @@ public sealed class TlsServerTransport : IServerTransport
                 throw new AuthenticationException("The client certificate does not map to an allowed principal.");
             }
 
-            await _authenticated.Writer
-                .WriteAsync(new StreamConnection(stream, principal), _stopping.Token)
-                .ConfigureAwait(false);
+            var connection = new StreamConnection(stream, principal, frameReadIdleTimeout: FrameReadIdleTimeout);
+            await _authenticated.Writer.WriteAsync(connection, _stopping.Token).ConfigureAwait(false);
         }
         catch
         {
             await stream.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // Without traffic, TCP alone never notices that the other machine is gone.
+    private static void EnableKeepAlive(Socket socket)
+    {
+        socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
     }
 
     private async Task StopCoreAsync()
