@@ -15,10 +15,13 @@ public enum CapabilityDenialReason
     /// <summary>The session, or the package being installed, has another plugin id or version than the policy.</summary>
     IdentityMismatch,
 
-    /// <summary>The policy or session was revoked, or the session was opened against another policy snapshot.</summary>
+    /// <summary>The policy was revoked or replaced, the session was revoked, or the session was opened against another policy snapshot.</summary>
     PolicyNotCurrent,
 
-    /// <summary>The plugin never requested the capability, so a grant for it has no effect.</summary>
+    /// <summary>
+    /// The policy does not list the capability in <see cref="CapabilityPolicy.Requested"/>, so a grant for it has no
+    /// effect. The host fills that list, so it can lack a capability that the package does request.
+    /// </summary>
     NotRequested,
 
     /// <summary>No grant covers the capability id.</summary>
@@ -89,6 +92,7 @@ public sealed record CapabilityExplanation(
             i += isPair ? 1 : 0;
         }
 
-        return printable.ToString();
+        // The unchanged text is returned as is, so explanations that share a long text do not each copy it.
+        return printable.Equals(text.AsSpan()) ? text : printable.ToString();
     }
 }

@@ -16,8 +16,14 @@ internal static class JsonReport
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
-    public static string WriteError(string message)
-        => JsonSerializer.Serialize(new { SchemaVersion, Error = message }, Options);
+    public static string WriteError(Exception exception)
+    {
+        var error = exception is SandboxValidationException { Diagnostics: var diagnostics }
+            ? string.Join("; ", diagnostics.Take(TextReport.MaxProblems)
+                .Select(diagnostic => $"{diagnostic.Code}: {TextReport.Shorten(diagnostic.Message)}"))
+            : exception.Message;
+        return JsonSerializer.Serialize(new { SchemaVersion, Error = error }, Options);
+    }
 
     public static string Write(ExplainReport report)
     {

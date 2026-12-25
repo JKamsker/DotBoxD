@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DotBoxD.Cli;
+using DotBoxD.Kernels.Tests.Plugins.Rpc;
 using DotBoxD.Plugins.Json;
 
 namespace DotBoxD.Kernels.Tests.Tooling;
@@ -31,6 +32,18 @@ public sealed partial class CommandLineTests : IDisposable
         var accepted = await ExplainAsync(package, "--grant", "host.message.write", "--grant", RuntimeCapabilityIds.Async);
         Assert.True(accepted.Exit == CommandLine.Accepted, accepted.Output);
         Assert.Contains("Result: accepted", accepted.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_server_extension_package_is_explained()
+    {
+        var package = PluginPackageJsonSerializer.Export(RpcKernelTestPackages.MonsterKiller());
+        var requested = RpcKernelTestPackages.MonsterKiller().Manifest.RequiredCapabilities;
+
+        var result = await ExplainAsync(package, [.. requested.SelectMany(id => new[] { "--grant", id })]);
+
+        Assert.Equal(CommandLine.Rejected, result.Exit);
+        Assert.Contains("E-CALL-UNKNOWN", result.Output, StringComparison.Ordinal);
     }
 
     [Fact]

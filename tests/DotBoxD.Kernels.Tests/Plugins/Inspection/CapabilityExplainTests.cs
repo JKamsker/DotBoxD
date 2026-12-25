@@ -31,7 +31,7 @@ public sealed class CapabilityExplainTests
     [InlineData("mail.send", "other", "send", CapabilityDenialReason.ResourceNotGranted, "was granted, until it expired, for 'team', not for 'other'")]
     [InlineData("mail.send", "team", "read", CapabilityDenialReason.ActionNotGranted, "'send', not for 'read'")]
     [InlineData("ungranted", "x", "y", CapabilityDenialReason.NotGranted, "policy version 3")]
-    [InlineData("unrequested", "x", "y", CapabilityDenialReason.NotRequested, "did not request")]
+    [InlineData("unrequested", "x", "y", CapabilityDenialReason.NotRequested, "does not list")]
     [InlineData("files.read", null, null, CapabilityDenialReason.None, "only for '/data/*' (actions: 'list', 'read')")]
     [InlineData("clock", null, null, CapabilityDenialReason.None, "does not limit its resource or action")]
     [InlineData("clock", " ", "y", CapabilityDenialReason.ResourceNotGranted, "blank")]

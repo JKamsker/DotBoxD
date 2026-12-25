@@ -52,7 +52,7 @@ internal static class CapabilityDenialExplainer
         if (!CapabilityAuthorizer.IsRequested(policy, capabilityId))
         {
             return (CapabilityDenialReason.NotRequested,
-                $"The plugin did not request '{capabilityId}', so the policy cannot authorize it.");
+                $"Policy version {Text(policy.Version)} does not list '{capabilityId}' as requested, so a grant for it has no effect.");
         }
 
         var matching = Covering(policy, capabilityId).ToArray();
@@ -135,7 +135,7 @@ internal static class CapabilityDenialExplainer
 
         return policy.Revoked || policy.RevocationToken.IsCancellationRequested ||
             CapabilityRevocationState.IsRevoked(policy) || session.RevocationToken.IsCancellationRequested
-            ? "The policy or session was revoked."
+            ? "The policy was revoked or replaced by a newer version, or the session was revoked."
             : "The session is not bound to this policy snapshot. It was built by hand or opened " +
               "against another snapshot; open it from the policy store, or with a CapabilitySessionLease on this policy.";
     }

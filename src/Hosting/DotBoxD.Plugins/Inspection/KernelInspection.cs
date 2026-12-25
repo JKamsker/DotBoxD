@@ -59,4 +59,6 @@ public sealed record KernelInspection(
 }
 
 /// <summary>The backend a run starts on, and why.</summary>
+/// <param name="SelectedMode">Backend the run starts on.</param>
+/// <param name="Reason">Operator-facing sentence. The wording is not a stable contract.</param>
 public sealed record ExecutionExplanation(ExecutionMode SelectedMode, string Reason);

@@ -17,6 +17,7 @@ using DotBoxD.Plugins.Inspection;
 var inspection = await server.ExplainInstallAsync(package, policy);
 if (!inspection.Accepted)
 {
+    // The plugin chooses parts of Message and CapabilityId. Escape them first if your log is plain text.
     foreach (var diagnostic in inspection.Diagnostics)
     {
         logger.LogWarning("{Code}: {Message}", diagnostic.Code, diagnostic.Message);
@@ -88,8 +89,8 @@ capability is granted at all, so compare the path or URL with the grant yourself
 | --- | --- |
 | `SessionMissing` | No host session was supplied. |
 | `IdentityMismatch` | The session or package has another plugin id or version than the policy. |
-| `PolicyNotCurrent` | The policy or session was revoked, or the session was opened against another policy snapshot. |
-| `NotRequested` | The plugin never requested the capability. |
+| `PolicyNotCurrent` | The policy was revoked or replaced, the session was revoked, or the session was opened against another policy snapshot. |
+| `NotRequested` | The policy's `Requested` list does not contain the capability, so a grant has no effect. The host fills that list when it publishes the policy. |
 | `NotGranted` | No grant covers the capability. |
 | `GrantExpired` | A grant covers the call, but it has expired. |
 | `ResourceNotGranted` | Its grants, active or expired, are for other resources. |

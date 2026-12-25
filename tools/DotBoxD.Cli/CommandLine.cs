@@ -63,7 +63,7 @@ public static class CommandLine
             or JsonException or SandboxValidationException)
         {
             return await (json
-                    ? WriteAsync(output, JsonReport.WriteError(exception.Message), InvalidInput, error)
+                    ? WriteAsync(output, JsonReport.WriteError(exception), InvalidInput, error)
                     : WriteAsync(error, TextReport.WriteError(exception), InvalidInput, error))
                 .ConfigureAwait(false);
         }

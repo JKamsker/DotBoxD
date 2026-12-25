@@ -54,6 +54,17 @@ public sealed partial class CommandLineTests
     }
 
     [Fact]
+    public async Task A_json_error_does_not_repeat_a_long_value()
+    {
+        var input = PureModule.Replace("1.0.0", new string('9', 60_000), StringComparison.Ordinal);
+
+        var result = await ExplainAsync(input, "--json");
+
+        Assert.Equal(CommandLine.InvalidInput, result.Exit);
+        Assert.InRange(result.Output.Length, 1, 5_000);
+    }
+
+    [Fact]
     public async Task A_long_list_of_problems_is_cut()
     {
         const string call = """{"op":"return","value":{"call":"shop.price","args":[]}}""";
