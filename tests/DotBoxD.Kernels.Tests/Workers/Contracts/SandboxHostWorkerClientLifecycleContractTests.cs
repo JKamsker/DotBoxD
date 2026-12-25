@@ -35,9 +35,8 @@ public sealed class SandboxHostWorkerClientLifecycleContractTests
                     Options()));
 
             await factoryEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var disposeTask = Task.Run(worker.Dispose);
+            await Task.Run(worker.Dispose).WaitAsync(TimeSpan.FromSeconds(5));
             releaseFactory.SetResult();
-            await disposeTask;
 
             var executionException = await Record.ExceptionAsync(
                 async () => await execution.WaitAsync(TimeSpan.FromSeconds(5)));

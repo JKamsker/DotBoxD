@@ -45,6 +45,29 @@ public sealed class RpcPeerRequestWriteDeadlineTests
         Assert.Equal(1, connection.WritesStarted);
     }
 
+    [Theory]
+    [MemberData(nameof(Shapes))]
+    public async Task A_call_whose_request_cannot_be_written_fails_when_the_connection_ends(string shape)
+    {
+        foreach (var timeout in new[] { Timeout.InfiniteTimeSpan, TimeSpan.FromSeconds(30) })
+        {
+            await using var connection = new StalledWriteConnection();
+            await using var peer = RpcPeer.Over(
+                connection,
+                new MessagePackRpcSerializer(),
+                new RpcPeerOptions { RequestTimeout = timeout, EnableLowAllocationValueTaskInvocations = true });
+            peer.Start();
+            var calls = new[] { Invoke(peer, shape), Invoke(peer, shape) };
+
+            connection.CloseRemote();
+
+            foreach (var call in calls)
+            {
+                await Assert.ThrowsAsync<ServiceConnectionException>(() => call.WaitAsync(Timeout10s));
+            }
+        }
+    }
+
     [Fact]
     public async Task Without_a_request_timeout_a_call_still_waits_for_its_write()
     {

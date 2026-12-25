@@ -1,4 +1,5 @@
 using DotBoxD.Plugins.Analyzer.Analysis.HookChains;
+using DotBoxD.Plugins.Analyzer.Analysis.InvokeAsync;
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -24,6 +25,11 @@ internal static class MergeableIrMarkedCallReader
             return null;
         }
 
+        if (InvokeAsyncServerSurface.IsDotBoxDInvokeAsync(method, model.Compilation))
+        {
+            return null;
+        }
+
         if (PipelineRoleReader.RoleOf(method, model.Compilation) is not null)
         {
             return null;
@@ -43,15 +49,17 @@ internal static class MergeableIrMarkedCallReader
             return null;
         }
 
-        var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
-        var sourceParameter = SourceParameter(method, irBody);
-        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
-        var sourceArgument = RequiredSourceArgument(invocation, method, sourceParameter);
-        var irArgument = ArgumentFor(invocation, method, irBody.Parameter);
-        if (IsManualIrArgument(irArgument))
+        // A hand-written body needs no lowering, so the declaration rules below do not apply to it.
+        var irArgument = MergeableIrArgumentReader.For(invocation, model, irBody.Parameter);
+        if (MergeableIrArgumentReader.IsManual(irArgument) || IsInvocationOrKernel(irBody.Parameter.Type, model.Compilation))
         {
             return null;
         }
+
+        var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
+        var sourceParameter = SourceParameter(method, irBody);
+        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
+        var sourceArgument = RequiredSourceArgument(invocation, model, sourceParameter);
 
         ValidateOptionalIrParameter(irBody.Parameter);
         var kind = irBody.HasExplicitKind ? irBody.Kind : InferKind(outputType);
@@ -95,16 +103,18 @@ internal static class MergeableIrMarkedCallReader
         ITypeSymbol inputType,
         ITypeSymbol outputType)
     {
+        if (sourceParameter.ContainingSymbol is not IMethodSymbol { Parameters.Length: 2 })
+        {
+            throw new NotSupportedException("an [IRBodyOf] method must contain only the source delegate and its IRFunc parameter.");
+        }
         if (SymbolEqualityComparer.Default.Equals(sourceParameter, irBody.Parameter))
         {
             throw new NotSupportedException("the [IRBodyOf] parameter cannot reference itself.");
         }
-
         if (DelegateTypes(sourceParameter.Type) is not { } delegateTypes)
         {
             throw new NotSupportedException("the [IRBodyOf] source parameter must be Func<TInput, TOutput>.");
         }
-
         if (!SymbolEqualityComparer.Default.Equals(delegateTypes.Input, inputType) ||
             !SymbolEqualityComparer.Default.Equals(delegateTypes.Output, outputType))
         {
@@ -115,17 +125,14 @@ internal static class MergeableIrMarkedCallReader
 
     private static ArgumentSyntax RequiredSourceArgument(
         InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
+        SemanticModel model,
         IParameterSymbol sourceParameter)
-        => ArgumentFor(invocation, method, sourceParameter) ??
+        => MergeableIrArgumentReader.For(invocation, model, sourceParameter) ??
            throw new NotSupportedException("the [IRBodyOf] source argument must be supplied at the call site.");
-
-    private static bool IsManualIrArgument(ArgumentSyntax? argument)
-        => argument is not null && !IsDefaultIrArgument(argument.Expression);
 
     private static void ValidateOptionalIrParameter(IParameterSymbol parameter)
     {
-        if (!IsOptionalNullDefault(parameter))
+        if (!MergeableIrArgumentReader.IsOptionalNullDefault(parameter))
         {
             throw new NotSupportedException(
                 "the [IRBodyOf] IRFunc parameter must be optional with a null default value.");
@@ -137,14 +144,21 @@ internal static class MergeableIrMarkedCallReader
         SemanticModel model,
         IMethodSymbol method)
     {
-        if (invocation.ArgumentList.Arguments.Count != 1 ||
-            method.Parameters.Length != 1)
+        var parameter = method.Parameters.FirstOrDefault(parameter =>
+            MergeableIrMarkedParameterReader.Kind(parameter, model.Compilation) is not null);
+        if (parameter is null)
         {
             return null;
         }
 
-        var parameter = method.Parameters[0];
-        if (MarkedKind(parameter, model.Compilation) is not { } kind)
+        if (invocation.ArgumentList.Arguments.Count != 1 ||
+            method.Parameters.Length != 1)
+        {
+            throw new NotSupportedException(
+                "a [LowerToIr] method must have exactly one marked parameter and one call argument.");
+        }
+
+        if (MergeableIrMarkedParameterReader.Kind(parameter, model.Compilation) is not { } kind)
         {
             return null;
         }
@@ -163,26 +177,6 @@ internal static class MergeableIrMarkedCallReader
             types.Output,
             MergeableIrInterceptionKind.LoweredPipelineStepOverload,
             null);
-    }
-
-    private static MergeableIrLoweredStepKind? MarkedKind(IParameterSymbol parameter, Compilation compilation)
-    {
-        foreach (var attribute in parameter.GetAttributes())
-        {
-            if (!MergeableIrAttributeReader.IsDotBoxDAttribute(
-                    attribute,
-                    compilation,
-                    DotBoxDMetadataNames.LowerToIrAttribute) ||
-                attribute.ConstructorArguments.Length != 1 ||
-                attribute.ConstructorArguments[0].Value is not int value)
-            {
-                continue;
-            }
-
-            return MergeableIrStepKindReader.Parse(value);
-        }
-
-        return null;
     }
 
     private static (ITypeSymbol Input, ITypeSymbol Output)? DelegateTypes(
@@ -224,6 +218,14 @@ internal static class MergeableIrMarkedCallReader
             ? MergeableIrLoweredStepKind.Filter
             : MergeableIrLoweredStepKind.Projection;
 
+    // Other generators lower these bodies. A consumer's own method with one of them is not a mergeable step.
+    private static bool IsInvocationOrKernel(ITypeSymbol type, Compilation compilation)
+    {
+        string[] names = [MergeableIrContractNames.IRInvocation, MergeableIrContractNames.IRInvocationWithCaptures, DotBoxDGenerationNames.TypeNames.IRKernel];
+        return Array.Exists(names, name => compilation.GetTypeByMetadataName(name) is { } contract &&
+            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, contract));
+    }
+
     private static bool IsIrFunc(
         ITypeSymbol type,
         Compilation compilation,
@@ -243,57 +245,4 @@ internal static class MergeableIrMarkedCallReader
         outputType = named.TypeArguments[1];
         return true;
     }
-
-    private static ArgumentSyntax? ArgumentFor(
-        InvocationExpressionSyntax invocation,
-        IMethodSymbol method,
-        IParameterSymbol parameter)
-    {
-        var positionalIndex = 0;
-        foreach (var argument in invocation.ArgumentList.Arguments)
-        {
-            IParameterSymbol? argumentParameter;
-            if (argument.NameColon is { } name)
-            {
-                argumentParameter = method.Parameters.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, name.Name.Identifier.ValueText, StringComparison.Ordinal));
-            }
-            else
-            {
-                argumentParameter = positionalIndex < method.Parameters.Length
-                    ? method.Parameters[positionalIndex]
-                    : null;
-                positionalIndex++;
-            }
-
-            if (argumentParameter is not null &&
-                SymbolEqualityComparer.Default.Equals(argumentParameter, parameter))
-            {
-                return argument;
-            }
-        }
-
-        return null;
-    }
-
-    private static bool IsDefaultIrArgument(ExpressionSyntax expression)
-    {
-        while (expression is ParenthesizedExpressionSyntax or CastExpressionSyntax)
-        {
-            expression = expression switch
-            {
-                ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-                CastExpressionSyntax cast => cast.Expression,
-                _ => expression
-            };
-        }
-
-        return expression.IsKind(SyntaxKind.NullLiteralExpression) ||
-               expression.IsKind(SyntaxKind.DefaultLiteralExpression) ||
-               expression is DefaultExpressionSyntax;
-    }
-
-    private static bool IsOptionalNullDefault(IParameterSymbol parameter)
-        => parameter is { IsOptional: true, HasExplicitDefaultValue: true, ExplicitDefaultValue: null };
-
 }

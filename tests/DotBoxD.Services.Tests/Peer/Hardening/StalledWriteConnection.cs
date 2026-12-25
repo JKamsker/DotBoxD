@@ -26,6 +26,9 @@ internal sealed class StalledWriteConnection : IRpcChannel
 
     public void Enqueue(Payload frame) => _inbound.Writer.TryWrite(frame);
 
+    /// <summary>Ends the remote's sending side; writes stay parked.</summary>
+    public void CloseRemote() => _inbound.Writer.TryComplete();
+
     public async Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
     {
         Interlocked.Increment(ref _writesStarted);

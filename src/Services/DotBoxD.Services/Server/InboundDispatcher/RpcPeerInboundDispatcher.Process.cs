@@ -50,7 +50,7 @@ internal sealed partial class RpcPeerInboundDispatcher
                     streaming,
                     inbound.Dispatcher,
                     inbound.CancellationToken,
-                    inbound.RequestCts).ConfigureAwait(false);
+                    inbound.GrantExpiry).ConfigureAwait(false);
                 try
                 {
                     var responseStream = response.Stream;
@@ -65,7 +65,8 @@ internal sealed partial class RpcPeerInboundDispatcher
 
                     try
                     {
-                        await SendResponseFrameAsync(ref response, inbound.CancellationToken).ConfigureAwait(false);
+                        inbound.CancellationToken.ThrowIfCancellationRequested();
+                        await SendResponseFrameAsync(ref response, inbound.WriteToken).ConfigureAwait(false);
                     }
                     catch
                     {
@@ -89,23 +90,19 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
         catch (OperationCanceledException) when (inbound.IsCancellationRequested)
         {
-            // Cancelled work sends no response frame.
+            // Work the caller cancelled sends no response frame, but at grant expiry the caller still waits.
+            if (inbound.GrantExpiry is { CancelledRequest: true })
+            {
+                await RetireAsync(inbound).ConfigureAwait(false);
+                await SendErrorSafelyAsync(inbound.MessageId, RpcErrors.CapabilityDenied()).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
             _dispatchError(inbound, ex);
             RpcDiagnostics.Report("Inbound request dispatch failed", ex);
-            try
-            {
-                using var errorFrame = _responseBuilder.BuildErrorFrame(
-                    inbound.MessageId,
-                    RpcErrors.FromException(ex, _exceptionTransformer));
-                await _sendAsync(errorFrame.Memory, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort error response.
-            }
+            await SendErrorSafelyAsync(inbound.MessageId, RpcErrors.FromException(ex, _exceptionTransformer))
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -116,14 +113,27 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
     }
 
+    private async Task SendErrorSafelyAsync(int messageId, RpcError error)
+    {
+        try
+        {
+            using var errorFrame = _responseBuilder.BuildErrorFrame(messageId, error);
+            await _sendAsync(errorFrame.Memory, _stopping.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort error response.
+        }
+    }
+
     // The call is over: end its streams before answering, while the caller still tracks the senders that must
     // acknowledge a StreamCancel. A streamed response may still read them, so they end with the response instead.
     // The cancels are sent even if the caller cancelled the call meanwhile: they are what stops its senders.
-    private static Task RetireBeforeAnswerAsync(RpcPeerInboundRequest inbound, RpcStreamAttachment? responseStream) =>
+    private Task RetireBeforeAnswerAsync(RpcPeerInboundRequest inbound, RpcStreamAttachment? responseStream) =>
         responseStream is null ? RetireAsync(inbound) : Task.CompletedTask;
 
-    private static Task RetireAsync(RpcPeerInboundRequest inbound) =>
-        inbound.InboundStreams is { } inboundStreams ? inboundStreams.RetireAsync(CancellationToken.None) : Task.CompletedTask;
+    private Task RetireAsync(RpcPeerInboundRequest inbound) =>
+        inbound.InboundStreams is { } inboundStreams ? inboundStreams.RetireAsync(_stopping.Token) : Task.CompletedTask;
 
     private RpcStreamingContext CreateStreamingContext(RpcPeerInboundRequest inbound)
         => inbound.RequiresStreamingContext || inbound.Request.Streams is { Length: > 0 }
@@ -198,7 +208,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         var registered = false;
         try
         {
-            var outbound = _streams.RegisterOutbound(stream, inbound.CancellationToken);
+            var outbound = _streams.RegisterOutbound(stream, inbound.CancellationToken, inbound.GrantExpiry);
             await using (outbound.ConfigureAwait(false))
             {
                 registered = true;
@@ -207,11 +217,12 @@ internal sealed partial class RpcPeerInboundDispatcher
                 await outbound.WaitAsync().ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!registered || inbound.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!registered || inbound.IsCancellationRequested)
         {
             if (!registered)
             {
                 await streaming.AbandonResponseAsync().ConfigureAwait(false);
+                await ReportExpiryBeforeRegistrationAsync(inbound, stream, ex).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -232,12 +243,23 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
     }
 
+    // A registered stream's pump reports the expiry. A remote cancel seen by the registration was already
+    // acknowledged there and carries no request token.
+    private Task ReportExpiryBeforeRegistrationAsync(
+        RpcPeerInboundRequest inbound,
+        RpcStreamAttachment stream,
+        OperationCanceledException cancellation) =>
+        inbound.GrantExpiry is { CancelledRequest: true } && cancellation.CancellationToken == inbound.CancellationToken
+            ? _streams.SendGrantExpiredAsync(stream.Handle.StreamId, inbound.WriteToken)
+            : Task.CompletedTask;
+
     private void ReleaseRequest(RpcPeerInboundRequest inbound)
     {
         // Ends the streams this request registered (by receiver, so never a later stream reusing an id) and the
         // readers its handler abandoned, so their bytes return to the stream budget and pipe pumps finish.
         inbound.InboundStreams?.Retire();
         _activeInbound.Remove(inbound.MessageId, inbound.RequestCts);
+        inbound.GrantExpiry?.Dispose();
         inbound.RequestCts?.Dispose();
     }
 }

@@ -5,13 +5,14 @@ using DotBoxD.Services.Transport;
 
 namespace DotBoxD.Services.Peer;
 
-internal sealed class RpcPeerSender : IDisposable
+internal sealed class RpcPeerSender
 {
     private readonly IRpcChannel _channel;
     private readonly IRpcValueTaskChannel? _valueTaskChannel;
     private readonly IRpcFrameChannel? _frameChannel;
     private readonly IValidatedSerialFrameChannel? _validatedSerialFrameChannel;
     private readonly Func<bool> _isClosed;
+    // Never disposed: that would drop the sends waiting for it, which would then never complete.
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     private readonly SendBacklog? _backlog;
@@ -114,24 +115,12 @@ internal sealed class RpcPeerSender : IDisposable
 
     private async Task SendSlowAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
     {
-        // Fast-fail once the peer is closing so an outbound call started during teardown does not
-        // park in WaitAsync (with a non-cancellable token) only to strand on a disposed send lock.
         if (_isClosed())
         {
             throw new ServiceConnectionException("Connection closed.");
         }
 
-        try
-        {
-            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // DisposeAsync disposed the send lock while this send raced teardown; surface the
-            // connection contract rather than leaking ObjectDisposedException to the caller.
-            throw new ServiceConnectionException("Connection closed.");
-        }
-
+        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (_isClosed())
@@ -150,13 +139,7 @@ internal sealed class RpcPeerSender : IDisposable
         }
         finally
         {
-            try
-            {
-                _sendLock.Release();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
+            _sendLock.Release();
         }
     }
 
@@ -237,11 +220,6 @@ internal sealed class RpcPeerSender : IDisposable
         {
             await _sendLock.WaitAsync(ct).ConfigureAwait(false);
         }
-        catch (ObjectDisposedException)
-        {
-            frame.Dispose();
-            throw new ServiceConnectionException("Connection closed.");
-        }
         catch
         {
             frame.Dispose();
@@ -263,13 +241,7 @@ internal sealed class RpcPeerSender : IDisposable
         finally
         {
             frame?.Dispose();
-            try
-            {
-                _sendLock.Release();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
+            _sendLock.Release();
         }
     }
 
@@ -278,6 +250,4 @@ internal sealed class RpcPeerSender : IDisposable
         frame.Dispose();
         return new ValueTask(Task.FromException(new ServiceConnectionException("Connection closed.")));
     }
-
-    public void Dispose() => _sendLock.Dispose();
 }

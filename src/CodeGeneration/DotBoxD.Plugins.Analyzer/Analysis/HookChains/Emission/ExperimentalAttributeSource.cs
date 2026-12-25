@@ -26,9 +26,9 @@ internal static class ExperimentalAttributeSource
         var platformAttributes = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var type in types)
         {
+            CollectExperimental(type, diagnosticIds);
             Collect(
                 type,
-                diagnosticIds,
                 codeRequirementAttributes,
                 previewFeatureAttributes,
                 platformAttributes,
@@ -38,17 +38,26 @@ internal static class ExperimentalAttributeSource
         return BuildSource(diagnosticIds, codeRequirementAttributes, previewFeatureAttributes, platformAttributes);
     }
 
-    public static string FromTypesWithSharedSupportedPlatform(params ITypeSymbol?[] types)
+    /// <summary>Returns the attributes that generated code needs to call a member with these types.</summary>
+    /// <param name="called">
+    /// The member that the generated code calls. The compiler reports experimental declaring and return types
+    /// as well; platform and trimming requirements only apply to <paramref name="types"/>.
+    /// </param>
+    /// <param name="types">The types whose requirements the generated code takes over.</param>
+    public static string FromCallWithSharedSupportedPlatform(IMethodSymbol called, params ITypeSymbol?[] types)
     {
         var diagnosticIds = new SortedSet<string>(StringComparer.Ordinal);
+        AddExperimental(called, diagnosticIds);
+        CollectExperimental(called.ContainingType, diagnosticIds);
+        CollectExperimental(called.ReturnType, diagnosticIds);
         var codeRequirementAttributes = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var previewFeatureAttributes = new SortedSet<string>(StringComparer.Ordinal);
         var platformAttributes = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var type in types)
         {
+            CollectExperimental(type, diagnosticIds);
             Collect(
                 type,
-                diagnosticIds,
                 codeRequirementAttributes,
                 previewFeatureAttributes,
                 platformAttributes,
@@ -79,9 +88,38 @@ internal static class ExperimentalAttributeSource
             string.Concat(platformAttributes);
     }
 
+    private static void CollectExperimental(ITypeSymbol? type, ISet<string> diagnosticIds)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            CollectExperimental(array.ElementType, diagnosticIds);
+        }
+
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.ContainingType)
+        {
+            AddExperimental(current, diagnosticIds);
+            foreach (var argument in current.TypeArguments)
+            {
+                CollectExperimental(argument, diagnosticIds);
+            }
+        }
+    }
+
+    private static void AddExperimental(ISymbol symbol, ISet<string> diagnosticIds)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() == ExperimentalAttributeName &&
+                attribute.ConstructorArguments.Length == 1 &&
+                attribute.ConstructorArguments[0].Value is string diagnosticId)
+            {
+                diagnosticIds.Add(diagnosticId);
+            }
+        }
+    }
+
     private static void Collect(
         ITypeSymbol? type,
-        ISet<string> diagnosticIds,
         IDictionary<string, string> codeRequirementAttributes,
         ISet<string> previewFeatureAttributes,
         ISet<string> platformAttributes,
@@ -94,7 +132,6 @@ internal static class ExperimentalAttributeSource
             case IArrayTypeSymbol array:
                 Collect(
                     array.ElementType,
-                    diagnosticIds,
                     codeRequirementAttributes,
                     previewFeatureAttributes,
                     platformAttributes,
@@ -103,7 +140,6 @@ internal static class ExperimentalAttributeSource
             case INamedTypeSymbol named:
                 CollectNamed(
                     named,
-                    diagnosticIds,
                     codeRequirementAttributes,
                     previewFeatureAttributes,
                     platformAttributes,
@@ -114,7 +150,6 @@ internal static class ExperimentalAttributeSource
 
     private static void CollectNamed(
         INamedTypeSymbol named,
-        ISet<string> diagnosticIds,
         IDictionary<string, string> codeRequirementAttributes,
         ISet<string> previewFeatureAttributes,
         ISet<string> platformAttributes,
@@ -122,13 +157,6 @@ internal static class ExperimentalAttributeSource
     {
         foreach (var attribute in named.GetAttributes())
         {
-            if (attribute.AttributeClass?.ToDisplayString() == ExperimentalAttributeName &&
-                attribute.ConstructorArguments.Length == 1 &&
-                attribute.ConstructorArguments[0].Value is string diagnosticId)
-            {
-                diagnosticIds.Add(diagnosticId);
-            }
-
             CollectCodeRequirementAttribute(attribute, codeRequirementAttributes);
             CollectPreviewFeatureAttribute(attribute, previewFeatureAttributes);
             if (PlatformCompatibilityAttributeSource(attribute) is { } source &&
@@ -142,7 +170,6 @@ internal static class ExperimentalAttributeSource
         {
             Collect(
                 argument,
-                diagnosticIds,
                 codeRequirementAttributes,
                 previewFeatureAttributes,
                 platformAttributes,

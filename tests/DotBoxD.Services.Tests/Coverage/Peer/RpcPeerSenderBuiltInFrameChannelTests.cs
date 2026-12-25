@@ -16,7 +16,7 @@ public sealed class RpcPeerSenderBuiltInFrameChannelTests
     public async Task BuiltInFastPath_StillValidatesAndDisposesMalformedFrames()
     {
         await using var connection = new StreamConnection(new MemoryStream(), ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => false);
+        var sender = new RpcPeerSender(connection, static () => false);
         var frame = CreateLengthMismatchFrame();
 
         await Assert.ThrowsAsync<InvalidDataException>(
@@ -30,7 +30,7 @@ public sealed class RpcPeerSenderBuiltInFrameChannelTests
     {
         await using var stream = new FirstWriteBlockingStream(blockFirstWrite: false);
         await using var connection = new StreamConnection(stream, ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => false);
+        var sender = new RpcPeerSender(connection, static () => false);
 
         await Assert.ThrowsAsync<InvalidDataException>(
             () => sender.SendAsync(CreateLengthMismatchFrameBytes(), CancellationToken.None));
@@ -43,7 +43,7 @@ public sealed class RpcPeerSenderBuiltInFrameChannelTests
     {
         await using var stream = new FirstWriteBlockingStream(blockFirstWrite: false);
         await using var connection = new StreamConnection(stream, ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => false);
+        var sender = new RpcPeerSender(connection, static () => false);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -58,7 +58,7 @@ public sealed class RpcPeerSenderBuiltInFrameChannelTests
     {
         await using var stream = new FirstWriteBlockingStream(blockFirstWrite: false);
         await using var connection = new StreamConnection(stream, ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => true);
+        var sender = new RpcPeerSender(connection, static () => true);
 
         await Assert.ThrowsAsync<ServiceConnectionException>(
             () => sender.SendAsync(CreateValidFrameBytes(), CancellationToken.None));
@@ -71,7 +71,7 @@ public sealed class RpcPeerSenderBuiltInFrameChannelTests
     {
         await using var stream = new FirstWriteBlockingStream();
         await using var connection = new StreamConnection(stream, ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => false);
+        var sender = new RpcPeerSender(connection, static () => false);
         var frame = CreateValidFrame();
 
         var frameSend = sender.SendFrameValueAsync(frame, CancellationToken.None).AsTask();
@@ -90,7 +90,7 @@ public sealed class RpcPeerSenderBuiltInFrameChannelTests
     public async Task BuiltInFastPath_DisposesFrameWhenPeerIsAlreadyClosed()
     {
         await using var connection = new StreamConnection(new MemoryStream(), ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => true);
+        var sender = new RpcPeerSender(connection, static () => true);
         var frame = CreateValidFrame();
 
         await Assert.ThrowsAsync<ServiceConnectionException>(

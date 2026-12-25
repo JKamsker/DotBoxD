@@ -44,7 +44,7 @@ public sealed class PeerTcpTests
         catch (Exception ex)
         {
             throw new Xunit.Sdk.XunitException(
-                $"call failed: {ex.Message}; clientReadError={clientReadError}; serverReadError={serverReadError}");
+                $"call failed: {ex.Message}; clientReadError={clientReadError}; serverReadError={serverReadError}", ex);
         }
     }
 

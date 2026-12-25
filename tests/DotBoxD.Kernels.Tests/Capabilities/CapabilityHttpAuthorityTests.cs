@@ -35,6 +35,35 @@ public sealed class CapabilityHttpAuthorityTests
 
         Assert.Equal("brokered", System.Text.Encoding.UTF8.GetString(response.Body));
     }
+
+    [Fact]
+    public async Task WildcardCapabilityGrantAuthorizesAllHttpBrokerChecks()
+    {
+        var identity = new PluginIdentity("network-wildcard.plugin", "1.0.0");
+        var authority = "127.0.0.1";
+        var policy = new SharedCapabilityPolicy(
+            identity,
+            1,
+            new[]
+            {
+                new SharedCapabilityRequest("net.http.get"),
+                new SharedCapabilityRequest("net.http.get.ipLiteral"),
+                new SharedCapabilityRequest("net.http.get.privateNetwork"),
+            },
+            new[] { new SharedCapabilityGrant("net.http.*", authority, new[] { "get" }) });
+        var session = new CapabilitySession(identity, 1);
+        var context = new CapabilityBrokerContext(session, policy, new CapabilityResourceLimits());
+        using var invoker = new SafeInMemoryHttpMessageInvoker("brokered");
+        using var broker = new CapabilityBroker(invoker);
+
+        Assert.True(CapabilityAuthorizer.AllowsOperation(policy, session, "net.http.get"));
+        Assert.True(CapabilityAuthorizer.AllowsOperation(policy, session, "net.http.get.ipLiteral"));
+        Assert.True(CapabilityAuthorizer.AllowsOperation(policy, session, "net.http.get.privateNetwork"));
+
+        var response = await broker.GetHttpAsync(context, new Uri("https://127.0.0.1/resource"));
+
+        Assert.Equal("brokered", System.Text.Encoding.UTF8.GetString(response.Body));
+    }
 }
 
 public sealed class CapabilityHttpAuthorityCanonicalizationTests

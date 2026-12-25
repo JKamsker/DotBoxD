@@ -126,9 +126,9 @@ public sealed partial class RpcPeerOptions
 
     /// <summary>
     /// Maximum protocol violations accepted from the remote peer per second (malformed or rejected frames,
-    /// cancels for unknown requests, unsolicited responses, frames for unknown streams; credit and cancel frames for
-    /// this side's outbound streams are forgiven a few per stream that ended, as they can cross its end). Past it the read
-    /// loop fails, so the peer disconnects as on a read error (raising <see cref="RpcPeer.Disconnected"/>).
+    /// cancels for unknown requests, unsolicited responses, frames for unknown streams). Frames that can have crossed
+    /// this side ending the exchange do not count: the late response of a call it canceled or timed out, the late cancel
+    /// of a request it answered, and a few credit and cancel frames per outbound stream that ended. Past it the read loop fails, so the peer disconnects as on a read error (raising <see cref="RpcPeer.Disconnected"/>).
     /// <see langword="null"/> (the default) only reports violations through <see cref="RpcPeer.ProtocolError"/>.
     /// </summary>
     public int? MaxProtocolErrorsPerSecond

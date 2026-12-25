@@ -13,6 +13,8 @@ internal sealed partial class RpcPeerInboundDispatcher
 {
     private readonly Dictionary<string, IServiceDispatcher> _dispatchers = new(StringComparer.Ordinal);
     private readonly RpcPeerActiveInboundRequests _activeInbound = new();
+    // Ends writes that a request's own cancellation leaves alone. Never disposed: abandoned handlers may still use it.
+    private readonly CancellationTokenSource _stopping = new();
     private readonly InstanceRegistry _registry = new();
     private readonly ISerializer _serializer;
     private readonly RpcPeerResponseBuilder _responseBuilder;
@@ -102,8 +104,8 @@ internal sealed partial class RpcPeerInboundDispatcher
         if (loopCt.CanBeCanceled)
         {
             _loopCancellation = loopCt.Register(
-                static state => ((RpcPeerActiveInboundRequests)state!).CancelAll(),
-                _activeInbound);
+                static state => ((RpcPeerInboundDispatcher)state!).CancelInFlight(),
+                this);
         }
 
         _queue?.Start(loopCt);
@@ -136,7 +138,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         }
 
         _loopCancellation.Dispose();
-        _activeInbound.CancelAll();
+        CancelInFlight();
 
         var drain = DrainAsync();
         if (_inboundDrainTimeout == Timeout.InfiniteTimeSpan)
@@ -160,6 +162,18 @@ internal sealed partial class RpcPeerInboundDispatcher
                 // are swallowed by the tracked dispatch; instance cleanup still runs when the drain finishes.
                 AbandonDrain(drain);
             }
+        }
+    }
+
+    private void CancelInFlight()
+    {
+        try
+        {
+            _activeInbound.CancelAll();
+        }
+        finally
+        {
+            _stopping.Cancel();
         }
     }
 

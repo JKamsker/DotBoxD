@@ -15,10 +15,11 @@ internal sealed partial class RpcPeerOutboundInvoker
         _hasFiniteTimeout ? PendingRequestTimeoutScheduler.GetDeadline(_timeout) : long.MaxValue;
 
     /// <summary>
-    /// Awaits a request write, but not past <paramref name="deadline"/>. False when the deadline passed first and
-    /// <paramref name="pending"/> was timed out, so awaiting it reports the timeout. The write is not interrupted (a frame
-    /// cut off midway would corrupt the connection): it goes on in the background, and the caller's timeout path queues a
-    /// cancel frame behind it in case it is written after all.
+    /// Awaits a request write, but not past <paramref name="deadline"/> or the end of the connection, which does not
+    /// always end a write in progress. False when either came first; <paramref name="pending"/> then has its outcome, so
+    /// awaiting it reports the timeout or the connection error. The write is not interrupted (a frame cut off midway would
+    /// corrupt the connection): it goes on in the background, and the caller's timeout path queues a cancel frame behind
+    /// it in case it is written after all.
     /// </summary>
     internal ValueTask<bool> AwaitRequestWriteAsync(ValueTask write, IPendingResponse pending, long deadline)
     {
@@ -48,18 +49,10 @@ internal sealed partial class RpcPeerOutboundInvoker
         long deadline,
         PooledBufferWriter? frame)
     {
-        if (deadline != long.MaxValue && !write.IsCompleted)
+        if (!write.IsCompleted && !await IsWrittenInTimeAsync(write, pending, deadline).ConfigureAwait(false))
         {
-            using var expiry = new CancellationTokenSource();
-            var expired = Task.Delay(RemainingMilliseconds(deadline), expiry.Token);
-            if (await Task.WhenAny(write, expired).ConfigureAwait(false) != write &&
-                _pending.TryCancel(pending.MessageId, pending, PendingCancellationKind.Timeout))
-            {
-                ReleaseWhenWritten(write, frame);
-                return false;
-            }
-
-            expiry.Cancel();
+            ReleaseWhenWritten(write, frame);
+            return false;
         }
 
         try
@@ -74,6 +67,27 @@ internal sealed partial class RpcPeerOutboundInvoker
         return true;
     }
 
+    private async Task<bool> IsWrittenInTimeAsync(Task write, IPendingResponse pending, long deadline)
+    {
+        var ended = _connectionEnded.Task;
+        if (deadline == long.MaxValue)
+        {
+            return await Task.WhenAny(write, ended).ConfigureAwait(false) == write;
+        }
+
+        using var expiry = new CancellationTokenSource();
+        var expired = Task.Delay(RemainingMilliseconds(deadline), expiry.Token);
+        var first = await Task.WhenAny(write, ended, expired).ConfigureAwait(false);
+        expiry.Cancel();
+        if (first == expired && !_pending.TryCancel(pending.MessageId, pending, PendingCancellationKind.Timeout))
+        {
+            // The response arrived before the write reported its end. The call succeeded, so its uploads still start.
+            first = await Task.WhenAny(write, ended).ConfigureAwait(false);
+        }
+
+        return first == write;
+    }
+
     private static int RemainingMilliseconds(long deadline)
     {
         var remaining = Math.Ceiling((deadline - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency);
@@ -85,7 +99,7 @@ internal sealed partial class RpcPeerOutboundInvoker
             static (completed, state) =>
             {
                 ((PooledBufferWriter?)state)?.Dispose();
-                // The caller already reported the timeout; a write failing later only means the connection went away.
+                // The caller already reported its outcome; a write failing later only means the connection went away.
                 _ = completed.Exception;
             },
             frame,

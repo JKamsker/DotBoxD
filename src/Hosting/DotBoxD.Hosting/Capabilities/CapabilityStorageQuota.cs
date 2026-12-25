@@ -23,7 +23,7 @@ internal static class CapabilityStorageQuota
         int incomingBytes,
         CancellationToken cancellationToken)
     {
-        var stored = Measure(scope, context.Limits.MaxStoredFiles, cancellationToken, removeTemporaries: false);
+        var stored = Measure(scope, context.Limits.MaxStoredFiles, cancellationToken);
         var existing = target.Stat(leaf);
         if (existing.Kind is PinnedEntryKind.Directory or PinnedEntryKind.Other)
         {
@@ -50,41 +50,12 @@ internal static class CapabilityStorageQuota
         return (nextBytes, stored.Files + (exists ? 0 : 1));
     }
 
-    /// <summary>Returns the outermost writable directory grant covering the file, else its parent directory.</summary>
-    internal static (string Scope, bool IsDirectoryGrant) GetQuotaScope(CapabilityBrokerContext context, CapabilityStoragePath path)
-    {
-        var scope = path.Directory;
-        var isDirectoryGrant = false;
-        // A narrower grant must not create another quota or writer lock inside a granted root.
-        var selectedLength = int.MaxValue;
-        var now = DateTimeOffset.UtcNow;
-        foreach (var grant in context.Policy.Grants)
-        {
-            var resource = CapabilityResourcePaths.Normalize(grant.Resource);
-            if (!string.Equals(grant.Id, "file.write", StringComparison.Ordinal) ||
-                !resource.EndsWith("/*", StringComparison.Ordinal) ||
-                !grant.IsActive(now) ||
-                !(grant.Actions.Contains("write") || grant.Actions.Contains("*")) ||
-                !CapabilityResourcePaths.Matches(grant.Resource, path.FullPath) ||
-                !CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory))
-            {
-                continue;
-            }
-
-            if (directory.Length < selectedLength)
-            {
-                scope = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-                selectedLength = directory.Length;
-                isDirectoryGrant = true;
-            }
-        }
-
-        return (scope, isDirectoryGrant);
-    }
-
-    /// <summary>Counts regular files and bytes; optionally removes stale temporary files first.</summary>
+    /// <summary>
+    /// Counts regular files and bytes. With <paramref name="authorizeRemoval"/>, which runs before each
+    /// deletion, stale temporary files are removed instead of counted.
+    /// </summary>
     internal static (long Bytes, int Files, int Removed) Measure(
-        PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, bool removeTemporaries)
+        PinnedDirectory scope, int maxFiles, CancellationToken cancellationToken, Action? authorizeRemoval = null)
     {
         long bytes = 0;
         var files = 0;
@@ -114,16 +85,17 @@ internal static class CapabilityStorageQuota
                     continue;
                 }
 
-                if (removeTemporaries && entry.Kind == PinnedEntryKind.File &&
+                if (authorizeRemoval is not null && entry.Kind == PinnedEntryKind.File &&
                     entry.Name.StartsWith(CapabilityStoragePathResolver.TemporaryPrefix, StringComparison.Ordinal))
                 {
+                    authorizeRemoval();
                     directory.DeleteFile(entry.Name);
                     removed++;
                     continue;
                 }
 
                 files++;
-                if (!removeTemporaries && files > maxFiles)
+                if (authorizeRemoval is null && files > maxFiles)
                 {
                     throw new CapabilityStorageException("Storage file-count quota was exceeded.");
                 }

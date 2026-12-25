@@ -21,9 +21,11 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
             .Select(static (file, token) => new RazorFile(file.Path, file.GetText(token)?.ToString() ?? ""))
             .Collect().Select(static (files, _) => new EquatableArray<RazorFile>(files));
         var components = context.SyntaxProvider.ForAttributeWithMetadataName(
-            "DotBoxD.UI.Authoring.UiRazorComponentAttribute",
+            UiAuthoringTypes.Component,
             static (node, _) => node is TypeDeclarationSyntax,
-            static (ctx, _) => Describe(ctx))
+            static (ctx, _) => HasCanonicalComponentAttribute(ctx) ? Describe(ctx) : null)
+            .Where(static component => component is not null)
+            .Select(static (component, _) => component!)
             .WithTrackingName("UiRazorComponentModels");
         // Component models hold only equatable data; the Razor body binds against the current
         // compilation in this step instead of a symbol/compilation captured in the cached model.
@@ -44,11 +46,17 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
         });
     }
 
+    private static bool HasCanonicalComponentAttribute(GeneratorAttributeSyntaxContext context)
+        => GetCanonicalComponentAttribute(context) is not null;
+
+    private static AttributeData? GetCanonicalComponentAttribute(GeneratorAttributeSyntaxContext context)
+        => UiAuthoringTypes.Find(context.Attributes, context.SemanticModel.Compilation, UiAuthoringTypes.Component);
+
     private static Component Describe(GeneratorAttributeSyntaxContext context)
     {
         var type = (INamedTypeSymbol)context.TargetSymbol;
         var syntax = (TypeDeclarationSyntax)context.TargetNode;
-        var attribute = context.Attributes[0];
+        var attribute = GetCanonicalComponentAttribute(context)!;
         var path = attribute.ConstructorArguments[0].Value as string ?? "";
         var render = GetRenderKind(type, context.SemanticModel.Compilation);
         var generationDisabled = attribute.NamedArguments.Any(a => a.Key == "GenerateRender" && a.Value.Value is false);
@@ -93,8 +101,7 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
 
     private static bool GeneratesRemoteEndpoint(IMethodSymbol method, INamedTypeSymbol type, Compilation compilation)
     {
-        var remote = method.GetAttributes().FirstOrDefault(attribute =>
-            attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute");
+        var remote = UiAuthoringTypes.Find(method.GetAttributes(), compilation, UiAuthoringTypes.RemoteHandler);
         return remote is not null && compilation.IsSymbolAccessibleWithin(method, type) && !remote.NamedArguments.Any(argument =>
             argument.Key == "GenerateEndpoint" && argument.Value.Value is false);
     }
@@ -118,9 +125,8 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
 
     internal static bool GeneratesComponentImplementation(INamedTypeSymbol type, Compilation compilation)
         => IsSupportedContainer(type) && !HasRenderNameCollision(type, compilation) && GetRenderKind(type, compilation) == RenderKind.None &&
-            type.GetAttributes().Any(attribute =>
-                attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiRazorComponentAttribute" &&
-                !attribute.NamedArguments.Any(argument => argument.Key == "GenerateRender" && argument.Value.Value is false));
+            UiAuthoringTypes.Find(type.GetAttributes(), compilation, UiAuthoringTypes.Component) is { } component &&
+            !component.NamedArguments.Any(argument => argument.Key == "GenerateRender" && argument.Value.Value is false);
 
     private static bool IsSupportedContainer(INamedTypeSymbol type)
         => type.TypeKind == TypeKind.Class && !type.IsFileLocal && !type.IsStatic && !type.IsGenericType && type.ContainingType is null &&
@@ -128,9 +134,9 @@ public sealed class UiRazorGenerator : IIncrementalGenerator
 
     private static RenderKind GetRenderKind(INamedTypeSymbol type, Compilation compilation)
     {
-        var componentInterface = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.IUiComponent");
-        var uiBuilder = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiBuilder");
-        var uiElement = compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiElement");
+        var componentInterface = UiAuthoringTypes.Get(compilation, UiAuthoringTypes.ComponentInterface);
+        var uiBuilder = UiAuthoringTypes.Get(compilation, UiAuthoringTypes.Builder);
+        var uiElement = UiAuthoringTypes.Get(compilation, UiAuthoringTypes.Element);
         if (HasComponentImplementation(type, componentInterface, uiElement))
         { return RenderKind.Handwritten; }
         for (var current = type; current is not null; current = current.BaseType)

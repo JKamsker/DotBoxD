@@ -20,6 +20,7 @@ internal static class UiRecordStorageValidator
         }
     }
 
+    // The compiler recognizes this attribute by name in any assembly, so a lookalike also overlaps the fields.
     private static bool HasExplicitLayout(INamedTypeSymbol type)
         => type.GetAttributes().Any(attribute =>
             attribute.AttributeClass?.ToDisplayString() == "System.Runtime.InteropServices.StructLayoutAttribute" &&

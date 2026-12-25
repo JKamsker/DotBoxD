@@ -4,6 +4,7 @@ internal sealed class RpcPeerActiveInboundRequests
 {
     private readonly object _gate = new();
     private readonly Dictionary<int, CancellationTokenSource?> _requests = new();
+    private readonly RpcLateFrameAllowance _lateCancels = new(perGrant: 1, max: 4096);
 
     public int Count
     {
@@ -32,12 +33,15 @@ internal sealed class RpcPeerActiveInboundRequests
         }
     }
 
-    /// <summary>Cancels a tracked request; returns <see langword="false"/> when no request has that id.</summary>
+    /// <summary>
+    /// Cancels a tracked request. Returns <see langword="false"/> when no request has that id and the cancel cannot
+    /// have crossed the end of one either.
+    /// </summary>
     public bool Cancel(int messageId)
     {
         if (!TryGet(messageId, out var requestCts))
         {
-            return false;
+            return _lateCancels.TryConsume();
         }
 
         if (requestCts is not null)
@@ -86,6 +90,7 @@ internal sealed class RpcPeerActiveInboundRequests
                 ReferenceEquals(current, requestCts))
             {
                 _requests.Remove(messageId);
+                _lateCancels.Grant();
             }
         }
     }

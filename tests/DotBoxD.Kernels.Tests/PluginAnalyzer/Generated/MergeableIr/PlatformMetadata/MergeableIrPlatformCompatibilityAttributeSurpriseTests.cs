@@ -42,7 +42,7 @@ public sealed partial class MergeableIrStepGeneratorTests
             urlLiteral + ")]";
         Assert.Contains(
             attribute +
-            "\n    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.InputEvent, global::Sample.OutputEvent> CreateIRFunc()",
+            "\n    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.InputEvent, global::Sample.OutputEvent> CreateIRFunc()",
             generated,
             StringComparison.Ordinal);
         Assert.Contains(
@@ -99,7 +99,7 @@ public sealed partial class MergeableIrStepGeneratorTests
         var attribute = "[global::System.Runtime.Versioning.SupportedOSPlatformAttribute(\"" + expectedPlatform + "\")]";
         Assert.Contains(
             attribute +
-            "\n    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.InputEvent, global::Sample.OutputEvent> CreateIRFunc()",
+            "\n    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.InputEvent, global::Sample.OutputEvent> CreateIRFunc()",
             generated,
             StringComparison.Ordinal);
         Assert.Contains(
@@ -172,7 +172,7 @@ public sealed partial class MergeableIrStepGeneratorTests
 
         Assert.Contains(
             supportedAttribute +
-            "\n    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.WindowsEvent, bool> CreateIRFunc()",
+            "\n    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.WindowsEvent, bool> CreateIRFunc()",
             generated,
             StringComparison.Ordinal);
         Assert.Contains(
@@ -187,7 +187,7 @@ public sealed partial class MergeableIrStepGeneratorTests
             StringComparison.Ordinal);
         Assert.DoesNotContain(
             supportedAttribute +
-            "\n    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.PortableEvent, bool> CreateIRFunc()",
+            "\n    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.PortableEvent, bool> CreateIRFunc()",
             generated,
             StringComparison.Ordinal);
         Assert.DoesNotContain(

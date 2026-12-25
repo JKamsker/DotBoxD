@@ -249,8 +249,11 @@ internal static class GeneratedIlReader
     {
         switch (opcode)
         {
-            case ILOpCode.Ldc_i4_s or ILOpCode.Unaligned:
+            case ILOpCode.Ldc_i4_s or ILOpCode.Unaligned or ILOpCode.Ldarga_s or ILOpCode.Ldloca_s:
                 _ = il.ReadByte();
+                break;
+            case ILOpCode.Ldarga or ILOpCode.Ldloca:
+                _ = il.ReadUInt16();
                 break;
             case ILOpCode.Ldc_i4 or ILOpCode.Ldstr:
                 _ = il.ReadInt32();
@@ -269,7 +272,8 @@ internal static class GeneratedIlReader
                 or ILOpCode.Castclass or ILOpCode.Isinst or ILOpCode.Cpobj or ILOpCode.Ldobj
                 or ILOpCode.Stobj or ILOpCode.Initobj or ILOpCode.Sizeof or ILOpCode.Constrained
                 or ILOpCode.Ldfld or ILOpCode.Ldflda or ILOpCode.Stfld or ILOpCode.Ldsfld
-                or ILOpCode.Ldsflda or ILOpCode.Stsfld:
+                or ILOpCode.Ldsflda or ILOpCode.Stsfld or ILOpCode.Ldelema or ILOpCode.Ldelem
+                or ILOpCode.Stelem or ILOpCode.Refanyval or ILOpCode.Mkrefany:
                 _ = il.ReadInt32();
                 break;
         }

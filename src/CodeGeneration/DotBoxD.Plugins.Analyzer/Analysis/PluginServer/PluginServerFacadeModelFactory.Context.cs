@@ -40,21 +40,12 @@ internal static partial class PluginServerFacadeModelFactory
         return new DeclaredContext(contextType, ns, factoryName);
     }
 
+    // Matched by assembly: a compilation-wide lookup is ambiguous when a reference embeds its own copy.
     private static AttributeData? GeneratePluginServerAttribute(INamedTypeSymbol type)
-    {
-        foreach (var attribute in type.GetAttributes())
-        {
-            if (string.Equals(
-                    attribute.AttributeClass?.ToDisplayString(),
-                    DotBoxDMetadataNames.GeneratePluginServerAttribute,
-                    StringComparison.Ordinal))
-            {
-                return attribute;
-            }
-        }
-
-        return null;
-    }
+        => type.GetAttributes().FirstOrDefault(static attribute =>
+            attribute.AttributeClass is { ContainingAssembly.Name: "DotBoxD.Abstractions" } attributeClass &&
+            string.Equals(attributeClass.ToDisplayString(), DotBoxDMetadataNames.GeneratePluginServerAttribute,
+                StringComparison.Ordinal));
 
     private static INamedTypeSymbol? ContextType(AttributeData attribute)
     {

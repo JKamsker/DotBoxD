@@ -150,6 +150,8 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
     /// Raised when an inbound request fails outside the service method itself — for example when
     /// the response or error frame cannot be sent. Exceptions thrown by a provided service method
     /// are not surfaced here; they are converted into an Error frame returned to the caller.
+    /// Handlers run as part of the request, and disposing the peer waits for its requests, so they must
+    /// not block on <see cref="DisposeAsync"/>.
     /// </summary>
     public event EventHandler<RpcDispatchErrorEventArgs>? DispatchError;
 

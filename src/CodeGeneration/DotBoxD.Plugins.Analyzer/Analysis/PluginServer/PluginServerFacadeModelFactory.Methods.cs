@@ -233,8 +233,9 @@ internal static partial class PluginServerFacadeModelFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (CallerInfoKey(left.Parameters[i], cancellationToken) !=
-                CallerInfoKey(right.Parameters[i], cancellationToken))
+            var leftKey = CallerInfoKey(left.Parameters[i], cancellationToken);
+            var rightKey = CallerInfoKey(right.Parameters[i], cancellationToken);
+            if (leftKey != rightKey)
             {
                 return false;
             }
@@ -250,6 +251,7 @@ internal static partial class PluginServerFacadeModelFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            // The compiler honors these attributes by name, including polyfills in other assemblies.
             switch (attribute.AttributeClass?.ToDisplayString())
             {
                 case "System.Runtime.CompilerServices.CallerMemberNameAttribute":
