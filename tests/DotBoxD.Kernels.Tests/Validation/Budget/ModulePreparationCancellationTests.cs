@@ -78,12 +78,25 @@ public sealed class ModulePreparationCancellationTests
     }
 
     [Fact]
-    public void Building_a_plan_stops_when_cancelled()
+    public void Building_a_plan_stops_at_the_hash_when_cancelled()
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
+        var sealing = false;
 
-        Assert.ThrowsAny<OperationCanceledException>(() => BuildPlan(Module(), cancellation.Token));
+        Assert.ThrowsAny<OperationCanceledException>(
+            () => BuildPlan(Module(), cancellation.Token, new ObservedReferences(() => sealing = true)));
+
+        Assert.False(sealing);
+    }
+
+    [Fact]
+    public void Sealing_a_plan_stops_when_cancelled()
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        Assert.ThrowsAny<OperationCanceledException>(
+            () => BuildPlan(Module(), cancellation.Token, new ObservedReferences(cancellation.Cancel)));
     }
 
     [Fact]
@@ -143,13 +156,16 @@ public sealed class ModulePreparationCancellationTests
         Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
     }
 
-    private static ExecutionPlan BuildPlan(SandboxModule module, CancellationToken cancellationToken)
+    private static ExecutionPlan BuildPlan(
+        SandboxModule module,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, IReadOnlySet<string>>? references = null)
         => ExecutionPlanBuilder.Build(
             module,
             Policy(),
             new BindingRegistryBuilder().Build(),
             new Dictionary<string, FunctionAnalysis>(),
-            new Dictionary<string, IReadOnlySet<string>>(),
+            references ?? new Dictionary<string, IReadOnlySet<string>>(),
             new byte[32],
             cancellationToken);
 
@@ -190,6 +206,33 @@ public sealed class ModulePreparationCancellationTests
                 SandboxType.Unit,
                 [.. Enumerable.Repeat<Statement>(new ExpressionStatement(call, Span), Calls - 1), new ReturnStatement(call, Span)])],
             new Dictionary<string, string>());
+    }
+
+    private sealed class ObservedReferences(Action onRead) : IReadOnlyDictionary<string, IReadOnlySet<string>>
+    {
+        public int Count => 0;
+
+        public IEnumerable<string> Keys => [];
+
+        public IEnumerable<IReadOnlySet<string>> Values => [];
+
+        public IReadOnlySet<string> this[string key] => throw new KeyNotFoundException(key);
+
+        public bool ContainsKey(string key) => false;
+
+        public bool TryGetValue(string key, out IReadOnlySet<string> value)
+        {
+            value = null!;
+            return false;
+        }
+
+        public IEnumerator<KeyValuePair<string, IReadOnlySet<string>>> GetEnumerator()
+        {
+            onRead();
+            yield break;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class CancellingCatalog(

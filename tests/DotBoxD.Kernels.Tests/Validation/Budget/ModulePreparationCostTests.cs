@@ -2,6 +2,7 @@ using System.Diagnostics;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
+using DotBoxD.Kernels.Sandbox.Values;
 using DotBoxD.Kernels.Serialization.Json.Hosting;
 using DotBoxD.Kernels.Tests._TestSupport;
 
@@ -17,7 +18,7 @@ public sealed class ModulePreparationCostTests
     [Fact]
     public async Task Hashing_escaped_text_does_not_build_it_in_memory()
     {
-        // About 270 million characters of canonical form from less than 1 KB of JSON.
+        // About 200 million characters of canonical form from less than 1 KB of JSON.
         var value = """{ "op": "eq", "left": { "string": "\\" }, "right": { "string": "\n" } }""";
         for (var level = 0; level < 23; level++)
         {
@@ -101,6 +102,44 @@ public sealed class ModulePreparationCostTests
 
             var failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, module));
             Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
+        }
+    }
+
+    [Fact]
+    public void The_size_limit_covers_types_that_analysis_derives()
+    {
+        using var host = SandboxTestHost.Create();
+        var record = new LiteralExpression(new RecordValue([.. Enumerable.Repeat(SandboxValue.FromInt32(1), 1_023)]), Span);
+        var list = new CallExpression("list.of", [record], GenericType: null, Span);
+
+        var failure = Assert.Throws<SandboxValidationException>(() => Prepare(
+            host, Module(EntryPoint([new AssignmentStatement("r", list, Span), Return(Int(0))]))));
+
+        Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
+    }
+
+    // Entries are ordered by their text, so unlike the rest of the canonical form they are built in memory.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, false)]
+    public void Map_entries_count_together_towards_a_limit(int maps, bool accepted)
+    {
+        var text = SandboxValue.FromString("\\");
+        for (var level = 0; level < 21; level++)
+        {
+            text = new RecordValue([text]);
+        }
+
+        var map = new MapValue(new Dictionary<SandboxValue, SandboxValue> { [SandboxValue.FromInt32(1)] = text }, SandboxType.I32, text.Type);
+        var literal = new ExpressionStatement(new LiteralExpression(map, Span), Span);
+        var module = Module(EntryPoint([.. Enumerable.Repeat(literal, maps), Return(Int(0))]));
+
+        var failure = Record.Exception(() => CanonicalModuleHasher.Hash(module));
+
+        Assert.Equal(accepted, failure is null);
+        if (!accepted)
+        {
+            Assert.Equal("E-IR-LIMIT", Assert.Single(Assert.IsType<SandboxValidationException>(failure).Diagnostics).Code);
         }
     }
 

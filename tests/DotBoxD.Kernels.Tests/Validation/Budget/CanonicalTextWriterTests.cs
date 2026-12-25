@@ -41,6 +41,45 @@ public sealed class CanonicalTextWriterTests
         Assert.ThrowsAny<OperationCanceledException>(() => writer.WriteLine("after"));
     }
 
+    // Everything here is one text, so only the check between pieces of it can stop the writer.
+    [Fact]
+    public void Writing_stops_in_the_middle_of_a_long_text()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var writer = CanonicalTextWriter.ForHash(cancellation.Token);
+        var record = Escaped(levels: 28);
+        cancellation.CancelAfter(TimeSpan.FromMilliseconds(20));
+
+        Assert.ThrowsAny<OperationCanceledException>(() => writer.Write(record));
+    }
+
+    [Fact]
+    public void Records_count_together_towards_the_length_limit()
+    {
+        using var writer = CanonicalTextWriter.ForHash(CancellationToken.None);
+        var record = Escaped(levels: 26);
+        var fitting = CanonicalRecord.MaxLength / record.Length;
+
+        for (var i = 0; i < fitting; i++)
+        {
+            writer.Write(record);
+        }
+
+        var refused = Assert.Throws<SandboxValidationException>(() => writer.Write(record));
+        Assert.Equal("E-IR-LIMIT", Assert.Single(refused.Diagnostics).Code);
+    }
+
+    private static CanonicalRecord Escaped(int levels)
+    {
+        var record = new CanonicalRecord("\\");
+        for (var level = 1; level < levels; level++)
+        {
+            record = new CanonicalRecord(record);
+        }
+
+        return record;
+    }
+
     private static (CanonicalRecord Record, string Expected) Tree(Random random, int depth)
     {
         var fields = new CanonicalField[random.Next(0, 4)];

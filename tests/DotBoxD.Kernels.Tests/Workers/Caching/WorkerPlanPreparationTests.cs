@@ -69,6 +69,33 @@ public sealed class WorkerPlanPreparationTests
         Assert.Equal(2, preparations);
     }
 
+    [Fact]
+    public async Task Disposing_the_client_ends_a_running_preparation_and_its_requests()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var plan = await PlanAsync();
+        using var worker = new SandboxHostWorkerClient(() => Host((_, _) =>
+        {
+            entered.Set();
+            release.Wait(Patience);
+        }));
+        try
+        {
+            var request = Task.Run(async () => await Execute(worker, plan));
+            Assert.True(entered.Wait(Patience), "preparation did not start");
+
+            worker.Dispose();
+            release.Set();
+
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => request.WaitAsync(Patience));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
     private static ValueTask<SandboxExecutionResult> Execute(
         SandboxHostWorkerClient worker, ExecutionPlan plan, CancellationToken cancellationToken = default)
         => worker.ExecuteInWorkerAsync(plan, "main", SandboxValue.Unit, Options, cancellationToken);

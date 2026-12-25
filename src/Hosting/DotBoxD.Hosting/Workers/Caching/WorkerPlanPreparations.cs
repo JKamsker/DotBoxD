@@ -6,15 +6,19 @@ namespace DotBoxD.Hosting;
 /// Prepares each plan once, however many requests ask for it at the same time. A request stops waiting when its token
 /// is cancelled, which also happens when the plan's wall time ends, but the preparation goes on and its result is kept.
 /// Otherwise a plan that takes longer to prepare than its wall time would start over and time out on every request.
-/// Preparation has size limits of its own, so work that nobody waits for any more still ends.
+/// Preparation has size limits of its own, so work that nobody waits for any more still ends. Closing stops it.
 /// </summary>
 internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
 {
     private readonly object _gate = new();
     private readonly Dictionary<WorkerPreparedPlanCache.CacheKey, Task<ExecutionPlan>> _running = new();
+    private readonly CancellationTokenSource _closed = new();
 
     public Task<ExecutionPlan> PrepareAsync(SandboxHost host, ExecutionPlan source, CancellationToken cancellationToken)
         => Running(host, source).WaitAsync(cancellationToken);
+
+    /// <summary>Stops what is still being prepared; requests that wait for it see the client as disposed.</summary>
+    public void Close() => _closed.Cancel();
 
     private Task<ExecutionPlan> Running(SandboxHost host, ExecutionPlan source)
     {
@@ -52,9 +56,13 @@ internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
     {
         try
         {
-            var plan = await host.PrepareAsync(source.Module, source.Policy, CancellationToken.None).ConfigureAwait(false);
+            var plan = await host.PrepareAsync(source.Module, source.Policy, _closed.Token).ConfigureAwait(false);
             prepared.TryAdd(source, plan);
             return plan;
+        }
+        catch (OperationCanceledException ex) when (_closed.IsCancellationRequested)
+        {
+            throw new ObjectDisposedException("The worker client was disposed while it prepared a plan.", ex);
         }
         finally
         {

@@ -1,3 +1,4 @@
+using System.Numerics;
 using DotBoxD.Kernels.Model;
 
 namespace DotBoxD.Kernels.Bindings;
@@ -7,17 +8,23 @@ namespace DotBoxD.Kernels.Bindings;
 /// each other in a cycle reach the same bindings, so they are resolved as one group (Tarjan's algorithm), after every
 /// group they call. Each call is then followed once, however long the chain of calls is.
 /// </summary>
-/// <remarks>Iterative, because a chain of calls can be as long as the module has functions.</remarks>
+/// <remarks>
+/// Iterative, because a chain of calls can be as long as the module has functions. Bindings are numbered and kept as
+/// one bit each, because every call merges all bindings the called function reaches.
+/// </remarks>
 internal sealed class BindingReferenceResolver(
-    HashSet<string>[] direct,
+    int[][] direct,
     int[][] callees,
+    int bindingCount,
     long maxReferences,
     CancellationToken cancellationToken)
 {
     /// <summary>Most references a module being prepared may have, summed over its functions.</summary>
     public const long MaxPreparedReferences = 1_000_000;
 
-    private readonly HashSet<string>?[] _resolved = new HashSet<string>?[direct.Length];
+    private const int BitsPerWord = 64;
+
+    private readonly ulong[]?[] _resolved = new ulong[]?[direct.Length];
     private readonly int[] _order = new int[direct.Length];
     private readonly int[] _lowest = new int[direct.Length];
     private readonly Stack<(int Function, int NextCallee)> _path = new();
@@ -25,8 +32,8 @@ internal sealed class BindingReferenceResolver(
     private int _visited;
     private long _references;
 
-    /// <summary>Returns one set per function; functions of one group share theirs.</summary>
-    public HashSet<string>[] Resolve()
+    /// <summary>Returns a bit per binding for each function; functions of one group share their array.</summary>
+    public ulong[][] Resolve()
     {
         for (var function = 0; function < direct.Length; function++)
         {
@@ -92,41 +99,54 @@ internal sealed class BindingReferenceResolver(
         }
         while (member != first);
 
-        var references = direct[first];
-        var merged = new HashSet<HashSet<string>>(ReferenceEqualityComparer.Instance) { references };
+        var references = new ulong[(bindingCount + BitsPerWord - 1) / BitsPerWord];
         foreach (var function in members)
         {
-            Merge(references, direct[function], merged);
+            foreach (var binding in direct[function])
+            {
+                references[binding / BitsPerWord] |= 1UL << (binding % BitsPerWord);
+            }
+
             foreach (var callee in callees[function])
             {
                 // A callee without a result is in this group.
                 if (_resolved[callee] is { } reached)
                 {
-                    Merge(references, reached, merged);
+                    Merge(references, reached);
                 }
             }
         }
 
-        _references += (long)references.Count * members.Count;
-        if (_references > maxReferences)
-        {
-            throw new SandboxValidationException([new SandboxDiagnostic(
-                "E-IR-LIMIT",
-                $"functions reach more than {maxReferences} bindings, counting a binding for each function that reaches it")]);
-        }
-
+        CountReferences(references, members.Count);
         foreach (var function in members)
         {
             _resolved[function] = references;
         }
     }
 
-    private void Merge(HashSet<string> references, HashSet<string> reached, HashSet<HashSet<string>> merged)
+    private void Merge(ulong[] references, ulong[] reached)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (reached.Count > 0 && merged.Add(reached))
+        for (var word = 0; word < references.Length; word++)
         {
-            references.UnionWith(reached);
+            references[word] |= reached[word];
+        }
+    }
+
+    private void CountReferences(ulong[] references, int functions)
+    {
+        long count = 0;
+        foreach (var word in references)
+        {
+            count += BitOperations.PopCount(word);
+        }
+
+        _references += count * functions;
+        if (_references > maxReferences)
+        {
+            throw new SandboxValidationException([new SandboxDiagnostic(
+                "E-IR-LIMIT",
+                $"functions reach more than {maxReferences} bindings, counting a binding for each function that reaches it")]);
         }
     }
 }

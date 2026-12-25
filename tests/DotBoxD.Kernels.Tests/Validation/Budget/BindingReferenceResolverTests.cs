@@ -20,16 +20,17 @@ public sealed class BindingReferenceResolverTests
             var callees = Enumerable.Range(0, count)
                 .Select(_ => Enumerable.Range(0, random.Next(0, 4)).Select(_ => random.Next(count)).Distinct().ToArray())
                 .ToArray();
+            var bindings = random.Next(1, 150);
             var direct = Enumerable.Range(0, count)
-                .Select(i => random.Next(3) == 0 ? new HashSet<string>() : new HashSet<string> { "b" + i, "b" + random.Next(count) })
+                .Select(_ => Enumerable.Range(0, random.Next(0, 4)).Select(_ => random.Next(bindings)).ToArray())
                 .ToArray();
             var expected = Enumerable.Range(0, count)
-                .Select(i => Reachable(i, callees).SelectMany(f => direct[f]).Order(StringComparer.Ordinal).Distinct().ToArray())
+                .Select(i => Reachable(i, callees).SelectMany(f => direct[f]).Distinct().Order().ToArray())
                 .ToArray();
 
-            var resolved = new BindingReferenceResolver(direct, callees, long.MaxValue, CancellationToken.None).Resolve();
+            var resolved = new BindingReferenceResolver(direct, callees, bindings, long.MaxValue, CancellationToken.None).Resolve();
 
-            Assert.Equal(expected, resolved.Select(static set => set.Order(StringComparer.Ordinal).ToArray()));
+            Assert.Equal(expected, resolved.Select(set => Enumerable.Range(0, bindings).Where(b => (set[b / 64] >> (b % 64) & 1) != 0).ToArray()));
         }
     }
 
@@ -54,6 +55,23 @@ public sealed class BindingReferenceResolverTests
         Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
         Assert.Equal(bindings, references["c0"].Count);
         Assert.Single(references["f" + (bindings - 1)]);
+    }
+
+    // 80,000 calls between functions that reach 1,500 bindings each: following a call must not copy a set of names.
+    [Fact]
+    public void Many_calls_between_functions_with_many_bindings_are_collected_quickly()
+    {
+        const int functions = 400;
+        var all = Function("all", [.. Enumerable.Range(0, 1_500).Select(static i => "b" + i)]);
+        var module = Module([all, .. Enumerable.Range(0, functions)
+            .Select(static i => Function("f" + i, ["all", .. Enumerable.Range(0, i).Select(static j => "f" + j)]))]);
+        var elapsed = Stopwatch.StartNew();
+
+        var references = BindingReferenceCollector.CollectByFunction(
+            module, new Catalog(), BindingReferenceResolver.MaxPreparedReferences, CancellationToken.None);
+
+        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+        Assert.All(references.Values, static ids => Assert.Equal(1_500, ids.Count));
     }
 
     [Fact]

@@ -336,8 +336,9 @@ Services, Kernels, and Pushdown.
   no longer waits for its preparation to end, and the preparation is kept for later requests.
 - **Hashing a module no longer builds its canonical form in memory:** each backslash or control character in a string
   doubles per level of nested expressions in that form, so a JSON module of under 1 KB could take gigabytes. It is now
-  hashed as it is written, with the same result, and refused past 1,073,741,824 characters, or past 16,777,216 for one
-  entry of a map literal (`E-IR-LIMIT`).
+  hashed as it is written, with the same result, and refused past 1,073,741,824 characters (`E-IR-LIMIT`).
+  The entries of all map literals in a module, which only a module built in memory can have, are limited to
+  16,777,216 characters together.
 - **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
   loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
   host's own loop) before the first deadline check.

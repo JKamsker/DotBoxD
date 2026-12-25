@@ -100,6 +100,7 @@ public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
             return;
         }
 
+        _preparations.Close();
         _preparedPlans.Dispose();
         if (workerHost.IsValueCreated)
         {

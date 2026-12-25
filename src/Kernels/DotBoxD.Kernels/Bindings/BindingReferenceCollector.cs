@@ -1,3 +1,4 @@
+using System.Numerics;
 using DotBoxD.Kernels.Model;
 
 namespace DotBoxD.Kernels.Bindings;
@@ -68,6 +69,8 @@ public static class BindingReferenceCollector
         private readonly CancellationToken _cancellationToken;
         private readonly IReadOnlyList<SandboxFunction> _functions;
         private readonly Dictionary<string, int> _functionIndexes;
+        private readonly Dictionary<string, int> _bindingIndexes = new(StringComparer.Ordinal);
+        private readonly List<string> _bindingIds = [];
 
         public ModuleBindingReferenceCollector(
             SandboxModule module,
@@ -82,25 +85,52 @@ public static class BindingReferenceCollector
 
         public IReadOnlyDictionary<string, IReadOnlySet<string>> Collect(long maxReferences)
         {
-            var direct = new HashSet<string>[_functions.Count];
+            var direct = new int[_functions.Count][];
             var callees = new int[_functions.Count][];
             for (var i = 0; i < _functions.Count; i++)
             {
-                var found = new Found(new HashSet<string>(StringComparer.Ordinal), []);
+                var found = new Found([], []);
                 CollectBlock(_functions[i].Body, found);
-                direct[i] = found.Bindings;
+                direct[i] = [.. found.Bindings];
                 callees[i] = [.. found.Callees];
             }
 
-            var resolved = new BindingReferenceResolver(direct, callees, maxReferences, _cancellationToken).Resolve();
+            var resolved = new BindingReferenceResolver(
+                direct, callees, _bindingIds.Count, maxReferences, _cancellationToken).Resolve();
             var references = new Dictionary<string, IReadOnlySet<string>>(_functions.Count, StringComparer.Ordinal);
             for (var i = 0; i < _functions.Count; i++)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
-                references.Add(_functions[i].Id, new HashSet<string>(resolved[i], StringComparer.Ordinal));
+                references.Add(_functions[i].Id, BindingIds(resolved[i]));
             }
 
             return references;
+        }
+
+        private HashSet<string> BindingIds(ulong[] references)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            for (var word = 0; word < references.Length; word++)
+            {
+                for (var bits = references[word]; bits != 0; bits &= bits - 1)
+                {
+                    ids.Add(_bindingIds[(word * 64) + BitOperations.TrailingZeroCount(bits)]);
+                }
+            }
+
+            return ids;
+        }
+
+        private int BindingIndex(string id)
+        {
+            if (!_bindingIndexes.TryGetValue(id, out var index))
+            {
+                index = _bindingIds.Count;
+                _bindingIndexes.Add(id, index);
+                _bindingIds.Add(id);
+            }
+
+            return index;
         }
 
         private bool CollectStatement(Statement statement, Found found)
@@ -173,7 +203,7 @@ public static class BindingReferenceCollector
                 }
                 else if (_bindings.TryGet(call.Name, out _))
                 {
-                    found.Bindings.Add(call.Name);
+                    found.Bindings.Add(BindingIndex(call.Name));
                 }
             }
             else if (expression is UnaryExpression unary)
@@ -187,7 +217,7 @@ public static class BindingReferenceCollector
             }
         }
 
-        /// <summary>What one function calls itself: bindings by id, functions by index.</summary>
-        private readonly record struct Found(HashSet<string> Bindings, HashSet<int> Callees);
+        /// <summary>What one function calls itself, by index.</summary>
+        private readonly record struct Found(HashSet<int> Bindings, HashSet<int> Callees);
     }
 }
