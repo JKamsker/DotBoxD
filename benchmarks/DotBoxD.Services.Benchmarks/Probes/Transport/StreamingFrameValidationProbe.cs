@@ -18,8 +18,8 @@ internal static class StreamingFrameValidationProbe
         using var pendingStream = new ControlledWriteStream(forcePending: true);
         var synchronousConnection = new StreamConnection(synchronousStream, ownsStream: false);
         var pendingConnection = new StreamConnection(pendingStream, ownsStream: false);
-        using var synchronousPeer = new RpcPeerSender(synchronousConnection, static () => false);
-        using var pendingPeer = new RpcPeerSender(pendingConnection, static () => false);
+        var synchronousPeer = new RpcPeerSender(synchronousConnection, static () => false);
+        var pendingPeer = new RpcPeerSender(pendingConnection, static () => false);
         var synchronousUntrusted = CreateUntrustedSender(synchronousConnection);
         var pendingUntrusted = CreateUntrustedSender(pendingConnection);
         var synchronousTrusted = CreateTrustedSender(synchronousPeer);

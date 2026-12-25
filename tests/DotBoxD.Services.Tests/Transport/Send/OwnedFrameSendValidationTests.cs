@@ -53,7 +53,7 @@ public sealed class OwnedFrameSendValidationTests
             stream,
             ownsStream: false,
             maxMessageSize: MessageFramer.HeaderSize + 1);
-        using var peerSender = new RpcPeerSender(connection, static () => false);
+        var peerSender = new RpcPeerSender(connection, static () => false);
         var validatedSender = Assert.IsType<ValidatedOwnedFrameSender>(
             peerSender.ValidatedFrameSender);
         var streamSender = new RpcStreamFrameSender(peerSender.SendAsync, validatedSender);
@@ -115,7 +115,7 @@ public sealed class OwnedFrameSendValidationTests
         var accept = server.AcceptAsync();
         await client.ConnectAsync(IPAddress.Loopback, port);
         await using var accepted = await accept.WaitAsync(Timeout);
-        using var peerSender = new RpcPeerSender(accepted, static () => false);
+        var peerSender = new RpcPeerSender(accepted, static () => false);
         var validatedSender = Assert.IsType<ValidatedOwnedFrameSender>(
             peerSender.ValidatedFrameSender);
         var streamSender = new RpcStreamFrameSender(peerSender.SendAsync, validatedSender);

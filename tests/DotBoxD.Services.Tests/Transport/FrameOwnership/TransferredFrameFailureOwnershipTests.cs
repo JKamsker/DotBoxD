@@ -19,7 +19,7 @@ public sealed class TransferredFrameFailureOwnershipTests
     public async Task Peer_sender_failure_does_not_dispose_a_reused_writer_lease()
     {
         var channel = new DisposeThenFailFrameChannel();
-        using var sender = new RpcPeerSender(channel, static () => false);
+        var sender = new RpcPeerSender(channel, static () => false);
         var transferred = CreateFrame();
         var send = sender.SendFrameValueAsync(transferred, CancellationToken.None);
         var reused = PooledBufferWriter.Rent(MessageFramer.HeaderSize);

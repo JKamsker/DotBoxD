@@ -173,10 +173,6 @@ public sealed partial class RpcPeer
             _inbound.StopAsync,
             "Inbound shutdown during peer teardown failed",
             teardownFailure).ConfigureAwait(false);
-        teardownFailure = CaptureTeardownFailure(
-            _sender.Dispose,
-            "Sender dispose during peer teardown failed",
-            teardownFailure);
         if (cts is not null)
         {
             teardownFailure = CaptureTeardownFailure(
