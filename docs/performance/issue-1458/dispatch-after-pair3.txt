@@ -1,0 +1,10 @@
+Event query dispatch probe
+Broad single subscriber     250.4 ms    250.4 ns/op   80,000,000 B     80.0 B/op
+Indexed hit                 345.3 ms    345.3 ns/op  120,000,000 B    120.0 B/op
+Indexed miss                106.5 ms    106.5 ns/op   40,000,000 B     40.0 B/op
+10,000 keys, hit            336.1 ms    336.1 ns/op  120,000,000 B    120.0 B/op
+10,000 keys, miss           110.5 ms    110.5 ns/op   40,000,000 B     40.0 B/op
+10 keys, hit                331.8 ms    331.8 ns/op  120,000,000 B    120.0 B/op
+Broad x10                    77.7 ms    777.0 ns/op   80,000,000 B    800.0 B/op
+Broad x1,000                432.2 ms 86,433.8 ns/op  400,000,000 B 80,000.0 B/op
+One bucket x1,000         1,963.9 ms 392,789.6 ns/op  400,200,000 B 80,040.0 B/op

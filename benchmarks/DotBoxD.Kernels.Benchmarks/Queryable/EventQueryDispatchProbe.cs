@@ -22,6 +22,18 @@ internal static class EventQueryDispatchProbe
         Write("Broad single subscriber", Measure(broad, Iterations));
         Write("Indexed hit", Measure(indexedHit, Iterations));
         Write("Indexed miss", Measure(indexedMiss, Iterations));
+        WritePopulated("10,000 keys, hit", Scenario.Keys(10_000, "player-5000"), Iterations);
+        WritePopulated("10,000 keys, miss", Scenario.Keys(10_000, "nobody"), Iterations);
+        WritePopulated("10 keys, hit", Scenario.Keys(10, "player-5"), Iterations);
+        WritePopulated("Broad x10", Scenario.Broad(10), Iterations / 10);
+        WritePopulated("Broad x1,000", Scenario.Broad(1_000), Iterations / 200);
+        WritePopulated("One bucket x1,000", Scenario.Bucket(1_000), Iterations / 200);
+    }
+
+    private static void WritePopulated(string name, Scenario scenario, int iterations)
+    {
+        _ = Measure(scenario, Math.Min(Warmup, iterations));
+        Write(name, Measure(scenario, iterations));
     }
 
     private static Measurement Measure(Scenario scenario, int iterations)
@@ -104,6 +116,49 @@ internal static class EventQueryDispatchProbe
                 .GetAwaiter()
                 .GetResult();
             return scenario;
+        }
+
+        public static Scenario Keys(int count, string attacker)
+        {
+            var scenario = new Scenario(new AttackEvent(attacker, "target", 8));
+            for (var i = 0; i < count; i++)
+            {
+                var key = $"player-{i}";
+                scenario.Add(scenario._host.Query<AttackEvent>().Where(e => e.AttackerId == key));
+            }
+
+            return scenario;
+        }
+
+        public static Scenario Broad(int count)
+        {
+            var scenario = new Scenario(new AttackEvent("player-1", "target", 8));
+            for (var i = 0; i < count; i++)
+            {
+                scenario.Add(scenario._host.Query<AttackEvent>());
+            }
+
+            return scenario;
+        }
+
+        public static Scenario Bucket(int count)
+        {
+            var scenario = new Scenario(new AttackEvent("player-1", "target", 8));
+            for (var i = 0; i < count; i++)
+            {
+                scenario.Add(scenario._host.Query<AttackEvent>().Where(e => e.AttackerId == "player-1"));
+            }
+
+            return scenario;
+        }
+
+        private void Add(EventQuery<AttackEvent> query)
+        {
+            _ = query.SubscribeAsync((_, _) =>
+            {
+                _dispatches++;
+                return ValueTask.CompletedTask;
+            }).GetAwaiter().GetResult();
         }
 
         public void Publish()
