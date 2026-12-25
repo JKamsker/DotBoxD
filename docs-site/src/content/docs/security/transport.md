@@ -38,6 +38,7 @@ in the DotBoxD repository exactly as shown here.
 ### Host
 
 ```csharp
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -55,7 +56,7 @@ var clientTrust = new X509ChainPolicy
 clientTrust.CustomTrustStore.Add(pluginAuthority);
 
 // SHA-256 hash (uppercase hex, no separators) -> principal. Any other certificate is refused, even from this CA.
-var principals = new Dictionary<string, string> { [inventoryPluginSha256] = "inventory-plugin" };
+var principals = new ConcurrentDictionary<string, string> { [inventoryPluginSha256] = "inventory-plugin" };
 
 var transport = new TlsServerTransport(
     new IPEndPoint(IPAddress.Any, 7443),
@@ -63,6 +64,7 @@ var transport = new TlsServerTransport(
     {
         ServerCertificate = serverCertificate,
         ClientCertificateRequired = true,
+        AllowTlsResume = false,
         CertificateChainPolicy = clientTrust,
     },
     certificate => principals.GetValueOrDefault(certificate.GetCertHashString(HashAlgorithmName.SHA256)))
@@ -101,6 +103,9 @@ await using var peer = RpcPeer
     .Start();
 ```
 
+If an intermediate CA issued the client certificate, replace `ClientCertificates` with
+`ClientCertificateContext = SslStreamCertificateContext.Create(clientCertificate, intermediates, offline: true)`.
+
 A plugin that uses `RpcMessagePackIpc.ConnectAsync` or a generated plugin server passes
 `new SingleConnectionTransport(connection, ownsConnection: true)` as its transport.
 
@@ -132,7 +137,8 @@ public sealed class TlsServerTransport : IServerTransport
     /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
     /// <param name="endpoint">The interface and port to listen on.</param>
     /// <param name="tls">
-    /// The server certificate and the trust policy for client certificates, with certificate downloads disabled.
+    /// The server certificate and the trust policy for client certificates, with certificate downloads
+    /// and session resumption disabled.
     /// </param>
     /// <param name="mapPrincipal">
     /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
@@ -149,6 +155,12 @@ public sealed class TlsServerTransport : IServerTransport
         if (tls.CertificateChainPolicy is not { DisableCertificateDownloads: true })
         {
             throw new ArgumentException("Set a CertificateChainPolicy with DisableCertificateDownloads.", nameof(tls));
+        }
+
+        // A resumed session does not carry the client's intermediate certificates, so a reconnect would be refused.
+        if (tls.AllowTlsResume)
+        {
+            throw new ArgumentException("Set AllowTlsResume to false.", nameof(tls));
         }
 
         _listener = new TcpListener(endpoint);

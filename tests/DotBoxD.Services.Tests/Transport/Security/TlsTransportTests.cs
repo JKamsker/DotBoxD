@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Peer;
+using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Tests.Support;
 using DotBoxD.Services.Transport;
@@ -21,7 +22,7 @@ public sealed class TlsTransportTests : IDisposable
     private readonly TestCertificateAuthority _authority = new();
     private readonly Channel<Exception> _refused = Channel.CreateUnbounded<Exception>();
     private readonly X509Certificate2 _serverCertificate;
-    private readonly X509Certificate2 _alice;
+    private X509Certificate2 _alice;
 
     public TlsTransportTests()
     {
@@ -140,6 +141,40 @@ public sealed class TlsTransportTests : IDisposable
 
         options.CertificateChainPolicy = null;
         Assert.Throws<ArgumentException>(() => CreateTransport(options));
+    }
+
+    [Fact]
+    public void Options_that_allow_session_resumption_are_rejected()
+    {
+        var options = _authority.ServerOptions(_serverCertificate);
+        options.AllowTlsResume = true;
+        Assert.Throws<ArgumentException>(() => CreateTransport(options));
+    }
+
+    [Fact]
+    public async Task Client_with_an_intermediate_certificate_can_reconnect()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // .NET would leave the intermediate in this user's certificate store.
+        }
+
+        using var intermediate = new TestCertificateAuthority(_authority);
+        _alice = intermediate.IssueClient("alice");
+        await using var transport = await StartTransportAsync();
+        using var frame = MessageFramer.FrameToPayload(1, MessageType.Cancel, []);
+
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            await using var connection = await TlsClient.ConnectAsync(
+                "127.0.0.1", transport.LocalEndpoint.Port, intermediate.ClientOptions(_alice), Timeout);
+            await using var accepted = await transport.AcceptAsync().WaitAsync(Timeout);
+
+            // Reading is what hands the client a session ticket, if the server sends one.
+            await accepted.SendAsync(frame.Memory);
+            using var received = await connection.ReceiveAsync().WaitAsync(Timeout);
+            Assert.Equal(frame.Length, received.Length);
+        }
     }
 
     [Fact]

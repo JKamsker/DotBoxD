@@ -10,17 +10,31 @@ internal sealed class TestCertificateAuthority : IDisposable
     private const string ServerAuthentication = "1.3.6.1.5.5.7.3.1";
     private const string ClientAuthentication = "1.3.6.1.5.5.7.3.2";
 
-    private readonly X509Certificate2 _root;
+    private readonly X509Certificate2 _authority;
+    private readonly X509Certificate2? _parent;
     private readonly List<X509Certificate2> _issued = [];
 
-    public TestCertificateAuthority()
+    /// <summary>Creates a root authority, or one issued by <paramref name="parent"/>.</summary>
+    public TestCertificateAuthority(TestCertificateAuthority? parent = null)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         // A unique name, or chain building takes one test authority for another and stops looking for the issuer.
         var request = new CertificateRequest($"CN=DotBoxD test CA {Guid.NewGuid():N}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
-        _root = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(2));
+        if (parent is null)
+        {
+            _authority = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(2));
+            return;
+        }
+
+        _parent = parent._authority;
+        using var signed = request.Create(
+            _parent,
+            DateTimeOffset.UtcNow.AddMinutes(-45),
+            DateTimeOffset.UtcNow.AddMinutes(90),
+            RandomNumberGenerator.GetBytes(16));
+        _authority = signed.CopyWithPrivateKey(key);
     }
 
     public X509Certificate2 IssueServer(string dnsName) => Issue(dnsName, ServerAuthentication);
@@ -35,6 +49,7 @@ internal sealed class TestCertificateAuthority : IDisposable
     {
         ServerCertificate = certificate,
         ClientCertificateRequired = true,
+        AllowTlsResume = false,
         CertificateChainPolicy = TrustOnlyThisAuthority()
     };
 
@@ -44,14 +59,14 @@ internal sealed class TestCertificateAuthority : IDisposable
         // Offline, so the client does not itself download the issuer its certificate names.
         ClientCertificateContext = certificate is null
             ? null
-            : SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true),
+            : SslStreamCertificateContext.Create(certificate, _parent is null ? null : [_authority], offline: true),
         CertificateChainPolicy = TrustOnlyThisAuthority()
     };
 
     public void Dispose()
     {
         _issued.ForEach(static certificate => certificate.Dispose());
-        _root.Dispose();
+        _authority.Dispose();
     }
 
     private X509ChainPolicy TrustOnlyThisAuthority()
@@ -62,7 +77,7 @@ internal sealed class TestCertificateAuthority : IDisposable
             DisableCertificateDownloads = true,
             RevocationMode = X509RevocationMode.NoCheck // The throwaway CA publishes no revocation list.
         };
-        policy.CustomTrustStore.Add(_root);
+        policy.CustomTrustStore.Add(_parent ?? _authority);
         return policy;
     }
 
@@ -81,7 +96,7 @@ internal sealed class TestCertificateAuthority : IDisposable
         names.AddDnsName(name);
         request.CertificateExtensions.Add(names.Build());
         using var signed = request.Create(
-            _root,
+            _authority,
             DateTimeOffset.UtcNow.AddMinutes(-30),
             DateTimeOffset.UtcNow.AddHours(1),
             RandomNumberGenerator.GetBytes(16));

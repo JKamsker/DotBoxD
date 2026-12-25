@@ -22,7 +22,8 @@ buffers the body. The [tests for this composition](https://github.com/JKamsker/D
 cover large frames, oversized frames and closing. The snippets below show how to use it and are not compiled in
 the repository.
 
-In ASP.NET Core, authenticate the request before you accept the upgrade:
+In ASP.NET Core, authenticate the request before you accept the upgrade. This needs an authentication scheme and
+`AddAuthorization()` in your service setup:
 
 ```csharp
 app.UseWebSockets();
@@ -57,6 +58,7 @@ On the client:
 
 ```csharp
 using var socket = new ClientWebSocket();
+socket.Options.SetRequestHeader("Authorization", $"Bearer {accessToken}"); // whatever your scheme expects
 await socket.ConnectAsync(new Uri("wss://host.example.com/rpc"), ct);
 await using var connection = Wrap(socket, "host.example.com");
 await using var peer = RpcPeer

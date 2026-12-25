@@ -31,7 +31,8 @@ public sealed class TlsServerTransport : IServerTransport
     /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
     /// <param name="endpoint">The interface and port to listen on.</param>
     /// <param name="tls">
-    /// The server certificate and the trust policy for client certificates, with certificate downloads disabled.
+    /// The server certificate and the trust policy for client certificates, with certificate downloads
+    /// and session resumption disabled.
     /// </param>
     /// <param name="mapPrincipal">
     /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
@@ -48,6 +49,12 @@ public sealed class TlsServerTransport : IServerTransport
         if (tls.CertificateChainPolicy is not { DisableCertificateDownloads: true })
         {
             throw new ArgumentException("Set a CertificateChainPolicy with DisableCertificateDownloads.", nameof(tls));
+        }
+
+        // A resumed session does not carry the client's intermediate certificates, so a reconnect would be refused.
+        if (tls.AllowTlsResume)
+        {
+            throw new ArgumentException("Set AllowTlsResume to false.", nameof(tls));
         }
 
         _listener = new TcpListener(endpoint);

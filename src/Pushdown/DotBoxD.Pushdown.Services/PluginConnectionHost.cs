@@ -10,7 +10,8 @@ namespace DotBoxD.Pushdown.Services;
 /// connecting peer, mints a <see cref="PluginSession"/> for it, runs <c>configure</c> to provision that peer
 /// (provide host services over the session and return the per-connection object callers await), and
 /// <b>disposes the session</b> — revoking and unregistering the kernels that peer owned — when the peer
-/// disconnects OR the host is stopped/disposed.<para>
+/// disconnects OR the host is stopped/disposed.
+/// <para>
 /// This is the per-connection IPC ceremony every plugin host used to hand-write. Forgetting the
 /// dispose-on-disconnect step silently leaks a peer's kernels, so the framework owns it; the host is left with
 /// only the genuinely connection-specific work of choosing which services to provide. The helper is opt-in:
@@ -20,8 +21,7 @@ namespace DotBoxD.Pushdown.Services;
 /// <see cref="RpcMessagePackIpc.Listen"/>'s own default is a trusted-peer profile with an unbounded inbound queue.
 /// </para>
 /// </summary>
-/// <remarks>This type does not authenticate that peer: over plain TCP, any process that reaches the port can take the
-/// single slot. Pass a transport that accepts only authenticated peers, for example over mutual TLS.</remarks>
+/// <remarks>The peer is not authenticated here: over plain TCP, whoever connects first takes the only slot.</remarks>
 /// <typeparam name="TConnection">The per-connection object <c>configure</c> returns (e.g. the control service).</typeparam>
 public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
 {

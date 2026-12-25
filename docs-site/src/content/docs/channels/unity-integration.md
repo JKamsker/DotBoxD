@@ -386,8 +386,9 @@ Console.WriteLine("Server stopped.");
 client on the same machine (for example while developing in the Unity editor). Binding to
 `IPAddress.Any` (or a specific interface) is an explicit opt-in: the TCP transport neither encrypts
 traffic nor authenticates peers, so every connected client can call every provided service. Before
-exposing it, authenticate players in your services and encrypt the traffic. See
-[transport security](/security/transport/).
+exposing it, authenticate players in your services and encrypt the traffic. The client
+in the [mutual-TLS recipe](/security/transport/) needs .NET 9, so it does not run in Unity; use a TLS tunnel or proxy,
+or wrap a TLS stream that your Unity version supports in `StreamConnection`.
 :::
 
 ---
