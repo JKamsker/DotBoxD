@@ -139,8 +139,8 @@
     },
     {
       "path": "spec/14-observability-audit.md",
-      "sha256": "0673fc0c16eaee7047c924b29260e13339573e6d413ada4c0e28af48e72f814b",
-      "bytes": 6160
+      "sha256": "aa688bfc6602d6bd4f6bd867ea6b3a1b126547663bef52a6bb1fcac551d31ba9",
+      "bytes": 6373
     },
     {
       "path": "spec/15-testing-red-team.md",

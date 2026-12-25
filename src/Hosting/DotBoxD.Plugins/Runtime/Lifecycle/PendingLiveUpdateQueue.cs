@@ -55,7 +55,7 @@ internal sealed class PendingLiveUpdateQueue
                 : previous.Task.ContinueWith(
                     _ => Run(update, run),
                     CancellationToken.None,
-                    TaskContinuationOptions.None,
+                    TaskContinuationOptions.DenyChildAttach,
                     TaskScheduler.Default);
             _pending.Add(run.Sequence, run.Task);
             _latestRuns[update] = run;

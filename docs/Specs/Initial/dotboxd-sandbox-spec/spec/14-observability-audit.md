@@ -77,6 +77,9 @@ Runtime enforcement:
 - A failed binding call must leave a failed audit event. If the binding fails before it can emit
   one, the runtime writes a sanitized `BindingCall` failure event and preserves the original
   sandbox error.
+- A call can emit success and fail afterwards, for example when its return value is rejected. Both
+  events are kept, so a success event followed directly by a failure of the same binding can
+  describe one call.
 - Interpreted debug traces are diagnostics only and never satisfy binding audit requirements.
 
 The default in-memory sink assigns required terminal evidence to a unique invocation and arbitrates

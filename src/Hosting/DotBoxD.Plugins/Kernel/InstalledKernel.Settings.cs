@@ -76,7 +76,9 @@ public sealed partial class InstalledKernel
         }
     }
 
-    private void CommitSettings(IReadOnlyDictionary<string, object?> values)
+    // A source view already holds the values it publishes. Writing them back would undo an assignment made to it since
+    // they were read, so only the other views are refreshed.
+    private void CommitSettings(IReadOnlyDictionary<string, object?> values, object? sourceView = null)
     {
         lock (_lifecycleGate)
         {
@@ -85,7 +87,7 @@ public sealed partial class InstalledKernel
             Value.SetMany(values);
             try
             {
-                RefreshTypedValuesFromStore();
+                RefreshTypedValuesFromStore(sourceView);
             }
             catch
             {
@@ -173,14 +175,14 @@ public sealed partial class InstalledKernel
         }
     }
 
-    internal void RefreshTypedValuesFromStore()
+    internal void RefreshTypedValuesFromStore(object? except = null)
     {
         lock (_typedValueGate)
         {
             List<Exception>? failures = null;
             foreach (var value in _typedValues.Values)
             {
-                if (value.GetType().IsInterface)
+                if (ReferenceEquals(value, except) || value.GetType().IsInterface)
                 {
                     continue;
                 }
@@ -207,6 +209,6 @@ public sealed partial class InstalledKernel
         }
     }
 
-    internal void CommitSynchronizedLiveValues(IReadOnlyDictionary<string, object?> values)
-        => CommitSettings(values);
+    internal void CommitSynchronizedLiveValues(IReadOnlyDictionary<string, object?> values, object sourceView)
+        => CommitSettings(values, sourceView);
 }

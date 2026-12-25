@@ -16,6 +16,7 @@ public sealed class HostServiceWriteAuditTests
     private const string SetId = "probe.write.set";
     private const string SetTaskId = "probe.write.setTask";
     private const string SetNamedId = "probe.write.setNamed";
+    private const string SetNamedSlowId = "probe.write.setNamedSlow";
     private const string NextId = "probe.write.next";
     internal const string HandleSetId = "probe.write.handle.set";
     private const string ReadId = "probe.write.read";
@@ -61,6 +62,20 @@ public sealed class HostServiceWriteAuditTests
         Assert.Equal(SandboxErrorCode.BindingFailure, result.Error!.Code);
         Assert.Equal(1, world.Writes);
         AssertWriteThenFailure(result, SetNamedId, SandboxErrorCode.BindingFailure);
+    }
+
+    [Theory]
+    [InlineData(ExecutionMode.Interpreted)]
+    [InlineData(ExecutionMode.Compiled)]
+    public async Task Pending_write_is_audited_when_its_result_cannot_be_converted(ExecutionMode mode)
+    {
+        var world = new WriteWorld(static () => { });
+
+        var result = await RunAsync(world, SetNamedSlowId, SandboxType.String, mode, CancellationToken.None);
+
+        Assert.Equal(SandboxErrorCode.BindingFailure, result.Error!.Code);
+        Assert.Equal(1, world.Writes);
+        AssertWriteThenFailure(result, SetNamedSlowId, SandboxErrorCode.BindingFailure);
     }
 
     // An audit with unsafe text made the interpreter's result check discard the whole trail and report a host failure,
@@ -174,6 +189,10 @@ public sealed class HostServiceWriteAuditTests
             SetNamedId, Capability, SandboxEffect.Cpu | SandboxEffect.Alloc | SandboxEffect.HostStateWrite)]
         string SetNamed(string id);
 
+        [HostBinding(
+            SetNamedSlowId, Capability, SandboxEffect.Cpu | SandboxEffect.Alloc | SandboxEffect.HostStateWrite)]
+        Task<string> SetNamedSlowAsync(string id);
+
         [HostBinding(ReadId, Capability, SandboxEffect.Cpu | SandboxEffect.HostStateRead)]
         int Read(string id);
 
@@ -194,6 +213,12 @@ public sealed class HostServiceWriteAuditTests
         {
             Write();
             return null!;
+        }
+
+        public async Task<string> SetNamedSlowAsync(string id)
+        {
+            await Task.Yield();
+            return SetNamed(id);
         }
 
         public int Read(string id)

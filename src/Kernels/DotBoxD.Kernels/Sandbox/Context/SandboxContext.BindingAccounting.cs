@@ -104,7 +104,9 @@ public sealed partial class SandboxContext : IDisposable
             return;
         }
 
-        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode));
+        var afterSuccessAudit =
+            Audit.HasBindingAuditSince(descriptor, checkpoint, success: true, null, RunId, ModuleHash, PolicyHash);
+        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode, afterSuccessAudit));
     }
 
     internal void EnsureRequiredBindingFailureAudit(

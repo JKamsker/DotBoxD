@@ -190,6 +190,7 @@ internal static class LiveKernelValueFactory
     }
 
     private static void PushToStore<T>(InstalledKernel kernel, T state, IReadOnlyList<PropertyInfo> properties)
+        where T : class
     {
         var settings = kernel.Manifest.LiveSettings;
         var values = new Dictionary<string, object?>(settings.Count, StringComparer.Ordinal);
@@ -201,7 +202,7 @@ internal static class LiveKernelValueFactory
             }
         }
 
-        kernel.CommitSynchronizedLiveValues(values);
+        kernel.CommitSynchronizedLiveValues(values, state);
     }
 
     private static object? ReadLiveProperty(PropertyInfo property, object? state)

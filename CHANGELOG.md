@@ -386,13 +386,16 @@ Services, Kernels, and Pushdown.
   Sanctioned public brand entry points are unchanged: `[RpcService]` / `RpcServiceAttribute`,
   `[RpcMethod]` / `RpcMethodAttribute`, `DotBoxDGenerated`, `DotBoxDGeneratedExtensions`,
   `DotBoxDInfo`, `DotBoxDServicesInfo`, and all `DotBoxD.*` assembly/namespace names.
-- **Host-service audit records:** a host-service write is now audited as soon as the host method returns. **Behaviour
+- **Host-service audit records:** a host-service write is now audited as soon as the host method has completed. **Behaviour
   change:** when the call fails after that (cancellation, deadline, or a result that cannot be converted), the trail
   holds the success record of the write followed by the failure, whose message is now `binding failed after emitting its
   success audit`. Before, only the failure was recorded. An `entity:` resource id chosen by the kernel is recorded as
-  `entity:[redacted]` when it holds control characters or a secret, or is longer than 256 characters.
+  `entity:[redacted]` when it holds control characters or looks like a secret, or is longer than 256 characters.
 - **`LiveUpdateMode.AsyncSet`:** repeated events no longer queue one background task each while a live-setting update
-  is slow. One update runs per settings type, with at most one follow-up that applies the latest values.
+  is slow. One update runs per settings type, with at most one follow-up that applies the latest values. An update no
+  longer writes the values it read back to the settings object they came from, which could undo a newer assignment.
+- **Interpreter results:** a call that recorded its success and then failed, for example because its return value had the
+  wrong type, now keeps its error code and audit trail. Before, the run reported `HostFailure` without either.
 
 ---
 

@@ -1,3 +1,5 @@
+using DotBoxD.Kernels.PluginIpc.Server.Abstractions;
+using DotBoxD.Kernels.Tests._TestSupport;
 using DotBoxD.Plugins.Runtime.Lifecycle;
 
 namespace DotBoxD.Kernels.Tests.Plugins.LiveSettings;
@@ -70,7 +72,7 @@ public sealed class PendingLiveUpdateQueueBoundTests
         var otherRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            queue.Enqueue(() => release.Wait(Timeout));
+            queue.Enqueue(() => release.Wait());
             queue.Enqueue(() => otherRan.SetResult());
             await otherRan.Task.WaitAsync(Timeout);
         }
@@ -110,5 +112,75 @@ public sealed class PendingLiveUpdateQueueBoundTests
         Assert.Same(failure, error.InnerException);
         Assert.Equal(2, runs);
         Assert.Equal(0, queue.PendingCount);
+    }
+
+    [Fact]
+    public async Task Kernel_keeps_a_value_assigned_while_an_older_update_is_running()
+    {
+        var server = PluginAddendumTestPolicies.CreateServer();
+        await server.InstallAsync(FireDamagePluginPackage.Create());
+        server.Hooks.On<DamageEvent>().Use<FireDamageKernel>();
+        var kernel = server.Kernels.Get<PausingFireDamageSettings>("fire-damage");
+        kernel.UpdateMode = LiveUpdateMode.AsyncSet;
+        kernel.Value.PauseNextRead();
+        try
+        {
+            await PublishAsync();
+            await kernel.Value.ReadStarted.WaitAsync(Timeout);
+            kernel.Value.MinDamage = 300;
+            for (var i = 0; i < 20; i++)
+            {
+                await PublishAsync();
+            }
+        }
+        finally
+        {
+            kernel.Value.Resume();
+        }
+
+        await kernel.FlushUpdatesAsync().AsTask().WaitAsync(Timeout);
+
+        // The paused run, one follow-up for all later events, and the flush itself.
+        Assert.Equal(3, kernel.Value.Reads);
+        Assert.Equal(300, kernel.Value.MinDamage);
+        Assert.Equal(300, kernel.Kernel.Value.Get<int>("MinDamage"));
+
+        Task PublishAsync() => server.Hooks.PublishAsync(new DamageEvent("fire", 1, "player-1")).AsTask();
+    }
+
+    /// <summary>Pauses a read after it took the value, as when the run is descheduled before it commits.</summary>
+    private sealed class PausingFireDamageSettings
+    {
+        private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _pauseNextRead;
+        private int _minDamage = 100;
+        private int _reads;
+
+        public Task ReadStarted => _readStarted.Task;
+
+        public int Reads => Volatile.Read(ref _reads);
+
+        [LiveSetting]
+        public int MinDamage
+        {
+            get
+            {
+                Interlocked.Increment(ref _reads);
+                var value = Volatile.Read(ref _minDamage);
+                if (Interlocked.Exchange(ref _pauseNextRead, 0) == 1)
+                {
+                    _readStarted.SetResult();
+                    _resume.Task.Wait(Timeout);
+                }
+
+                return value;
+            }
+            set => Volatile.Write(ref _minDamage, value);
+        }
+
+        public void PauseNextRead() => Volatile.Write(ref _pauseNextRead, 1);
+
+        public void Resume() => _resume.TrySetResult();
     }
 }
