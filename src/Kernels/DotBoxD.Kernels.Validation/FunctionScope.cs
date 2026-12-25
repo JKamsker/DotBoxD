@@ -29,7 +29,7 @@ internal sealed class FunctionScope
             return new FunctionScope(names, locals: null, parent: null);
         }
 
-        var locals = new Dictionary<int, SandboxType>(parameters.Count);
+        var locals = new Dictionary<int, SandboxType>(parameters.Count, IdHash.Instance);
         for (var i = 0; i < parameters.Count; i++)
         {
             var parameter = parameters[i];
@@ -105,7 +105,7 @@ internal sealed class FunctionScope
             return;
         }
 
-        (_locals ??= [])[id] = type;
+        (_locals ??= new Dictionary<int, SandboxType>(IdHash.Instance))[id] = type;
     }
 
     // The branch is a finished child of this scope, and its Set already checked each type against this scope and its
@@ -147,6 +147,19 @@ internal sealed class FunctionScope
 
         type = null;
         return false;
+    }
+
+    /// <summary>
+    /// A hash with a random seed. The module decides which ids a scope holds, and by default ids that differ by a
+    /// multiple of the table's size all collide.
+    /// </summary>
+    private sealed class IdHash : IEqualityComparer<int>
+    {
+        public static readonly IdHash Instance = new();
+
+        public bool Equals(int x, int y) => x == y;
+
+        public int GetHashCode(int id) => HashCode.Combine(id);
     }
 
     /// <summary>Numbers the local names of one function.</summary>

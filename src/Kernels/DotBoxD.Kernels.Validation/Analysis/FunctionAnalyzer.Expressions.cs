@@ -5,7 +5,7 @@ namespace DotBoxD.Kernels.Validation;
 
 internal sealed partial class FunctionAnalyzer
 {
-    private readonly HashSet<SandboxType> _checkedTypes = new(ReferenceEqualityComparer.Instance);
+    private readonly DerivedTypeChecker _derivedTypes = new();
 
     private SandboxType AnalyzeExpression(
         Expression expression,
@@ -34,15 +34,14 @@ internal sealed partial class FunctionAnalyzer
     // one level per statement without limit, and every later comparison and message would walk all of it.
     private SandboxType Bounded(SandboxType type, CallExpression call)
     {
-        if (_checkedTypes.Contains(type))
+        if (_derivedTypes.IsTooLarge(type))
         {
-            return type;
+            _diagnostics.Add(TypeSize.TooLarge(call.Span));
+            return SandboxType.Unit;
         }
 
-        type = Sized(type, call.Span);
-        if (!type.IsForbidden())
+        if (!_derivedTypes.IsForbidden(type))
         {
-            _checkedTypes.Add(type);
             return type;
         }
 

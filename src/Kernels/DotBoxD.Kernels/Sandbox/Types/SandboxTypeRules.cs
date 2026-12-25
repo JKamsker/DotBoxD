@@ -4,7 +4,7 @@ namespace DotBoxD.Kernels.Sandbox;
 
 internal static class SandboxTypeRules
 {
-    private const int DefaultMaxDepth = 8;
+    internal const int DefaultMaxDepth = 8;
     private const int MaxOpaqueIdNameLength = 64;
 
     private static readonly HashSet<string> AllowedScalars = new(StringComparer.Ordinal) {

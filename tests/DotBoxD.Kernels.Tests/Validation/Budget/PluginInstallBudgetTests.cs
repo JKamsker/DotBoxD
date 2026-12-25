@@ -33,8 +33,9 @@ public sealed class PluginInstallBudgetTests
     {
         using var server = PluginServer.Create(defaultPolicy: PluginAddendumTestPolicies.LongWall());
         var package = Import(levels: 45);
+        using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var failure = await Assert.ThrowsAsync<SandboxValidationException>(async () => await server.InstallAsync(package));
+        var failure = await Assert.ThrowsAsync<SandboxValidationException>(async () => await server.InstallAsync(package, cancellationToken: patience.Token));
 
         Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
     }

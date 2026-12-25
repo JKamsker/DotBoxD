@@ -41,7 +41,13 @@ internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
             var completion = new TaskCompletionSource<ExecutionPlan>(TaskCreationOptions.RunContinuationsAsynchronously);
             running = completion.Task;
             _running.Add(key, running);
-            _ = Task.Run(() => PrepareAndKeepAsync(host, source, key, completion), CancellationToken.None);
+
+            // On its own thread: callers that block while they wait may hold every thread of the pool.
+            _ = Task.Factory.StartNew(
+                () => PrepareAndKeepAsync(host, source, key, completion),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
 
             // Nobody may be waiting any more when it fails.
             _ = running.ContinueWith(
