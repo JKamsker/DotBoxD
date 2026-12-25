@@ -5,13 +5,14 @@ The policy these tests enforce is in
 
 ## Live N/N-1 peers
 
-`PreviousReleasePeerTests` runs calls between current code and the last published packages, in both
+`PreviousReleasePeerTests` runs calls between current code and a pinned published release, in both
 directions. `tests/DotBoxD.Services.Tests.PreviousRelease` compiles the shared peer in
 `tests/DotBoxD.Services.Tests.GeneratedFixtures/Compatibility` against those packages, and
 `PreviousReleasePeer` loads the result into its own `AssemblyLoadContext`.
 
-After each release, set `PreviousDotBoxDVersion` in `DotBoxD.Services.Tests.PreviousRelease.csproj` to
-it. To try another version once:
+Every green push to `main` publishes a package, so the pin does not follow each one. Move
+`PreviousDotBoxDVersion` in `DotBoxD.Services.Tests.PreviousRelease.csproj` after each tagged release, and
+after a change to protocol code has been published. To try another version once:
 
 ```
 dotnet test tests/DotBoxD.Services.Tests -p:PreviousDotBoxDVersion=0.1.0-ci.5510 --filter "FullyQualifiedName~Protocol.Compatibility"

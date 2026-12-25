@@ -19,6 +19,8 @@ public sealed class PreviousReleasePeerTests
         "stream-error 0,1,2 stream failed",
         "stream-cancel 0",
         "upload 44850",
+        "upload-error",
+        "upload-cancel 0",
         "instance s1",
     ];
 
@@ -29,8 +31,8 @@ public sealed class PreviousReleasePeerTests
         var previous = PreviousReleasePeer.ServicesAssembly;
         Assert.NotSame(current, previous);
         Assert.NotEqual(current.ManifestModule.ModuleVersionId, previous.ManifestModule.ModuleVersionId);
-        Assert.StartsWith("0.1.0-ci.",
-            previous.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion, StringComparison.Ordinal);
+        var version = previous.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        Assert.Equal(PreviousReleasePeer.PinnedVersion, version.Split('+')[0]);
     }
 
     [Theory]
@@ -42,30 +44,47 @@ public sealed class PreviousReleasePeerTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-        var serving = previousServer
+        Task serving = previousServer
             ? PreviousReleasePeer.ServeAsync(pipes.Server, stop.Token)
             : WirePeer.ServeAsync(pipes.Server, stop.Token);
-        var lines = previousClient
-            ? await PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token)
-            : await WirePeer.CallAsync(pipes.Client, deadline.Token);
+        var calling = previousClient
+            ? PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token)
+            : WirePeer.CallAsync(pipes.Client, deadline.Token);
+        if (await Task.WhenAny(serving, calling) == serving)
+        {
+            await serving;
+        }
+
+        var lines = await calling;
         await stop.CancelAsync();
         await serving;
         Assert.Equal(s_expected, lines);
     }
 
     [Fact]
-    public async Task Negotiating_with_a_previous_peer_fails_on_both_sides()
+    public async Task Negotiation_rejects_a_previous_peer_from_its_first_frame()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
-        var previousCall = PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token);
+        var calling = PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => RpcProtocolNegotiation.ExchangeAsync(
+            pipes.Server, new RpcProtocolOffer(), TimeSpan.FromMinutes(5), deadline.Token));
 
-        // The previous peer's first request is where the preamble should be.
-        await Assert.ThrowsAsync<InvalidDataException>(
-            () => RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), cancellationToken: deadline.Token));
+        await pipes.Server.DisposeAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => calling);
+        Assert.False(deadline.IsCancellationRequested);
+    }
 
-        // It rejects the preamble as an oversized frame, before it could read an RPC message.
-        await Assert.ThrowsAnyAsync<Exception>(() => previousCall.WaitAsync(deadline.Token));
+    [Fact]
+    public async Task Previous_peer_rejects_the_preamble_without_waiting_for_more()
+    {
+        // Shorter than the 30 second idle timeout a peer applies while it waits for the rest of a frame.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
+        var calling = PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token);
+        await pipes.Server.WriteAsync(RpcProtocolNegotiation.Encode(new RpcProtocolOffer()), deadline.Token);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => calling);
         Assert.False(deadline.IsCancellationRequested);
     }
 

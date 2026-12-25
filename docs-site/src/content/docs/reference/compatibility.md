@@ -5,21 +5,20 @@ description: What each DotBoxD version number covers, how peers negotiate the wi
 
 DotBoxD is pre-1.0. Package versions follow SemVer, and `0.x` releases may still change the public
 API. A change to the reviewed [API baselines](https://github.com/JKamsker/DotBoxD/tree/main/docs/api-baselines)
-is deliberate and belongs in the changelog. The wire and the persisted formats have their own version
-numbers, so upgrading a package never silently changes the meaning of bytes another peer or an older
-file already uses.
+is deliberate and belongs in the changelog. The wire and the persisted formats are
+versioned separately from the packages, and an existing version never changes its meaning.
 
 ## What each version covers
 
 | Boundary | Identifier | Rule for changing it |
 | --- | --- | --- |
-| Wire: frame layout, message types and envelopes | `RpcProtocolOffer.CurrentVersion` (1) | A peer of the previous published release must keep working. A change it cannot read needs a new wire version. |
-| Optional protocol behavior | `SupportedFeatures` and `RequiredFeatures` | DotBoxD assigns no feature bits; they belong to the application. Never reuse a bit for something else. |
-| Codec | `CodecId` (1 for DotBoxD MessagePack) | A different payload format needs a different ID, chosen by the application. |
+| Wire: frame layout, message types and envelopes | `RpcProtocolOffer.CurrentVersion` (1) | DotBoxD assigns wire versions. A change that peers of an earlier published release cannot read needs a new one. |
+| Optional protocol behavior | `SupportedFeatures` and `RequiredFeatures` | Applications assign the low 32 bits. The high 32 bits are reserved for DotBoxD, which uses none yet. Never reuse a bit for something else. |
+| Codec | `CodecId` (1 for DotBoxD MessagePack) | A different payload format needs a different ID. IDs below 1024 are reserved for DotBoxD; applications assign the others. |
 | RPC contracts | `RpcContractManifest` format 1 and its SHA-256 `Fingerprint` | Your contracts, your rule. [`Diff`](/reference/testing/) separates additions from breaking changes; a fingerprint only matches an identical contract. |
 | Kernel language | `SandboxLanguage.CurrentVersion` | A host rejects modules that target another major version or a newer one. |
 | Compiled kernels | Compiler, type system, effect analysis, canonicalizer, verifier and runtime identities | Compiled artifacts are a cache, not a portable format. An identity change invalidates them, and the host recompiles from validated IR. |
-| Plugin and kernel JSON | [`schemas/v1`](/reference/schemas/) | A change that existing documents do not satisfy needs a new schema version. |
+| Plugin and kernel JSON | [`schemas/v1`](/reference/schemas/) | Any change to the JSON contract needs a new schema version. Documents do not name their version, and a host rejects fields it does not know. |
 
 After 1.0, a breaking change to the public API, the wire or a package format also needs a new major
 package version.
@@ -32,7 +31,7 @@ peers that do nothing keep working exactly as before.
 
 CI checks the version 1 promise in two ways:
 
-- Current code and the last published packages call each other in both directions over a real
+- Current code and a pinned, recently published release call each other in both directions over a real
   connection. The calls cover requests, errors, cancellation, streaming both ways and service instances.
 - Frames written by a published release are checked in. Current code must read them and write the same bytes.
 
@@ -54,7 +53,8 @@ var channel = new StreamConnection(stream, maxMessageSize: agreement.MaximumFram
 await using var peer = RpcPeer.Over(channel, new MessagePackRpcSerializer()).Start();
 ```
 
-The other endpoint does the same with its own offer. The highest common version, the shared features
+The other endpoint does the same with its own offer. `StreamConnection` speaks wire version 1, which is
+the only one a default offer accepts today. The highest common version, the shared features
 and the smaller frame limit win. The exchange throws `InvalidDataException` on both sides when there
 is no common version, the codecs differ, a required feature is missing, or the contract fingerprints
 differ. If one side sets a fingerprint, both must set the same one.
@@ -66,6 +66,9 @@ an authenticated stream such as `SslStream` when the network is not trusted.
 A peer that does not negotiate cannot talk to one that does. An older peer reads the preamble as a
 frame above the size limit and drops the connection before any call runs, so turn negotiation on for
 both ends together. The packaged TCP and named-pipe transports do not negotiate.
+
+A server that accepts many connections should run each exchange outside its accept loop and limit how
+many are pending. Otherwise a client that connects and sends nothing holds up the others until the timeout.
 
 `Encode`, `Decode` and `Negotiate` are public. Use them if you exchange the offers in your own
 handshake instead of on the stream.

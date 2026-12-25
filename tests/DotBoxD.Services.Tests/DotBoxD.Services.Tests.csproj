@@ -48,7 +48,9 @@
     <ItemGroup>
       <_PreviousReleaseFile Include="$(_PreviousReleaseDirectory)*.dll" />
     </ItemGroup>
-    <Copy SourceFiles="@(_PreviousReleaseFile)" DestinationFolder="$(OutDir)previous-release" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_PreviousReleaseFile)" DestinationFolder="$(OutDir)previous-release" SkipUnchangedFiles="true">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
   </Target>
 
 </Project>

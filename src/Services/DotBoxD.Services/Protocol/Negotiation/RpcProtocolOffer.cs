@@ -10,15 +10,21 @@ public sealed record RpcProtocolOffer
     public const ushort CurrentVersion = 1;
 
     /// <summary>Oldest wire version this endpoint accepts.</summary>
-    public ushort MinimumVersion { get; init; } = CurrentVersion;
+    public ushort MinimumVersion { get; init; } = 1;
     /// <summary>
-    /// Newest wire version this endpoint accepts. Raise it above <see cref="CurrentVersion"/> only when the
-    /// application supplies its own channel for that version.
+    /// Newest wire version this endpoint accepts. DotBoxD assigns wire versions. An application with its own
+    /// frame layout or payload format announces that with its own <see cref="CodecId"/> instead.
     /// </summary>
     public ushort MaximumVersion { get; init; } = CurrentVersion;
-    /// <summary>Application-assigned codec identifier; 1 is DotBoxD MessagePack.</summary>
+    /// <summary>
+    /// Codec identifier; 1 is DotBoxD MessagePack. IDs below 1024 are reserved for DotBoxD, and applications
+    /// assign the others.
+    /// </summary>
     public uint CodecId { get; init; } = 1;
-    /// <summary>Application-assigned feature bits this endpoint understands. DotBoxD assigns none.</summary>
+    /// <summary>
+    /// Feature bits this endpoint understands. Applications assign the low 32 bits. The high 32 bits are
+    /// reserved for DotBoxD, which assigns none yet.
+    /// </summary>
     public ulong SupportedFeatures { get; init; }
     /// <summary>Feature bits the remote must support; a subset of <see cref="SupportedFeatures"/>.</summary>
     public ulong RequiredFeatures { get; init; }
@@ -31,5 +37,15 @@ public sealed record RpcProtocolOffer
     public string? ContractFingerprint { get; init; }
 }
 
-/// <summary>Agreed connection settings. Apply the frame limit when constructing the channel.</summary>
-public sealed record RpcProtocolAgreement(ushort Version, uint CodecId, ulong Features, int MaximumFrameSize);
+/// <summary>Agreed connection settings. Apply them when constructing the channel.</summary>
+public sealed record RpcProtocolAgreement
+{
+    /// <summary>Wire version both endpoints use from the first frame on.</summary>
+    public ushort Version { get; init; }
+    /// <summary>Codec both endpoints use.</summary>
+    public uint CodecId { get; init; }
+    /// <summary>Feature bits both endpoints support.</summary>
+    public ulong Features { get; init; }
+    /// <summary>Largest whole frame, header included, either endpoint may send.</summary>
+    public int MaximumFrameSize { get; init; }
+}

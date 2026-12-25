@@ -13,9 +13,10 @@ public static class RpcProtocolNegotiation
     private const uint Magic = 0x31584244; // DBX1; also an invalid legacy frame length.
 
     /// <summary>Encodes the fixed, little-endian connection offer without serializer dependencies.</summary>
+    /// <exception cref="ArgumentException">The offer is not valid.</exception>
     public static byte[] Encode(RpcProtocolOffer offer)
     {
-        Validate(offer);
+        ValidateLocal(offer, nameof(offer));
         var bytes = new byte[PreambleSize];
         var span = bytes.AsSpan();
         BinaryPrimitives.WriteUInt32LittleEndian(span, Magic);
@@ -37,6 +38,7 @@ public static class RpcProtocolNegotiation
     }
 
     /// <summary>Decodes an offer, rejecting unknown preamble formats and nonzero reserved fields.</summary>
+    /// <exception cref="InvalidDataException">The bytes are not a valid preamble.</exception>
     public static RpcProtocolOffer Decode(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length != PreambleSize || BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic ||
@@ -56,15 +58,21 @@ public static class RpcProtocolNegotiation
             MaximumFrameSize = BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(32)),
             ContractFingerprint = fingerprint.All(c => c == '0') ? null : fingerprint
         };
-        Validate(offer);
+        ValidateRemote(offer);
         return offer;
     }
 
     /// <summary>Pure negotiation primitive, also usable with an application-owned handshake transport.</summary>
+    /// <exception cref="ArgumentException">The local offer is not valid.</exception>
+    /// <exception cref="InvalidDataException">The remote offer is not valid, or the offers are incompatible.</exception>
     public static RpcProtocolAgreement Negotiate(RpcProtocolOffer local, RpcProtocolOffer remote)
     {
-        Validate(local);
-        Validate(remote);
+        ValidateLocal(local, nameof(local));
+        if (remote is null)
+        {
+            throw new ArgumentNullException(nameof(remote));
+        }
+        ValidateRemote(remote);
         var version = Math.Min(local.MaximumVersion, remote.MaximumVersion);
         if (version < Math.Max(local.MinimumVersion, remote.MinimumVersion))
         {
@@ -83,9 +91,13 @@ public static class RpcProtocolNegotiation
         {
             throw new InvalidDataException("DotBoxD RPC contract fingerprint mismatch.");
         }
-        return new RpcProtocolAgreement(version, local.CodecId,
-            local.SupportedFeatures & remote.SupportedFeatures,
-            Math.Min(local.MaximumFrameSize, remote.MaximumFrameSize));
+        return new RpcProtocolAgreement
+        {
+            Version = version,
+            CodecId = local.CodecId,
+            Features = local.SupportedFeatures & remote.SupportedFeatures,
+            MaximumFrameSize = Math.Min(local.MaximumFrameSize, remote.MaximumFrameSize)
+        };
     }
 
     /// <summary>
@@ -95,11 +107,21 @@ public static class RpcProtocolNegotiation
     /// </summary>
     /// <param name="stream">A connected duplex stream that honours cancellation of pending reads and writes.</param>
     /// <param name="offer">What this endpoint accepts.</param>
-    /// <param name="timeout">Limit for the whole exchange; ten seconds when null.</param>
+    /// <param name="timeout">
+    /// Limit for the whole exchange; ten seconds when null. It must be positive and finite, and relies on the
+    /// stream to honour cancellation.
+    /// </param>
     /// <param name="cancellationToken">Cancels the exchange.</param>
-    /// <exception cref="InvalidDataException">The remote preamble is malformed or the offers are incompatible.</exception>
-    /// <exception cref="EndOfStreamException">The remote closed the stream before its offer was complete.</exception>
-    /// <exception cref="TimeoutException">The exchange did not finish in time, for example with a legacy peer.</exception>
+    /// <exception cref="ArgumentException"><paramref name="offer"/> or <paramref name="timeout"/> is not valid.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The remote sent something other than a valid preamble, such as a legacy frame, or the offers are incompatible.
+    /// </exception>
+    /// <exception cref="IOException">
+    /// The stream failed. An <see cref="EndOfStreamException"/> means that the remote closed it early, which is
+    /// how a legacy peer reacts to the preamble.
+    /// </exception>
+    /// <exception cref="TimeoutException">The exchange did not finish in time, for example because the remote sent nothing.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static async Task<RpcProtocolAgreement> ExchangeAsync(
         Stream stream, RpcProtocolOffer offer, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
@@ -116,20 +138,24 @@ public static class RpcProtocolNegotiation
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(duration);
-        var remote = new byte[PreambleSize];
+        var reading = ReadOfferAsync(stream, deadline.Token);
         try
         {
-            // Pipes may have no outbound buffering. Start reading before writing so two
+            // Pipes may have no outbound buffering. The read above starts before the write so two
             // symmetric peers cannot wait forever for each other's first read.
             await Task.WhenAll(
-                CancelOtherOnFailureAsync(ReadOfferAsync(stream, remote, deadline.Token), deadline),
+                CancelOtherOnFailureAsync(reading, deadline),
                 CancelOtherOnFailureAsync(WriteOfferAsync(stream, bytes, deadline.Token), deadline)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+            }
             throw new TimeoutException("The remote endpoint did not complete DotBoxD protocol negotiation in time.", exception);
         }
-        return Negotiate(offer, Decode(remote));
+        return Negotiate(offer, await reading.ConfigureAwait(false));
     }
 
     // Without this, a remote that closes or fails one direction would hold the exchange until the deadline.
@@ -152,41 +178,75 @@ public static class RpcProtocolNegotiation
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task ReadOfferAsync(Stream stream, byte[] remote, CancellationToken cancellationToken)
+    private static async Task<RpcProtocolOffer> ReadOfferAsync(Stream stream, CancellationToken cancellationToken)
     {
+        var bytes = new byte[PreambleSize];
         var offset = 0;
-        while (offset < remote.Length)
+        while (offset < bytes.Length)
         {
-            var count = await stream.ReadAsync(remote.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+            var count = await stream.ReadAsync(bytes.AsMemory(offset), cancellationToken).ConfigureAwait(false);
             if (count == 0)
             {
                 throw new EndOfStreamException("Incomplete DotBoxD connection preamble.");
             }
             offset += count;
+            // A legacy peer may send a frame shorter than the preamble and then wait for an answer.
+            if (offset >= sizeof(uint) && BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic)
+            {
+                throw new InvalidDataException("The remote endpoint did not send a DotBoxD connection preamble.");
+            }
         }
+        return Decode(bytes);
     }
 
-    private static void Validate(RpcProtocolOffer offer)
+    private static void ValidateLocal(RpcProtocolOffer offer, string parameterName)
     {
         if (offer is null)
         {
-            throw new ArgumentNullException(nameof(offer));
+            throw new ArgumentNullException(parameterName);
         }
-        if (offer.MinimumVersion == 0 || offer.MinimumVersion > offer.MaximumVersion || offer.CodecId == 0 ||
-            offer.MaximumFrameSize < MessageFramer.HeaderSize || offer.MaximumFrameSize > MessageFramer.MaxMessageSize ||
-            (offer.RequiredFeatures & ~offer.SupportedFeatures) != 0)
+        if (offer.MaximumFrameSize > MessageFramer.MaxMessageSize)
         {
-            throw new InvalidDataException("Invalid DotBoxD protocol offer.");
+            throw new ArgumentException(
+                $"The maximum frame size must not exceed {MessageFramer.MaxMessageSize} bytes.", parameterName);
         }
-        ValidateFingerprint(offer.ContractFingerprint);
+        if (FindProblem(offer) is { } problem)
+        {
+            throw new ArgumentException(problem, parameterName);
+        }
     }
 
-    private static void ValidateFingerprint(string? fingerprint)
+    // A later release may allow larger frames than this one. That is not an error: the smaller limit wins.
+    private static void ValidateRemote(RpcProtocolOffer offer)
     {
-        if (fingerprint is not null &&
-            (fingerprint.Length != 64 || fingerprint.Any(c => !Uri.IsHexDigit(c)) || fingerprint.All(c => c == '0')))
+        if (FindProblem(offer) is { } problem)
         {
-            throw new InvalidDataException("Expected a nonzero SHA-256 contract fingerprint.");
+            throw new InvalidDataException("Invalid DotBoxD protocol offer. " + problem);
         }
+    }
+
+    private static string? FindProblem(RpcProtocolOffer offer)
+    {
+        if (offer.MinimumVersion == 0 || offer.MinimumVersion > offer.MaximumVersion)
+        {
+            return "The wire version range must start at 1 or later and must not be empty.";
+        }
+        if (offer.CodecId == 0)
+        {
+            return "The codec ID must not be zero.";
+        }
+        if (offer.MaximumFrameSize < MessageFramer.HeaderSize)
+        {
+            return $"The maximum frame size must be at least {MessageFramer.HeaderSize} bytes.";
+        }
+        if ((offer.RequiredFeatures & ~offer.SupportedFeatures) != 0)
+        {
+            return "Every required feature must also be supported.";
+        }
+        var fingerprint = offer.ContractFingerprint;
+        return fingerprint is not null &&
+            (fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit) || fingerprint.All(c => c == '0'))
+            ? "The contract fingerprint must be a nonzero SHA-256 value of 64 hex characters."
+            : null;
     }
 }

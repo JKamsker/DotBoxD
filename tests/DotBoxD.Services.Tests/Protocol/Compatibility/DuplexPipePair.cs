@@ -5,6 +5,9 @@ namespace DotBoxD.Services.Tests.Protocol.Compatibility;
 /// <summary>Two connected ends of a local named pipe, without a DotBoxD channel on either.</summary>
 internal sealed class DuplexPipePair : IAsyncDisposable
 {
+    // Without a buffer, a Windows pipe write completes only once the other end has read it.
+    private const int BufferSize = 64 * 1024;
+
     private DuplexPipePair(NamedPipeServerStream server, NamedPipeClientStream client)
     {
         Server = server;
@@ -19,7 +22,8 @@ internal sealed class DuplexPipePair : IAsyncDisposable
     {
         var name = "dbx-compat-" + Guid.NewGuid().ToString("N");
         var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+            BufferSize, BufferSize);
         var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await Task.WhenAll(server.WaitForConnectionAsync(ct), client.ConnectAsync(ct));
         return new DuplexPipePair(server, client);

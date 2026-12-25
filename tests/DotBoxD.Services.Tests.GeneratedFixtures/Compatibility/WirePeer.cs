@@ -62,14 +62,25 @@ public static class WirePeer
         var streamFailure = await CatchAsync(() => ReadAsync(service.CountThenFailAsync(3, ct), received)).ConfigureAwait(false);
         lines.Add($"stream-error {string.Join(',', received)} {streamFailure.Message}");
 
-        await foreach (var value in service.CountAsync(int.MaxValue, ct).ConfigureAwait(false))
+        await foreach (var value in service.CountForeverAsync(ct).ConfigureAwait(false))
         {
             // Leaving early sends a stream cancel frame.
             lines.Add($"stream-cancel {value}");
             break;
         }
 
+        await WaitForStateAsync(service, nameof(service.CountForeverAsync), "stopped", ct).ConfigureAwait(false);
+
         lines.Add($"upload {await service.SumAsync(WirePeerService.Range(300), ct).ConfigureAwait(false)}");
+
+        await CatchAsync(() => service.SumAsync(new WirePeerService().CountThenFailAsync(3, ct), ct)).ConfigureAwait(false);
+        await WaitForStateAsync(service, nameof(service.SumAsync), "failed", ct).ConfigureAwait(false);
+        lines.Add("upload-error");
+
+        var source = new WirePeerService();
+        var first = await service.TakeFirstAsync(source.CountForeverAsync(ct), ct).ConfigureAwait(false);
+        await WaitForStateAsync(source, nameof(source.CountForeverAsync), "stopped", ct).ConfigureAwait(false);
+        lines.Add($"upload-cancel {first}");
 
         var session = await service.OpenSessionAsync("s1", ct).ConfigureAwait(false);
         lines.Add($"instance {await session.GetNameAsync(ct).ConfigureAwait(false)}");
@@ -80,16 +91,17 @@ public static class WirePeer
     {
         using var call = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var waiting = service.WaitUntilCanceledAsync(call.Token);
-        await WaitForStateAsync(service, "waiting", ct).ConfigureAwait(false);
+        await WaitForStateAsync(service, nameof(service.WaitUntilCanceledAsync), "waiting", ct).ConfigureAwait(false);
         await call.CancelAsync().ConfigureAwait(false);
         var failure = await CatchAsync(() => waiting).ConfigureAwait(false);
-        await WaitForStateAsync(service, "canceled", ct).ConfigureAwait(false);
+        await WaitForStateAsync(service, nameof(service.WaitUntilCanceledAsync), "canceled", ct).ConfigureAwait(false);
         return failure is OperationCanceledException ? "observed by both sides" : failure.ToString();
     }
 
-    private static async Task WaitForStateAsync(IWirePeerService service, string state, CancellationToken ct)
+    private static async Task WaitForStateAsync(
+        IWirePeerService service, string method, string state, CancellationToken ct)
     {
-        while (await service.GetWaitStateAsync(ct).ConfigureAwait(false) != state)
+        while (await service.GetStateAsync(method, ct).ConfigureAwait(false) != state)
         {
             await Task.Delay(10, ct).ConfigureAwait(false);
         }
@@ -112,7 +124,7 @@ public static class WirePeer
         {
             await action().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is ServiceException or OperationCanceledException)
+        catch (Exception ex) when (ex is ServiceException or OperationCanceledException or InvalidOperationException)
         {
             return ex;
         }

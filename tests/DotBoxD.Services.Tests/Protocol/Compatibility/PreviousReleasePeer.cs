@@ -9,6 +9,10 @@ internal static class PreviousReleasePeer
 {
     private static readonly Assembly s_assembly = Load();
 
+    /// <summary>The version the project file pins.</summary>
+    internal static string PinnedVersion { get; } =
+        s_assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(data => data.Key == "PreviousDotBoxDVersion").Value!;
+
     internal static Assembly ServicesAssembly { get; } =
         AssemblyLoadContext.GetLoadContext(s_assembly)!.LoadFromAssemblyName(new AssemblyName("DotBoxD.Services"));
 
@@ -35,7 +39,16 @@ internal static class PreviousReleasePeer
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             var path = Path.Combine(directory, assemblyName.Name + ".dll");
-            return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
+            if (File.Exists(path))
+            {
+                return LoadFromAssemblyPath(path);
+            }
+
+            // Falling back to the default context would quietly test current code against itself.
+            return assemblyName.Name!.StartsWith("DotBoxD", StringComparison.Ordinal) ||
+                assemblyName.Name.StartsWith("MessagePack", StringComparison.Ordinal)
+                ? throw new FileNotFoundException("The previous release peer is incomplete.", path)
+                : null;
         }
     }
 }

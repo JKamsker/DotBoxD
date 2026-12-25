@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Transport;
 using Xunit;
@@ -36,7 +37,7 @@ public sealed class RpcProtocolNegotiationTests
         var older = new RpcProtocolOffer { SupportedFeatures = 1, MaximumFrameSize = 1024 };
         var newer = new RpcProtocolOffer { MaximumVersion = 2, SupportedFeatures = 3, RequiredFeatures = 1 };
         var result = RpcProtocolNegotiation.Negotiate(older, newer);
-        Assert.Equal(new RpcProtocolAgreement(1, 1, 1, 1024), result);
+        Assert.Equal(new RpcProtocolAgreement { Version = 1, CodecId = 1, Features = 1, MaximumFrameSize = 1024 }, result);
         Assert.Equal(result, RpcProtocolNegotiation.Negotiate(newer, older));
         Assert.Throws<InvalidDataException>(() => RpcProtocolNegotiation.Negotiate(older, newer with { RequiredFeatures = 2 }));
     }
@@ -63,8 +64,39 @@ public sealed class RpcProtocolNegotiationTests
             Assert.Throws<InvalidDataException>(() => RpcProtocolNegotiation.Decode(invalid));
         }
         Assert.Throws<InvalidDataException>(() => RpcProtocolNegotiation.Decode(bytes.AsSpan(1)));
-        Assert.Throws<InvalidDataException>(() => RpcProtocolNegotiation.Encode(new RpcProtocolOffer { RequiredFeatures = 1 }));
-        Assert.Throws<InvalidDataException>(() => RpcProtocolNegotiation.Encode(new RpcProtocolOffer { MaximumFrameSize = 8 }));
+    }
+
+    [Fact]
+    public void Invalid_local_offers_are_argument_errors()
+    {
+        var valid = new RpcProtocolOffer();
+        RpcProtocolOffer[] invalid =
+        [
+            valid with { MinimumVersion = 0 },
+            valid with { MinimumVersion = 2 },
+            valid with { CodecId = 0 },
+            valid with { RequiredFeatures = 1 },
+            valid with { MaximumFrameSize = MessageFramer.HeaderSize - 1 },
+            valid with { MaximumFrameSize = MessageFramer.MaxMessageSize + 1 },
+            valid with { ContractFingerprint = "abc" },
+            valid with { ContractFingerprint = new string('0', 64) },
+        ];
+        Assert.All(invalid, offer =>
+        {
+            Assert.Throws<ArgumentException>(() => RpcProtocolNegotiation.Encode(offer));
+            Assert.Throws<ArgumentException>(() => RpcProtocolNegotiation.Negotiate(offer, valid));
+        });
+        Assert.Throws<InvalidDataException>(() => RpcProtocolNegotiation.Negotiate(valid, valid with { CodecId = 0 }));
+    }
+
+    [Fact]
+    public void Remote_with_a_larger_frame_limit_is_negotiated_down()
+    {
+        // A later release may raise MaxMessageSize; its default offer must still reach this one.
+        var bytes = RpcProtocolNegotiation.Encode(new RpcProtocolOffer());
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(32), 2 * MessageFramer.MaxMessageSize);
+        var agreement = RpcProtocolNegotiation.Negotiate(new RpcProtocolOffer(), RpcProtocolNegotiation.Decode(bytes));
+        Assert.Equal(MessageFramer.MaxMessageSize, agreement.MaximumFrameSize);
     }
 
     [Fact]
@@ -108,7 +140,8 @@ public sealed class RpcProtocolNegotiationTests
         var exchange = RpcProtocolNegotiation.ExchangeAsync(
             pipes.Client, new RpcProtocolOffer(), cancellationToken: caller.Token);
         await caller.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exchange);
+        var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exchange);
+        Assert.Equal(caller.Token, canceled.CancellationToken);
     }
 
     [Fact]
@@ -121,8 +154,36 @@ public sealed class RpcProtocolNegotiationTests
         var sending = pipes.Client.WriteAsync(both, deadline.Token);
         await RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), cancellationToken: deadline.Token);
         await sending;
+        await pipes.Client.ReadExactlyAsync(new byte[RpcProtocolNegotiation.PreambleSize], deadline.Token);
         await using var receiver = new StreamConnection(pipes.Server, ownsStream: false);
         using var received = await receiver.ReceiveAsync(deadline.Token);
         Assert.Equal(frame.Memory.ToArray(), received.Memory.ToArray());
+    }
+
+    [Fact]
+    public async Task Short_legacy_frame_is_rejected_although_the_remote_never_reads()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var frame = MessageFramer.FrameToPayload(1, MessageType.Cancel, []);
+        await using var stream = new UnreadStream(frame.Memory.ToArray());
+        await Assert.ThrowsAsync<InvalidDataException>(() => RpcProtocolNegotiation.ExchangeAsync(
+            stream, new RpcProtocolOffer(), TimeSpan.FromMinutes(5), deadline.Token));
+    }
+
+    /// <summary>A remote that sent <paramref name="incoming"/>, stays connected and never reads.</summary>
+    private sealed class UnreadStream(byte[] incoming) : MemoryStream(incoming)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == Length)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            return Read(buffer.Span);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            => new(Task.Delay(Timeout.Infinite, cancellationToken));
     }
 }

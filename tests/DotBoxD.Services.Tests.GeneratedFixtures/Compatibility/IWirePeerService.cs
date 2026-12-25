@@ -3,7 +3,7 @@ using MessagePack;
 
 namespace DotBoxD.Services.Tests.GeneratedFixtures.Compatibility;
 
-/// <summary>One call per kind of frame the protocol defines.</summary>
+/// <summary>Calls that together use every kind of frame the protocol defines.</summary>
 [RpcService]
 public interface IWirePeerService
 {
@@ -13,14 +13,18 @@ public interface IWirePeerService
 
     Task WaitUntilCanceledAsync(CancellationToken ct = default);
 
-    /// <summary>"idle", "waiting" or "canceled", from <see cref="WaitUntilCanceledAsync"/>.</summary>
-    Task<string> GetWaitStateAsync(CancellationToken ct = default);
+    /// <summary>What the service last recorded about a call, or "idle".</summary>
+    Task<string> GetStateAsync(string method, CancellationToken ct = default);
 
     IAsyncEnumerable<int> CountAsync(int count, CancellationToken ct = default);
+
+    IAsyncEnumerable<int> CountForeverAsync(CancellationToken ct = default);
 
     IAsyncEnumerable<int> CountThenFailAsync(int count, CancellationToken ct = default);
 
     Task<int> SumAsync(IAsyncEnumerable<int> values, CancellationToken ct = default);
+
+    Task<int> TakeFirstAsync(IAsyncEnumerable<int> values, CancellationToken ct = default);
 
     Task<IWirePeerSession> OpenSessionAsync(string name, CancellationToken ct = default);
 }

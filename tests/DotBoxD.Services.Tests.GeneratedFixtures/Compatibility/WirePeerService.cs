@@ -1,10 +1,12 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using DotBoxD.Services.Exceptions;
 
 namespace DotBoxD.Services.Tests.GeneratedFixtures.Compatibility;
 
 internal sealed class WirePeerService : IWirePeerService
 {
-    private volatile string _waitState = "idle";
+    private readonly ConcurrentDictionary<string, string> _states = new(StringComparer.Ordinal);
 
     public Task<WirePeerValue> EchoAsync(WirePeerValue value, CancellationToken ct = default)
         => Task.FromResult(value);
@@ -14,20 +16,36 @@ internal sealed class WirePeerService : IWirePeerService
 
     public async Task WaitUntilCanceledAsync(CancellationToken ct = default)
     {
-        _waitState = "waiting";
+        _states[nameof(WaitUntilCanceledAsync)] = "waiting";
         try
         {
             await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
         }
         finally
         {
-            _waitState = "canceled";
+            _states[nameof(WaitUntilCanceledAsync)] = "canceled";
         }
     }
 
-    public Task<string> GetWaitStateAsync(CancellationToken ct = default) => Task.FromResult(_waitState);
+    public Task<string> GetStateAsync(string method, CancellationToken ct = default)
+        => Task.FromResult(_states.GetValueOrDefault(method, "idle"));
 
     public IAsyncEnumerable<int> CountAsync(int count, CancellationToken ct = default) => Range(count, ct);
+
+    public async IAsyncEnumerable<int> CountForeverAsync([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        try
+        {
+            await foreach (var value in Range(int.MaxValue, ct).ConfigureAwait(false))
+            {
+                yield return value;
+            }
+        }
+        finally
+        {
+            _states[nameof(CountForeverAsync)] = "stopped";
+        }
+    }
 
     public async IAsyncEnumerable<int> CountThenFailAsync(
         int count, [EnumeratorCancellation] CancellationToken ct = default)
@@ -43,12 +61,30 @@ internal sealed class WirePeerService : IWirePeerService
     public async Task<int> SumAsync(IAsyncEnumerable<int> values, CancellationToken ct = default)
     {
         var sum = 0;
-        await foreach (var value in values.WithCancellation(ct).ConfigureAwait(false))
+        try
         {
-            sum += value;
+            await foreach (var value in values.WithCancellation(ct).ConfigureAwait(false))
+            {
+                sum += value;
+            }
+        }
+        catch (RemoteServiceException)
+        {
+            _states[nameof(SumAsync)] = "failed";
+            throw;
         }
 
         return sum;
+    }
+
+    public async Task<int> TakeFirstAsync(IAsyncEnumerable<int> values, CancellationToken ct = default)
+    {
+        await foreach (var value in values.WithCancellation(ct).ConfigureAwait(false))
+        {
+            return value;
+        }
+
+        throw new InvalidOperationException("The upload was empty.");
     }
 
     public Task<IWirePeerSession> OpenSessionAsync(string name, CancellationToken ct = default)

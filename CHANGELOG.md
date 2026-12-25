@@ -19,7 +19,7 @@ Services, Kernels, and Pushdown.
   security-boundary tests, docs smoke, GameServer example smoke), CodeQL, benchmarks, and a tag-driven
   release pipeline with provenance attestation.
 - **Wire version and compatibility policy:** the frame layout every published package already uses is now
-  wire version 1, and CI runs calls between current code and the last published packages in both
+  wire version 1, and CI runs calls between current code and a pinned published release in both
   directions. Two endpoints can opt in to `RpcProtocolNegotiation`, which agrees on the wire version,
   codec, features, frame limit and contract before the first frame. Peers that do not negotiate are
   unaffected. See [Compatibility and support](https://dotboxd.kamsker.at/reference/compatibility/).
