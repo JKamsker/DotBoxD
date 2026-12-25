@@ -114,6 +114,7 @@
     <Project Path="tests/DotBoxD.Services.TestContracts/DotBoxD.Services.TestContracts.csproj" />
     <Project Path="tests/DotBoxD.Services.SourceGenerator.Tests/DotBoxD.Services.SourceGenerator.Tests.csproj" />
     <Project Path="tests/DotBoxD.Services.Tests.GeneratedFixtures/DotBoxD.Services.Tests.GeneratedFixtures.csproj" />
+    <Project Path="tests/DotBoxD.Services.Tests.PreviousRelease/DotBoxD.Services.Tests.PreviousRelease.csproj" />
   </Folder>
 
   <Folder Name="/benchmarks/">

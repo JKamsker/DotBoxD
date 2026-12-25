@@ -1,0 +1,87 @@
+using System.Reflection;
+using DotBoxD.Services.Peer;
+using DotBoxD.Services.Protocol;
+using DotBoxD.Services.Tests.GeneratedFixtures.Compatibility;
+using Xunit;
+
+namespace DotBoxD.Services.Tests.Protocol.Compatibility;
+
+/// <summary>Live calls between current code (N) and the last published packages (N-1).</summary>
+public sealed class PreviousReleasePeerTests
+{
+    private static readonly string[] s_expected =
+    [
+        "echo -7 h\u00e9llo 007FFF",
+        "large 200000 null",
+        "error denied",
+        "cancel observed by both sides",
+        $"download {string.Join(',', Enumerable.Range(0, 300)).Length}",
+        "stream-error 0,1,2 stream failed",
+        "stream-cancel 0",
+        "upload 44850",
+        "instance s1",
+    ];
+
+    [Fact]
+    public void Previous_peer_runs_the_published_assembly()
+    {
+        var current = typeof(RpcPeer).Assembly;
+        var previous = PreviousReleasePeer.ServicesAssembly;
+        Assert.NotSame(current, previous);
+        Assert.NotEqual(current.ManifestModule.ModuleVersionId, previous.ManifestModule.ModuleVersionId);
+        Assert.StartsWith("0.1.0-ci.",
+            previous.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Peers_complete_every_kind_of_call(bool previousServer, bool previousClient)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var serving = previousServer
+            ? PreviousReleasePeer.ServeAsync(pipes.Server, stop.Token)
+            : WirePeer.ServeAsync(pipes.Server, stop.Token);
+        var lines = previousClient
+            ? await PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token)
+            : await WirePeer.CallAsync(pipes.Client, deadline.Token);
+        await stop.CancelAsync();
+        await serving;
+        Assert.Equal(s_expected, lines);
+    }
+
+    [Fact]
+    public async Task Negotiating_with_a_previous_peer_fails_on_both_sides()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
+        var previousCall = PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token);
+
+        // The previous peer's first request is where the preamble should be.
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), cancellationToken: deadline.Token));
+
+        // It rejects the preamble as an oversized frame, before it could read an RPC message.
+        await Assert.ThrowsAnyAsync<Exception>(() => previousCall.WaitAsync(deadline.Token));
+        Assert.False(deadline.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Negotiated_connection_carries_the_same_calls()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
+        await Task.WhenAll(
+            RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), cancellationToken: deadline.Token),
+            RpcProtocolNegotiation.ExchangeAsync(pipes.Client, new RpcProtocolOffer(), cancellationToken: deadline.Token));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        // After the preamble a version 1 connection is byte-for-byte the legacy one, so N-1 can take over the stream.
+        var serving = PreviousReleasePeer.ServeAsync(pipes.Server, stop.Token);
+        Assert.Equal(s_expected, await WirePeer.CallAsync(pipes.Client, deadline.Token));
+        await stop.CancelAsync();
+        await serving;
+    }
+}

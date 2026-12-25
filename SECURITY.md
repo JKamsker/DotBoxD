@@ -18,7 +18,8 @@ to acknowledge within a few days and will coordinate a fix and disclosure timeli
 ## Supported versions
 
 DotBoxD is pre-1.0 (`0.x`). Only the latest published version receives security fixes while the API
-stabilizes.
+stabilizes. The [compatibility policy](https://dotboxd.kamsker.at/reference/compatibility/) covers
+wire versions and what changes after 1.0.
 
 ## The trust boundary - what is and isn't a sandbox
 

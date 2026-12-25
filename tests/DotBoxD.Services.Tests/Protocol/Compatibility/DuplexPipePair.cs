@@ -1,0 +1,33 @@
+using System.IO.Pipes;
+
+namespace DotBoxD.Services.Tests.Protocol.Compatibility;
+
+/// <summary>Two connected ends of a local named pipe, without a DotBoxD channel on either.</summary>
+internal sealed class DuplexPipePair : IAsyncDisposable
+{
+    private DuplexPipePair(NamedPipeServerStream server, NamedPipeClientStream client)
+    {
+        Server = server;
+        Client = client;
+    }
+
+    internal NamedPipeServerStream Server { get; }
+
+    internal NamedPipeClientStream Client { get; }
+
+    internal static async Task<DuplexPipePair> ConnectAsync(CancellationToken ct)
+    {
+        var name = "dbx-compat-" + Guid.NewGuid().ToString("N");
+        var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(server.WaitForConnectionAsync(ct), client.ConnectAsync(ct));
+        return new DuplexPipePair(server, client);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Client.DisposeAsync();
+        await Server.DisposeAsync();
+    }
+}

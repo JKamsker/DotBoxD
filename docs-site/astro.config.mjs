@@ -118,6 +118,7 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'Glossary', slug: 'reference/glossary' },
+            { label: 'Compatibility and support', slug: 'reference/compatibility' },
             { label: 'Diagnostics (DBXS / DBXK)', slug: 'reference/diagnostics' },
             { label: 'Consumer testing kit', slug: 'reference/testing' },
             { label: 'Schemas', slug: 'reference/schemas' },

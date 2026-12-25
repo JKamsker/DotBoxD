@@ -42,6 +42,7 @@ public const int DefaultMaxResponseStreamsPerPeer = 1024
 public const int EnvelopeLengthSize = 4
 public const int HeaderSize = 9
 public const int MaxMessageSize = 16 * 1024 * 1024
+public const int PreambleSize = 68
 public const long DefaultMaxInboundBytes = 64L * 1024 * 1024
 public const string CapabilityDenied = "RpcCapabilityDenied"
 public const string InboundRejected = "RpcInboundRejected"
@@ -53,6 +54,7 @@ public const string ProtocolError = "RpcProtocolError"
 public const string QueueFull = "RpcQueueFull"
 public const string ResponseStreamLimit = "RpcResponseStreamLimit"
 public const string ServiceNotFound = "RpcServiceNotFound"
+public const ushort CurrentVersion = 1
 public enum GeneratedReturnKind
 public enum GeneratedReturnKind.AsyncEnumerable
 public enum GeneratedReturnKind.Pipe
@@ -129,6 +131,7 @@ public int FormatVersion { get; init; } = CurrentFormatVersion
 public int Length => _length
 public int Length => Memory.Length
 public int MaxConcurrentInboundDispatch { get; init; }
+public int MaximumFrameSize { get; init; } = MessageFramer.MaxMessageSize
 public int MaxInboundStreamsPerPeer { get; init; }
 public int MaxInboundStreamsPerRequest { get; init; }
 public int MaxPendingRequests { get; init; }
@@ -235,6 +238,8 @@ public sealed record RpcContractChange( RpcContractChangeKind Kind, string Contr
 public sealed record RpcContractManifest(IReadOnlyList<RpcContractService> Services)
 public sealed record RpcContractMethod(string WireName, string Signature)
 public sealed record RpcContractService( string WireName, string ContractType, IReadOnlyList<RpcContractMethod> Methods)
+public sealed record RpcProtocolAgreement(ushort Version, uint CodecId, ulong Features, int MaximumFrameSize)
+public sealed record RpcProtocolOffer
 public ServiceConnectionException(string message, Exception innerException) : base(message, innerException)
 public ServiceConnectionException(string message) : base(message)
 public ServiceException()
@@ -253,13 +258,16 @@ public static ActivitySource Activities { get; } = new(InstrumentationName)
 public static async Task WriteMessageAsync( Stream stream, int messageId, MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
 public static async Task<FramedMessage?> ReadMessageAsync( Stream stream, CancellationToken ct = default)
 public static async Task<FramedMessage?> ReadMessageAsync( Stream stream, TimeSpan frameReadIdleTimeout, CancellationToken ct = default)
+public static async Task<RpcProtocolAgreement> ExchangeAsync( Stream stream, RpcProtocolOffer offer, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
 public static bool TryReadFrame( ReadOnlyMemory<byte> source, out int messageId, out MessageType type, out ReadOnlyMemory<byte> envelope, out ReadOnlyMemory<byte> payload)
 public static bool TryReadFrameHeader( ReadOnlyMemory<byte> source, out int messageId, out MessageType type)
+public static byte[] Encode(RpcProtocolOffer offer)
 public static class GeneratedServiceRegistry
 public static class InMemoryRpcChannel
 public static class MessageFramer
 public static class RpcDiagnostics
 public static class RpcErrorTypes
+public static class RpcProtocolNegotiation
 public static class RpcTelemetry
 public static class RpcTransportExtensions
 public static class SerializerExtensions
@@ -287,6 +295,8 @@ public static RpcErrorInfo FromException(Exception exception) =>
 public static RpcHost Listen( IServerTransport listener, ISerializer serializer, RpcPeerOptions? hostOptions, Func<IRpcChannel, CancellationToken, ValueTask<RpcPeerOptions>> peerOptionsFactory)
 public static RpcHost Listen(IServerTransport listener, ISerializer serializer, RpcPeerOptions? options = null)
 public static RpcPeer Over(IRpcChannel channel, ISerializer serializer, RpcPeerOptions? options = null)
+public static RpcProtocolAgreement Negotiate(RpcProtocolOffer local, RpcProtocolOffer remote)
+public static RpcProtocolOffer Decode(ReadOnlySpan<byte> bytes)
 public static RpcStreamAttachment FromAsyncEnumerable<T>( RpcStreamHandle handle, IAsyncEnumerable<T> source)
 public static RpcStreamAttachment FromPipe( RpcStreamHandle handle, Pipe pipe, bool completeReader = false)
 public static RpcStreamAttachment FromStream( RpcStreamHandle handle, Stream stream, bool leaveOpen = true)
@@ -327,6 +337,7 @@ public string Signature { get; init; }
 public string WireName { get; init; }
 public string? CapabilityId { get; init; }
 public string? CapabilityId { get; set; }
+public string? ContractFingerprint { get; init; }
 public string? CurrentSignature { get; init; }
 public string? ErrorMessage { get; set; }
 public string? ErrorType { get; set; }
@@ -380,6 +391,11 @@ public Task<TResponse> InvokeOnInstanceAsync<TResponse>(string service, string i
 public TimeSpan InboundDrainTimeout { get; init; }
 public TimeSpan RequestTimeout { get; init; }
 public TService Get<TService>() where TService : class
+public uint CodecId { get; init; } = 1
+public ulong RequiredFeatures { get; init; }
+public ulong SupportedFeatures { get; init; }
+public ushort MaximumVersion { get; init; } = CurrentVersion
+public ushort MinimumVersion { get; init; } = CurrentVersion
 public ValueTask DisposeAsync()
 public ValueTask DisposeAsync() => new(CloseAsync())
 public ValueTask InvokeValueAsync(string service, string method, CancellationToken ct = default) =>
