@@ -15,13 +15,18 @@ internal sealed partial class RpcPeerOutboundInvoker
         _hasFiniteTimeout ? PendingRequestTimeoutScheduler.GetDeadline(_timeout) : long.MaxValue;
 
     /// <summary>
-    /// Awaits a request write, but not past <paramref name="deadline"/> or the end of the connection, which does not
-    /// always end a write in progress. False when either came first; <paramref name="pending"/> then has its outcome, so
-    /// awaiting it reports the timeout or the connection error. The write is not interrupted (a frame cut off midway would
-    /// corrupt the connection): it goes on in the background, and the caller's timeout path queues a cancel frame behind
-    /// it in case it is written after all.
+    /// Awaits a request write, but not past <paramref name="deadline"/>, the caller's cancellation or the end of the
+    /// connection, none of which interrupts a write in progress (a frame cut off midway would corrupt the connection).
+    /// False when the deadline or the connection's end came first; <paramref name="pending"/> then has its outcome, so
+    /// awaiting it reports the timeout or the connection error, and the caller's timeout path queues a cancel frame.
+    /// Caller cancellation throws, even when a response arrived before the write ended; a cancel frame then follows
+    /// only if the request is written after all.
     /// </summary>
-    internal ValueTask<bool> AwaitRequestWriteAsync(ValueTask write, IPendingResponse pending, long deadline)
+    internal ValueTask<bool> AwaitRequestWriteAsync(
+        ValueTask write,
+        IPendingResponse pending,
+        long deadline,
+        CancellationToken callerToken)
     {
         if (write.IsCompletedSuccessfully)
         {
@@ -29,30 +34,44 @@ internal sealed partial class RpcPeerOutboundInvoker
             return new ValueTask<bool>(true);
         }
 
-        return AwaitRequestWriteCoreAsync(write.AsTask(), pending, deadline, frame: null);
+        return AwaitRequestWriteCoreAsync(write.AsTask(), pending, deadline, frame: null, callerToken);
     }
 
     /// <summary>
-    /// As <see cref="AwaitRequestWriteAsync(ValueTask, IPendingResponse, long)"/> for a write that reads from
-    /// <paramref name="frame"/>; the frame is released once the write ends, even when the call stopped waiting for it.
+    /// As <see cref="AwaitRequestWriteAsync(ValueTask, IPendingResponse, long, CancellationToken)"/> for a write that
+    /// reads from <paramref name="frame"/>; the frame is released once the write ends, even when the call stopped
+    /// waiting for it.
     /// </summary>
     internal ValueTask<bool> AwaitRequestWriteAsync(
         Task write,
         IPendingResponse pending,
         long deadline,
-        PooledBufferWriter frame) =>
-        AwaitRequestWriteCoreAsync(write, pending, deadline, frame);
+        PooledBufferWriter frame,
+        CancellationToken callerToken) =>
+        AwaitRequestWriteCoreAsync(write, pending, deadline, frame, callerToken);
 
     private async ValueTask<bool> AwaitRequestWriteCoreAsync(
         Task write,
         IPendingResponse pending,
         long deadline,
-        PooledBufferWriter? frame)
+        PooledBufferWriter? frame,
+        CancellationToken callerToken)
     {
-        if (!write.IsCompleted && !await IsWrittenInTimeAsync(write, pending, deadline).ConfigureAwait(false))
+        if (!write.IsCompleted)
         {
-            ReleaseWhenWritten(write, frame);
-            return false;
+            var messageId = pending.MessageId;
+            var end = await WaitForRequestWriteAsync(write, pending, deadline, callerToken).ConfigureAwait(false);
+            if (end != RequestWriteEnd.Written)
+            {
+                ReleaseWhenWritten(write, frame);
+                if (end == RequestWriteEnd.CallerCanceled)
+                {
+                    SendCancelWhenWritten(write, messageId);
+                    throw new OperationCanceledException(callerToken);
+                }
+
+                return false;
+            }
         }
 
         try
@@ -67,29 +86,73 @@ internal sealed partial class RpcPeerOutboundInvoker
         return true;
     }
 
-    private async Task<bool> IsWrittenInTimeAsync(Task write, IPendingResponse pending, long deadline)
+    private async Task<RequestWriteEnd> WaitForRequestWriteAsync(
+        Task write,
+        IPendingResponse pending,
+        long deadline,
+        CancellationToken callerToken)
     {
         var ended = _connectionEnded.Task;
-        if (deadline == long.MaxValue)
+        if (deadline == long.MaxValue && !callerToken.CanBeCanceled)
         {
-            return await Task.WhenAny(write, ended).ConfigureAwait(false) == write;
+            return GetWriteEnd(write, await Task.WhenAny(write, ended).ConfigureAwait(false), callerToken);
         }
 
-        using var expiry = new CancellationTokenSource();
-        var expired = Task.Delay(RemainingMilliseconds(deadline), expiry.Token);
-        var first = await Task.WhenAny(write, ended, expired).ConfigureAwait(false);
-        expiry.Cancel();
-        if (first == expired && !_pending.TryCancel(pending.MessageId, pending, PendingCancellationKind.Timeout))
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+        var givenUp = Task.Delay(RemainingMilliseconds(deadline), waiting.Token);
+        var first = await Task.WhenAny(write, ended, givenUp).ConfigureAwait(false);
+        if (first == givenUp &&
+            !callerToken.IsCancellationRequested &&
+            !_pending.TryCancel(pending.MessageId, pending, PendingCancellationKind.Timeout))
         {
             // The response arrived before the write reported its end. The call succeeded, so its uploads still start.
-            first = await Task.WhenAny(write, ended).ConfigureAwait(false);
+            givenUp = Task.Delay(Timeout.Infinite, waiting.Token);
+            first = await Task.WhenAny(write, ended, givenUp).ConfigureAwait(false);
         }
 
-        return first == write;
+        waiting.Cancel();
+        return GetWriteEnd(write, first, callerToken);
+    }
+
+    private RequestWriteEnd GetWriteEnd(Task write, Task first, CancellationToken callerToken)
+    {
+        if (first == write)
+        {
+            return FailedAsConnectionEnded(write) ? RequestWriteEnd.Abandoned : RequestWriteEnd.Written;
+        }
+
+        if (first == _connectionEnded.Task || !callerToken.IsCancellationRequested)
+        {
+            return RequestWriteEnd.Abandoned;
+        }
+
+        return write.IsCompletedSuccessfully ? RequestWriteEnd.Written : RequestWriteEnd.CallerCanceled;
+    }
+
+    // Closing the channel fails the write as well; the pending response already holds the connection error to report.
+    private bool FailedAsConnectionEnded(Task write) => write.IsFaulted && _connectionEnded.Task.IsCompleted;
+
+    private void SendCancelWhenWritten(Task write, int messageId) =>
+        _ = write.ContinueWith(
+            _ => _cancelFrames.TrySend(messageId),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnRanToCompletion,
+            TaskScheduler.Default);
+
+    private enum RequestWriteEnd
+    {
+        Written,
+        Abandoned,
+        CallerCanceled,
     }
 
     private static int RemainingMilliseconds(long deadline)
     {
+        if (deadline == long.MaxValue)
+        {
+            return Timeout.Infinite;
+        }
+
         var remaining = Math.Ceiling((deadline - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency);
         return (int)Math.Min(int.MaxValue, Math.Max(0, remaining));
     }

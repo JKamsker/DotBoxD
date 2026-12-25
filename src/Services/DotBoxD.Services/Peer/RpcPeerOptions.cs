@@ -76,6 +76,7 @@ public sealed partial class RpcPeerOptions
     /// <see cref="int.MaxValue"/> ms) or <see cref="Timeout.InfiniteTimeSpan"/> for none. It covers the whole call, the
     /// wait to write the request (behind other sends, or to a remote that stopped reading) and then the response; a
     /// write it outlasts is not interrupted, and a cancel frame is queued behind it in case it still goes out.
+    /// Cancelling the caller's token ends a call at any time in the same way, without closing the connection.
     /// </summary>
     public TimeSpan RequestTimeout
     {

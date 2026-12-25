@@ -1,4 +1,5 @@
 using DotBoxD.Services.Client;
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Core;
@@ -150,7 +151,14 @@ internal sealed class RpcPeerReadLoop
                 ? new ServiceConnectionException("Connection closed.")
                 : new ServiceConnectionException("Connection lost.", readError));
         _streams.Stop();
-        await _inbound.StopAsync().ConfigureAwait(false);
+        var inboundStopped = _inbound.StopAsync();
+        if (!inboundStopped.IsCompleted && _channel is IValidatedSerialFrameChannel { HasWriteInProgress: true })
+        {
+            // The stop may wait for a response write that the remote no longer reads.
+            CloseChannelInBackground();
+        }
+
+        await inboundStopped.ConfigureAwait(false);
 
         if (readError is not null)
         {
@@ -159,4 +167,17 @@ internal sealed class RpcPeerReadLoop
 
         _disconnected(readError);
     }
+
+    private void CloseChannelInBackground() =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _channel.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                RpcDiagnostics.Report("Channel dispose after remote close failed", ex);
+            }
+        });
 }

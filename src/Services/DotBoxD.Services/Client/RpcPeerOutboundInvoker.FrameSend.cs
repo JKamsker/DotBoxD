@@ -61,7 +61,7 @@ internal sealed partial class RpcPeerOutboundInvoker
         try
         {
             var deadline = GetRequestDeadline();
-            var written = await AwaitRequestWriteAsync(SendOwnedFrameAsync(frame, ct), pending, deadline)
+            var written = await AwaitRequestWriteAsync(SendOwnedFrameAsync(frame, ct), pending, deadline, ct)
                 .ConfigureAwait(false);
             // Written, or timed out while still queued: either way the request may reach the remote, so a cancel follows.
             requestSent = true;
