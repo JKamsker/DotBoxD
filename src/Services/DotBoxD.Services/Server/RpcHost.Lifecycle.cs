@@ -65,7 +65,7 @@ public sealed partial class RpcHost
             if (ReferenceEquals(_cts, cts) && _stopTask is null)
             {
                 _cts = null;
-                RpcHostCancellation.DisposeAbandonedStart(cts);
+                RpcHostCancellation.DisposeInBackground(cts, Task.CompletedTask);
             }
 
             _starting = false;
@@ -139,7 +139,7 @@ public sealed partial class RpcHost
 
             if (recovery.DisposeCts)
             {
-                RpcHostCancellation.DisposeAbandonedStart(recovery.Cts);
+                RpcHostCancellation.DisposeInBackground(recovery.Cts, Task.CompletedTask);
             }
         }
 
@@ -209,7 +209,7 @@ public sealed partial class RpcHost
         {
             if (cancellation is not null)
             {
-                RpcHostCancellation.DisposeAfterCancellation(cts, cancellation);
+                RpcHostCancellation.DisposeInBackground(cts, cancellation);
             }
             CompleteStop(cts, completed);
         }
