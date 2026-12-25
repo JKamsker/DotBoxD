@@ -40,7 +40,8 @@ internal static class ConstructorReplayPolicy
             var formatter = TryGetFormatter<T>(options);
             if (formatter is null)
             {
-                // Serialization is about to fail anyway. Keep the more specific replay error.
+                // Serialization is about to fail anyway, so keep the more specific replay error. A subclass sent
+                // as its base can still succeed. It repeats this lookup, because a resolver may recover.
                 return ConstructorReplayDecision.Unresolved;
             }
 

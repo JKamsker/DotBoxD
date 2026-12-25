@@ -102,8 +102,8 @@ internal sealed class ConstructorReplayMembers
         return memberType == parameter.ParameterType ? new(member)
             : IsContract ? MemberBinding.Unknown
             : !parameter.ParameterType.IsAssignableFrom(memberType) ? MemberBinding.None
-            // MessagePack passes the value without the conversion or boxing that this needs.
-            : memberType.IsValueType ? MemberBinding.Unknown
+            // MessagePack boxes a value, but passes it to a Nullable<T> parameter without the conversion it needs.
+            : parameter.ParameterType.IsValueType ? MemberBinding.Unknown
             : new(member);
     }
 

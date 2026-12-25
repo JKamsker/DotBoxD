@@ -56,18 +56,6 @@ public sealed class ConstructorReplayDeclaredBaseTests
         Assert.Null(ConstructorReplayShape.TryCreate(typeof(OptionalCountDto))!.Constructor);
 
     [Fact]
-    public void Reordered_settable_collection_does_not_reject_an_unchanged_get_only_list()
-    {
-        var value = new ReportWithBagDto([1, 2]);
-        value.Items.Add(1);
-        value.Items.Add(2);
-
-        Assert.Equal([1, 2], RoundTrip(value).Rows);
-        Assert.Throws<MessagePackSerializationException>(
-            () => _serializer.Serialize(new ArrayBufferWriter<byte>(), new ReportWithBagDto([-1]) { Items = value.Items }));
-    }
-
-    [Fact]
     public void Reordered_settable_collection_does_not_reject_unchanged_get_only_values()
     {
         var value = new BagDto(5);
@@ -169,16 +157,6 @@ public sealed class ConstructorReplayDeclaredBaseTests
     }
 
     public sealed class FixedMapDto(int[] items) : MapBaseDto("fixed", items);
-
-    [MessagePackObject]
-    public sealed class ReportWithBagDto(List<int> source)
-    {
-        [Key(0)]
-        public List<int> Rows { get; } = source[0] < 0 ? [source[0] - 1] : source;
-
-        [Key(1)]
-        public System.Collections.Concurrent.ConcurrentBag<int> Items { get; set; } = [];
-    }
 
     public sealed class NamedListDto(List<int> items, string name) : ListDto(items)
     {

@@ -66,6 +66,61 @@ public sealed class ConstructorReplayFallbackTests
         Assert.Contains(nameof(NonvisibleDto), exception.Message);
     }
 
+    [Fact]
+    public void Changed_value_under_a_settable_member_fails_closed()
+    {
+        Assert.Throws<MessagePackSerializationException>(() => new MessagePackRpcSerializer().Serialize(
+            new ArrayBufferWriter<byte>(),
+            new OrderDto(["a"]) { Lines = [new LineDto(5)] }));
+        Assert.Throws<MessagePackSerializationException>(() => new MessagePackRpcSerializer().Serialize(
+            new ArrayBufferWriter<byte>(),
+            new WidenedOrderDto(1) { Lines = [new LineDto(5)] }));
+    }
+
+    [Fact]
+    public void Constructor_that_boxes_its_argument_is_predicted()
+    {
+        Assert.NotNull(ConstructorReplayShape.TryCreate(typeof(BoxedIdDto))!.Constructor);
+        Assert.Equal(3, RoundTrip(new BoxedIdDto(3)).Id);
+    }
+
+    private static T RoundTrip<T>(T value)
+    {
+        var serializer = new MessagePackRpcSerializer();
+        var writer = new ArrayBufferWriter<byte>();
+        serializer.Serialize(writer, value);
+        return serializer.Deserialize<T>(writer.WrittenMemory);
+    }
+
+    public sealed class OrderDto(IReadOnlyList<string> tags)
+    {
+        public IReadOnlyList<string> Tags { get; } = tags;
+
+        public List<LineDto> Lines { get; set; } = [];
+    }
+
+    [MessagePackObject]
+    public sealed class WidenedOrderDto(long id)
+    {
+        [Key(0)]
+        public int Id { get; } = (int)id;
+
+        [Key(1)]
+        public List<LineDto> Lines { get; set; } = [];
+    }
+
+    [MessagePackObject]
+    public sealed class LineDto(int cents)
+    {
+        [Key(0)]
+        public int Cents { get; } = cents * 100;
+    }
+
+    public sealed class BoxedIdDto(IComparable id)
+    {
+        public int Id { get; } = (int)id;
+    }
+
     public class ComplexStableBaseDto
     {
         public ComplexStableBaseDto(int[] values) => Values = values;

@@ -51,7 +51,7 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var serialized = new ArrayBufferWriter<byte>();
         MessagePackSerializer.Serialize(serialized, value, options);
-        ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType);
+        ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType, isPredicted);
         if (directCheck is not null)
         {
             CountDisagreement();
@@ -81,7 +81,8 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         object value,
         ArrayBufferWriter<byte> serialized,
         MessagePackSerializerOptions options,
-        bool dispatchesToRuntimeType)
+        bool dispatchesToRuntimeType,
+        bool isPredicted)
     {
         var codec = RuntimeTypeCodec.For(type);
         if (dispatchesToRuntimeType)
@@ -100,15 +101,35 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var replayedSerialized = new ArrayBufferWriter<byte>();
         codec.Serialize(replayedSerialized, replayed, options);
+        // A predicted type only gets here when a bound value has to be compared by its wire bytes.
         if (!serialized.WrittenSpan.SequenceEqual(replayedSerialized.WrittenSpan) &&
-                !KeepsGetOnlyValues(value, replayed, options) ||
+                (isPredicted ||
+                    !IsReordered(serialized.WrittenSpan, replayedSerialized.WrittenSpan) ||
+                    !KeepsGetOnlyValues(value, replayed, options)) ||
             replayed is not null && shape.CollidingProperties.Length != 0 && LosesCollidingProperty(value, replayed))
         {
             ConstructorReplayGuard.ThrowChangingValues(type);
         }
     }
 
-    // Settable members may legitimately come back in another form, such as a reordered set.
+    // An unordered collection in a settable member may come back in another order, with the same bytes.
+    private static bool IsReordered(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
+    {
+        if (left.Length != right.Length)
+        {
+            return false;
+        }
+
+        var counts = new int[256];
+        for (var i = 0; i < left.Length; i++)
+        {
+            counts[left[i]]++;
+            counts[right[i]]--;
+        }
+
+        return Array.TrueForAll(counts, static count => count == 0);
+    }
+
     private bool KeepsGetOnlyValues(object value, object? replayed, MessagePackSerializerOptions options) =>
         replayed is not null &&
         (_getOnlyValues ??= ConstructorReplayGetOnlyValues.Create(type)).AreUnchanged(value, replayed, options);
