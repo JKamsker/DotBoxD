@@ -164,7 +164,8 @@ internal sealed class ConstructorReplayMembers
         derived is PropertyInfo property && overridden is PropertyInfo baseProperty &&
         property.Name == baseProperty.Name &&
         property.PropertyType == baseProperty.PropertyType &&
-        property.GetGetMethod() is { } getter && getter.GetBaseDefinition() != getter &&
+        property.GetGetMethod() is { } getter && baseProperty.GetGetMethod() is { } baseGetter &&
+        getter.GetBaseDefinition() == baseGetter.GetBaseDefinition() &&
         !HasSerializationAttribute(derived) && !HasSerializationAttribute(overridden) &&
         HaveSameKey(property.GetCustomAttribute<KeyAttribute>(true), baseProperty.GetCustomAttribute<KeyAttribute>(true));
 

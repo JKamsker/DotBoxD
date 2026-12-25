@@ -81,6 +81,12 @@ internal sealed class ConstructorReplayDecision
     /// </summary>
     public bool PreservesArguments(PropertyInfo[] properties, MessagePackSerializerOptions options)
     {
+        if (_resolver is null)
+        {
+            // This instance is shared by every type, so it must not remember an answer.
+            return false;
+        }
+
         var known = Volatile.Read(ref _preservesArguments);
         if (known == 0)
         {

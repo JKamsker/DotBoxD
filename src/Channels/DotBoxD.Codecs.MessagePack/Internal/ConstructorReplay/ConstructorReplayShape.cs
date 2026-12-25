@@ -19,6 +19,7 @@ internal sealed class ConstructorReplayShape
         bool bindsByPosition,
         bool bindsEveryMember,
         bool hasPrivateState,
+        bool writesEveryMember,
         Type lastMemberOwner,
         PropertyInfo[] collidingProperties)
     {
@@ -29,6 +30,7 @@ internal sealed class ConstructorReplayShape
         BindsByPosition = bindsByPosition;
         BindsEveryMember = bindsEveryMember;
         HasPrivateState = hasPrivateState;
+        WritesEveryMember = writesEveryMember;
         LastMemberOwner = lastMemberOwner;
         CollidingProperties = collidingProperties;
     }
@@ -52,6 +54,9 @@ internal sealed class ConstructorReplayShape
 
     /// <summary>True when a formatter with private access could see more than this prediction covers.</summary>
     public bool HasPrivateState { get; }
+
+    /// <summary>False when the formatter leaves a public member off the wire because nothing could restore it.</summary>
+    public bool WritesEveryMember { get; }
 
     /// <summary>The most derived type that adds a serialized member.</summary>
     public Type LastMemberOwner { get; }
@@ -77,7 +82,7 @@ internal sealed class ConstructorReplayShape
             !TryPredictConstructor(type, members, out var constructor, out var bound) ||
             LosesKeyedMember(type, members, bound))
         {
-            return new(null, [], [], false, false, false, true, type, GetCollidingProperties(type));
+            return new(null, [], [], false, false, false, true, false, type, GetCollidingProperties(type));
         }
 
         var properties = bound.OfType<PropertyInfo>().ToArray();
@@ -98,6 +103,7 @@ internal sealed class ConstructorReplayShape
             !bindsField && members.All.All(member =>
                 bound.Contains(member) || !members.IsContract && !IsWritable(member)),
             hasPrivateState,
+            members.IsContract || members.All.All(member => bound.Contains(member) || IsWritable(member)),
             members.All.Select(static member => member.DeclaringType!)
                 .Aggregate(typeof(object), static (last, owner) => last.IsAssignableFrom(owner) ? owner : last),
             []);

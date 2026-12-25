@@ -34,6 +34,8 @@ public static class AotConstructorReplaySmoke
         {
             serializer.Serialize(writer, asBase);
             writer.Clear();
+            serializer.Serialize(writer, value);
+            writer.Clear();
         }
 
         serializer.Serialize(writer, value);
@@ -45,7 +47,8 @@ public static class AotConstructorReplaySmoke
             serializer,
             writer,
             new ReplayDerivedDto(42, changesValue: true),
-            initialBytes);
+            initialBytes) &&
+            FailsWithoutWriting(serializer, writer, new ReplayCollectionDto([]), initialBytes);
         return exactRoundTrip.Id == value.Id && changingValueFailed && RunFormatterReplay(serializer);
     }
 
@@ -71,10 +74,10 @@ public static class AotConstructorReplaySmoke
         return serializer.Deserialize<IReplayContract>(writer.WrittenMemory) is ReplayCollectionDto { Values.Length: 3 };
     }
 
-    private static bool FailsWithoutWriting(
+    private static bool FailsWithoutWriting<T>(
         MessagePackRpcSerializer serializer,
         ArrayBufferWriter<byte> writer,
-        ReplayDerivedDto value,
+        T value,
         byte[] initialBytes)
     {
         try
@@ -84,7 +87,7 @@ public static class AotConstructorReplaySmoke
         }
         catch (MessagePackSerializationException exception)
         {
-            return exception.Message.Contains(nameof(ReplayDerivedDto), StringComparison.Ordinal) &&
+            return exception.Message.Contains(typeof(T).Name, StringComparison.Ordinal) &&
                 writer.WrittenSpan.SequenceEqual(initialBytes);
         }
     }
@@ -121,6 +124,7 @@ public static class AotConstructorReplaySmoke
     public sealed class ReplayCollectionDto(int[] values) : IReplayContract
     {
         [Key(0)]
-        public int[] Values { get; } = values;
+        // An empty array never settles, so sending one has to fail.
+        public int[] Values { get; } = values.Length < 3 ? [.. values, 0] : values;
     }
 }

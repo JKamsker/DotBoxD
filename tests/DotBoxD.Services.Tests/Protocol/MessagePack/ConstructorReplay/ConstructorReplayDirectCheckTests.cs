@@ -22,6 +22,8 @@ public sealed class ConstructorReplayDirectCheckTests
         Assert.True(ConstructorReplayTestSupport.HasDirectCheck<CollectionsDto>());
         Assert.Equal(expected, writer.WrittenSpan.ToArray());
         Assert.Equal(constructorCalls + 1, CollectionsDto.ConstructorCalls);
+        writer.Clear();
+        AssertSkipsRoundTrip(serializer, writer, value);
     }
 
     [Fact]
@@ -35,6 +37,63 @@ public sealed class ConstructorReplayDirectCheckTests
         serializer.Serialize(new ArrayBufferWriter<byte>(), new CollectionsDto(null!, null!, null!, null, default));
 
         Assert.Equal(calls + 4, CollectionsDto.ConstructorCalls);
+        AssertSkipsRoundTrip(
+            serializer,
+            new ArrayBufferWriter<byte>(),
+            new CollectionsDto(null!, [], null!, null, default));
+    }
+
+    [Fact]
+    public void Direct_check_that_keeps_declining_valid_values_is_retired()
+    {
+        var serializer = new MessagePackRpcSerializer();
+        var value = new AlternatingDto([1]);
+        var writer = Warm(serializer, value);
+        AlternatingDto.Calls = 0;
+        AlternatingDto.FailsEveryOtherCall = true;
+
+        for (var i = 0; i < 16; i++)
+        {
+            Assert.True(ConstructorReplayTestSupport.HasDirectCheck<AlternatingDto>());
+            writer.Clear();
+            serializer.Serialize(writer, value);
+            Assert.NotEqual(0, writer.WrittenCount);
+        }
+
+        Assert.False(ConstructorReplayTestSupport.HasDirectCheck<AlternatingDto>());
+    }
+
+    // A round trip needs at least two writers of 256 bytes each.
+    private static void AssertSkipsRoundTrip<T>(
+        MessagePackRpcSerializer serializer,
+        ArrayBufferWriter<byte> writer,
+        T value)
+    {
+        serializer.Serialize(writer, value);
+        writer.Clear();
+        Assert.InRange(
+            ConstructorReplayTestSupport.MeasureAllocated(serializer, writer, value),
+            0,
+            500L * ConstructorReplayTestSupport.AllocationIterations);
+    }
+
+    public sealed class AlternatingDto
+    {
+        public AlternatingDto(int[] values)
+        {
+            if (FailsEveryOtherCall && (++Calls & 1) == 1)
+            {
+                throw new InvalidOperationException("Only the direct check sees this.");
+            }
+
+            Values = values;
+        }
+
+        public static bool FailsEveryOtherCall { get; set; }
+
+        public static int Calls { get; set; }
+
+        public int[] Values { get; }
     }
 
     [Fact]
@@ -164,7 +223,7 @@ public sealed class ConstructorReplayDirectCheckTests
 
         public DateTime At { get; } = at.Kind switch
         {
-            // Never settles, so every replay changes the kind but not the ticks.
+            // Replaying a local or unspecified date changes its kind but not its ticks.
             DateTimeKind.Local => new DateTime(at.Ticks, DateTimeKind.Unspecified),
             DateTimeKind.Unspecified => new DateTime(at.Ticks, DateTimeKind.Utc),
             _ => at,

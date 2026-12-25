@@ -76,7 +76,8 @@ internal sealed class ConstructorReplayGuard
     private bool CoversDeclaredBase(Type declaredType, ConstructorReplayDecision decision) =>
         _shape!.Constructor is not null &&
         !_shape.BindsByPosition &&
-        (!_shape.RequiresFormatter || _shape.LastMemberOwner.IsAssignableFrom(declaredType)) &&
+        (!_shape.RequiresFormatter ||
+            _shape.WritesEveryMember && _shape.LastMemberOwner.IsAssignableFrom(declaredType)) &&
         !(decision.AllowsPrivate && _shape.HasPrivateState);
 
     /// <summary>Returns false when the value is valid but still has to be written by the caller.</summary>

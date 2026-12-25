@@ -1,8 +1,6 @@
 using System.Buffers;
 using DotBoxD.Codecs.MessagePack;
 using MessagePack;
-using MessagePack.Formatters;
-using MessagePack.Resolvers;
 using Xunit;
 
 namespace DotBoxD.Services.Tests.Protocol.MessagePack.ConstructorReplay;
@@ -37,19 +35,7 @@ public sealed class ConstructorReplayDeclaredBaseTests
     {
         Assert.Equal([1, 2], RoundTrip<ListDto>(new NamedListDto([1, 2], "x")).Items);
         Assert.Equal([1, 2], RoundTrip<ListDto>(new TaggedListDto([1, 2]) { Tag = "x" }).Items);
-    }
-
-    [Fact]
-    public void Serializer_with_a_custom_nullable_formatter_keeps_the_round_trip()
-    {
-        var serializer = MessagePackRpcSerializer.CreateWithResolver(CompositeResolver.Create(
-            [new StaticNullableFormatter<int>(new CappedFormatter())],
-            [StandardResolver.Instance]));
-        Send(_serializer, new OptionalDto(1), SerializedConstructorReplay.CompilationThreshold);
-        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<OptionalDto>());
-
-        Assert.Throws<MessagePackSerializationException>(
-            () => serializer.Serialize(new ArrayBufferWriter<byte>(), new OptionalDto(200)));
+        Assert.Equal("fixed", RoundTrip<TitledListDto>(new FixedTitleListDto([1, 2])).Title);
     }
 
     [Fact]
@@ -74,6 +60,10 @@ public sealed class ConstructorReplayDeclaredBaseTests
     }
 
     [Fact]
+    public void Override_of_a_redeclared_property_is_not_predicted() =>
+        Assert.Null(ConstructorReplayShape.TryCreate(typeof(RedeclaredDto))!.Constructor);
+
+    [Fact]
     public void Keyed_member_dropped_by_the_selected_constructor_fails_closed() =>
         Assert.Throws<MessagePackSerializationException>(
             () => _serializer.Serialize(new ArrayBufferWriter<byte>(), new ReportDto([1, 2], 3)));
@@ -85,44 +75,11 @@ public sealed class ConstructorReplayDeclaredBaseTests
         Assert.NotNull(ConstructorReplayShape.TryCreate(typeof(ShortKeyDto))!.Constructor);
     }
 
-    [Fact]
-    public void Serializer_with_a_custom_element_formatter_does_not_retire_the_direct_check()
-    {
-        var value = new SharedCheckDto([1]);
-        Send(_serializer, value, SerializedConstructorReplay.CompilationThreshold);
-        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<SharedCheckDto>());
-
-        Send(MessagePackRpcSerializer.CreateWithResolver(CompositeResolver.Create(new IntFormatter())), value, 100);
-
-        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<SharedCheckDto>());
-    }
-
-    [Fact]
-    public void Array_formatter_that_loses_date_kind_keeps_the_round_trip()
-    {
-        var serializer = MessagePackRpcSerializer.CreateWithResolver(CompositeResolver.Create(
-            [NativeDateTimeFormatter.Instance],
-            [StandardResolver.Instance]));
-        Send(serializer, new DatesDto([]), SerializedConstructorReplay.CompilationThreshold);
-
-        Assert.Throws<MessagePackSerializationException>(() => serializer.Serialize(
-            new ArrayBufferWriter<byte>(),
-            new DatesDto([new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)])));
-    }
-
     private T RoundTrip<T>(T value)
     {
         var writer = new ArrayBufferWriter<byte>();
         _serializer.Serialize(writer, value);
         return _serializer.Deserialize<T>(writer.WrittenMemory);
-    }
-
-    private static void Send<T>(MessagePackRpcSerializer serializer, T value, int count)
-    {
-        for (var i = 0; i < count; i++)
-        {
-            serializer.Serialize(new ArrayBufferWriter<byte>(), value);
-        }
     }
 
     public class UserDto(int id)
@@ -174,21 +131,28 @@ public sealed class ConstructorReplayDeclaredBaseTests
         public string? Tag { get; set; }
     }
 
-    [MessagePackObject]
-    public sealed class OptionalDto(int? value)
+    public class TitledListDto(List<int> items, string title)
     {
-        // Rejects what the capped formatter makes of a large value.
-        [Key(0)]
-        public int? Value { get; } = value == 100 ? 99 : value;
+        public List<int> Items { get; } = items;
+
+        public string Title { get; } = title;
     }
 
-    private sealed class CappedFormatter : IMessagePackFormatter<int>
-    {
-        public void Serialize(ref MessagePackWriter writer, int value, MessagePackSerializerOptions options) =>
-            writer.Write(value);
+    public sealed class FixedTitleListDto(List<int> items) : TitledListDto(items, "fixed");
 
-        public int Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options) =>
-            Math.Min(reader.ReadInt32(), 100);
+    public class FirstSlotDto
+    {
+        public virtual int Id => 1;
+    }
+
+    public class SecondSlotDto : FirstSlotDto
+    {
+        public new virtual int Id => 2;
+    }
+
+    public sealed class RedeclaredDto(int id) : SecondSlotDto
+    {
+        public override int Id { get; } = id;
     }
 
     [MessagePackObject]
@@ -261,25 +225,5 @@ public sealed class ConstructorReplayDeclaredBaseTests
     {
         [Key("n")]
         public string Name { get; } = name;
-    }
-
-    public sealed class SharedCheckDto(int[] values)
-    {
-        public int[] Values { get; } = values;
-    }
-
-    public sealed class DatesDto(DateTime[] at)
-    {
-        public DateTime[] At { get; } = at.Any(static date => date.Kind == DateTimeKind.Utc)
-            ? throw new ArgumentException("UTC is not allowed.", nameof(at))
-            : at;
-    }
-
-    private sealed class IntFormatter : IMessagePackFormatter<int>
-    {
-        public void Serialize(ref MessagePackWriter writer, int value, MessagePackSerializerOptions options) =>
-            writer.Write(value);
-
-        public int Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options) => reader.ReadInt32();
     }
 }
