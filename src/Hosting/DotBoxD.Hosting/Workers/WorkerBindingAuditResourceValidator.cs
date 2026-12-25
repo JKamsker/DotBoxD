@@ -8,7 +8,7 @@ internal static class WorkerBindingAuditResourceValidator
         ExecutionPlan plan,
         SandboxAuditEvent auditEvent,
         BindingSignature binding,
-        DateTimeOffset grantClock,
+        RunGrantWindow grantWindow,
         bool allowInProcessEvidence = false)
     {
         if (!auditEvent.Success ||
@@ -26,8 +26,11 @@ internal static class WorkerBindingAuditResourceValidator
             return allowInProcessEvidence || !IsHostServiceAudit(auditEvent);
         }
 
-        return plan.Policy.TryGetGrant(binding.RequiredCapability, grantClock, out var grant) &&
-               descriptor.AuditResourceValidator(grant, auditEvent);
+        return grantWindow.AnyGrantMatches(
+            plan.Policy,
+            binding.RequiredCapability,
+            (descriptor.AuditResourceValidator, auditEvent),
+            static (grant, state) => state.AuditResourceValidator(grant, state.auditEvent));
     }
 
     private static bool IsHostServiceAudit(SandboxAuditEvent auditEvent)

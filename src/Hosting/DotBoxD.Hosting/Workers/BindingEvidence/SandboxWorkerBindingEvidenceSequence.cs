@@ -66,9 +66,12 @@ internal struct SandboxWorkerBindingEvidenceSequence
             return SandboxWorkerBindingEvidenceRelationship.TerminalFailureAfterSuccess;
         }
 
-        return _terminalFailureCode == SandboxErrorCode.QuotaExceeded
-            ? SandboxWorkerBindingEvidenceRelationship.TerminalQuotaFailure
-            : SandboxWorkerBindingEvidenceRelationship.Ordinary;
+        return _terminalFailureCode switch
+        {
+            SandboxErrorCode.QuotaExceeded => SandboxWorkerBindingEvidenceRelationship.TerminalQuotaFailure,
+            SandboxErrorCode.PermissionDenied => SandboxWorkerBindingEvidenceRelationship.TerminalDenial,
+            _ => SandboxWorkerBindingEvidenceRelationship.Ordinary
+        };
     }
 
     private bool MatchesTerminalFailure(SandboxAuditEvent auditEvent)
@@ -87,5 +90,8 @@ internal enum SandboxWorkerBindingEvidenceRelationship
 {
     Ordinary,
     TerminalQuotaFailure,
+
+    /// <summary>Admission denied the call before it was charged, or the binding denied it afterwards.</summary>
+    TerminalDenial,
     TerminalFailureAfterSuccess
 }

@@ -13,12 +13,13 @@ internal static class InterpreterResultAuditValidator
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        RunGrantWindow grantWindow,
         out SandboxExecutionResult validationResult,
         out IReadOnlyList<SandboxAuditEvent> sanitizedAuditEvents)
     {
         validationResult = null!;
         sanitizedAuditEvents = [];
-        if (!TryGetCanonicalSummary(plan, entrypoint, options, result, out var summary))
+        if (!TryGetCanonicalSummary(plan, entrypoint, options, result, grantWindow, out var summary))
         {
             return false;
         }
@@ -28,7 +29,8 @@ internal static class InterpreterResultAuditValidator
             entrypoint,
             options,
             result,
-            summary);
+            summary,
+            grantWindow);
         return sanitizer.TrySanitize(out validationResult, out sanitizedAuditEvents);
     }
 
@@ -37,6 +39,7 @@ internal static class InterpreterResultAuditValidator
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        RunGrantWindow grantWindow,
         out SandboxAuditEvent summary)
     {
         var summaries = result.AuditEvents
@@ -47,7 +50,7 @@ internal static class InterpreterResultAuditValidator
                     entrypoint,
                     options,
                     auditEvent,
-                    plan.Policy.GrantClock))
+                    grantWindow))
             .ToArray();
         if (summaries.Length != 1)
         {

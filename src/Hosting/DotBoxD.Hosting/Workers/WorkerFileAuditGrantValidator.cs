@@ -15,7 +15,7 @@ internal static class WorkerFileAuditGrantValidator
     private const string WriteDispositionField = "writeDisposition";
     private const string RedactedSegment = "[redacted]";
 
-    public static bool Matches(ExecutionPlan plan, SandboxAuditEvent auditEvent, DateTimeOffset grantClock)
+    public static bool Matches(ExecutionPlan plan, SandboxAuditEvent auditEvent, RunGrantWindow grantWindow)
     {
         if (auditEvent.CapabilityId is not FileRead and not FileWrite)
         {
@@ -27,12 +27,14 @@ internal static class WorkerFileAuditGrantValidator
             return true;
         }
 
-        return plan.Policy.TryGetGrant(auditEvent.CapabilityId, grantClock, out var grant) &&
-            grant.Parameters.TryGetValue("root", out var root) &&
-            !string.IsNullOrWhiteSpace(root) &&
-            ResourceMatches(auditEvent) &&
-            GrantLimitsMatch(grant, auditEvent);
+        return ResourceMatches(auditEvent) &&
+            grantWindow.AnyGrantMatches(plan.Policy, auditEvent.CapabilityId, auditEvent, GrantMatches);
     }
+
+    private static bool GrantMatches(CapabilityGrant grant, SandboxAuditEvent auditEvent)
+        => grant.Parameters.TryGetValue("root", out var root) &&
+           !string.IsNullOrWhiteSpace(root) &&
+           GrantLimitsMatch(grant, auditEvent);
 
     private static bool ResourceMatches(SandboxAuditEvent auditEvent)
     {

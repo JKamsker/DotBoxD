@@ -401,6 +401,13 @@ Services, Kernels, and Pushdown.
   value had the wrong type, now keeps its error code and audit trail. Before, only quota, timeout and cancellation
   errors did, and the run reported `HostFailure` without either for the others. A parent host on an older version still
   reports `HostFailure` for such a result from a newer worker, so update the parent host first.
+- **Audit trails of interpreted runs:** the check on an interpreted run's result no longer replaces the result and its
+  audit trail with a bare `HostFailure` when a redacted plugin message is longer than the original, a grant is denied
+  in the middle of the run, the host-call budget refuses a call, or a grant expires between a call and the end of the
+  run. The check on worker results changes in the same way, except that a worker result that reports a denied capability
+  is still refused. When an interpreted run's error text looks like it holds a secret, for example because the binding id
+  contains `token`, or is over 1,024 characters, the run keeps its error code and audit trail and only the text is
+  withheld.
 
 ---
 

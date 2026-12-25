@@ -17,6 +17,7 @@ internal static class InterpreterExecutionBoundary
         SandboxExecutionOptions options,
         CancellationToken cancellationToken)
     {
+        var dispatchedAt = plan.Policy.BindingGrantClock;
         try
         {
             var result = await interpreter.ExecuteAsync(
@@ -32,6 +33,7 @@ internal static class InterpreterExecutionBoundary
                     entrypoint,
                     options,
                     result,
+                    RunGrantWindow.Since(dispatchedAt, plan.Policy),
                     out var validatedResult))
             {
                 return FailureResult(

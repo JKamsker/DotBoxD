@@ -21,12 +21,12 @@ internal static class WorkerAuditValidator
         ["CacheInvalidated"] = static (plan, entrypoint, _, auditEvent, _) =>
             WorkerCacheInvalidationAuditValidator.Matches(plan, entrypoint, auditEvent),
         ["PolicyDenied"] = static (_, _, _, _, _) => false,
-        [BindingAuditKinds.BindingCall] = static (plan, entrypoint, _, auditEvent, grantClock) =>
-            BindingAuditMatches(plan, entrypoint, auditEvent, grantClock, allowInProcessEvidence: false),
-        [BindingAuditKinds.SandboxLog] = static (plan, entrypoint, _, auditEvent, grantClock) =>
-            BindingAuditMatches(plan, entrypoint, auditEvent, grantClock, allowInProcessEvidence: false),
-        [BindingAuditKinds.PluginMessage] = static (plan, entrypoint, _, auditEvent, grantClock) =>
-            BindingAuditMatches(plan, entrypoint, auditEvent, grantClock, allowInProcessEvidence: false),
+        [BindingAuditKinds.BindingCall] = static (plan, entrypoint, _, auditEvent, grantWindow) =>
+            BindingAuditMatches(plan, entrypoint, auditEvent, grantWindow, allowInProcessEvidence: false),
+        [BindingAuditKinds.SandboxLog] = static (plan, entrypoint, _, auditEvent, grantWindow) =>
+            BindingAuditMatches(plan, entrypoint, auditEvent, grantWindow, allowInProcessEvidence: false),
+        [BindingAuditKinds.PluginMessage] = static (plan, entrypoint, _, auditEvent, grantWindow) =>
+            BindingAuditMatches(plan, entrypoint, auditEvent, grantWindow, allowInProcessEvidence: false),
     };
 
     private delegate bool AuditKindValidator(
@@ -34,14 +34,14 @@ internal static class WorkerAuditValidator
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxAuditEvent auditEvent,
-        DateTimeOffset grantClock);
+        RunGrantWindow grantWindow);
 
     public static bool Matches(
         ExecutionPlan plan,
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxAuditEvent auditEvent,
-        DateTimeOffset grantClock)
+        RunGrantWindow grantWindow)
     {
         if (!CommonEnvelopeMatches(plan, auditEvent))
         {
@@ -49,7 +49,7 @@ internal static class WorkerAuditValidator
         }
 
         return AuditKindValidators.TryGetValue(auditEvent.Kind, out var validate) &&
-            validate(plan, entrypoint, options, auditEvent, grantClock);
+            validate(plan, entrypoint, options, auditEvent, grantWindow);
     }
 
     internal static bool CommonEnvelopeMatches(ExecutionPlan plan, SandboxAuditEvent auditEvent)
@@ -76,13 +76,13 @@ internal static class WorkerAuditValidator
         ExecutionPlan plan,
         string entrypoint,
         SandboxAuditEvent auditEvent,
-        DateTimeOffset grantClock)
+        RunGrantWindow grantWindow)
         => CommonEnvelopeMatches(plan, auditEvent) &&
            BindingAuditMatches(
                plan,
                entrypoint,
                auditEvent,
-               grantClock,
+               grantWindow,
                allowInProcessEvidence: true);
 
     private static bool ResultShapeMatches(SandboxAuditEvent auditEvent)
@@ -126,7 +126,7 @@ internal static class WorkerAuditValidator
         ExecutionPlan plan,
         string entrypoint,
         SandboxAuditEvent auditEvent,
-        DateTimeOffset grantClock,
+        RunGrantWindow grantWindow,
         bool allowInProcessEvidence)
     {
         if (!TryGetAuditedBinding(plan, entrypoint, auditEvent, out var binding))
@@ -144,12 +144,12 @@ internal static class WorkerAuditValidator
                 plan,
                 auditEvent,
                 binding,
-                grantClock,
+                grantWindow,
                 allowInProcessEvidence) &&
             WorkerPluginMessageAuditPolicy.Matches(
                 plan,
                 auditEvent,
-                grantClock,
+                grantWindow,
                 allowInProcessEvidence) &&
             RequiredBindingFieldsMatch(plan, auditEvent);
     }
