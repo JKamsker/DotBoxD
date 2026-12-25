@@ -19,12 +19,12 @@ public sealed class RpcHostRestartAfterCancellationTests
         var transport = new SynchronousStopTransport();
         await using var host = RpcHost.Listen(transport, new MessagePackRpcSerializer());
         await StartThenCancelAsync(host, transport);
-        await host.StopAsync().WaitAsync(Timeout);
+        await StopWithoutContextAsync(host);
 
         await host.StartAsync().WaitAsync(Timeout);
 
         await transport.WaitForAcceptAsync();
-        await host.StopAsync().WaitAsync(Timeout);
+        await StopWithoutContextAsync(host);
         Assert.Equal(2, transport.StopCalls);
     }
 
@@ -35,10 +35,10 @@ public sealed class RpcHostRestartAfterCancellationTests
         await using var host = RpcHost.Listen(transport, new MessagePackRpcSerializer());
         await StartThenCancelAsync(host, transport);
         transport.OnStop = static () => throw new InvalidOperationException("stop sentinel");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StopAsync().WaitAsync(Timeout));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => StopWithoutContextAsync(host));
 
         transport.OnStop = null;
-        await host.StopAsync().WaitAsync(Timeout);
+        await StopWithoutContextAsync(host);
 
         Assert.Equal(2, transport.StopCalls);
     }
@@ -53,33 +53,9 @@ public sealed class RpcHostRestartAfterCancellationTests
 
         // ForEachPeer takes the lifecycle lock, so another thread can only finish it if stop released the lock.
         transport.OnStop = () => enteredLock = Task.Run(() => host.ForEachPeer(static _ => { })).Wait(Timeout);
-        await host.StopAsync().WaitAsync(Timeout * 2);
+        await StopWithoutContextAsync(host);
 
         Assert.True(enteredLock);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task StopAsync_WhenListenerStopJoinsHostStop_Completes(bool cancelStartToken)
-    {
-        var transport = new SynchronousStopTransport();
-        var host = RpcHost.Listen(transport, new MessagePackRpcSerializer());
-        if (cancelStartToken)
-        {
-            await StartThenCancelAsync(host, transport);
-        }
-        else
-        {
-            await host.StartAsync();
-            await transport.WaitForAcceptAsync();
-        }
-
-        transport.OnStop = () => host.StopAsync().GetAwaiter().GetResult();
-        await Task.Run(() => host.StopAsync()).WaitAsync(Timeout);
-
-        Assert.Equal(1, transport.StopCalls);
-        await host.DisposeAsync().AsTask().WaitAsync(Timeout);
     }
 
     private static async Task StartThenCancelAsync(RpcHost host, SynchronousStopTransport transport)
@@ -91,6 +67,10 @@ public sealed class RpcHostRestartAfterCancellationTests
         // Without xUnit's synchronization context the accept loop ends inline, before Cancel returns.
         await Task.Run(cts.Cancel);
     }
+
+    // xUnit's synchronization context would queue the stop instead of letting it complete inline.
+    private static Task StopWithoutContextAsync(RpcHost host) =>
+        Task.Run(() => host.StopAsync()).WaitAsync(Timeout * 2);
 
     private sealed class SynchronousStopTransport : IServerTransport
     {

@@ -23,6 +23,11 @@ public interface IServerTransport : IAsyncDisposable
     /// <summary>
     /// Stops listening for connections.
     /// </summary>
+    /// <remarks>
+    /// The owning <c>RpcHost</c> waits for this call while it stops or is disposed. An implementation must
+    /// not wait here for the host's own <c>StopAsync</c> or <c>DisposeAsync</c>, because both would wait
+    /// for each other.
+    /// </remarks>
     Task StopAsync(CancellationToken ct = default);
 
 }

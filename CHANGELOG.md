@@ -386,6 +386,8 @@ Services, Kernels, and Pushdown.
   Sanctioned public brand entry points are unchanged: `[RpcService]` / `RpcServiceAttribute`,
   `[RpcMethod]` / `RpcMethodAttribute`, `DotBoxDGenerated`, `DotBoxDGeneratedExtensions`,
   `DotBoxDInfo`, `DotBoxDServicesInfo`, and all `DotBoxD.*` assembly/namespace names.
+- **Fixed:** an `RpcHost` whose start token was cancelled can be started again after `StopAsync`, and a stop
+  that failed can be retried. The host also no longer calls the listener while it holds its lifecycle lock.
 
 ---
 
