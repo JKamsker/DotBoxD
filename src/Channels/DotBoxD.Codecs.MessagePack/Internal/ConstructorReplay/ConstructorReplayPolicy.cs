@@ -1,8 +1,6 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using MessagePack;
 using MessagePack.Formatters;
-using MessagePack.Internal;
 
 namespace DotBoxD.Codecs.MessagePack;
 
@@ -12,55 +10,46 @@ namespace DotBoxD.Codecs.MessagePack;
 /// </summary>
 internal static class ConstructorReplayPolicy
 {
-    private const string DynamicResolverPrefix = "MessagePack.Resolvers.Dynamic";
-
-    // Formatter types can belong to an unloadable plugin, so never hold them strongly.
-    private static readonly ConditionalWeakTable<Type, Classification> Classifications = new();
-
-    public static bool InfersConstructor<T>(
+    /// <summary>
+    /// Finds the formatter that writes the runtime type. A dispatching declared formatter, such as a union,
+    /// hands the value to it. Any other formatter writes the value itself as the declared type.
+    /// </summary>
+    public static ConstructorReplayDecision Resolve<T>(
         Type runtimeType,
         MessagePackSerializerOptions options,
         out bool dispatchesToRuntimeType)
     {
         var decision = GetDecision<T>(options);
         dispatchesToRuntimeType = decision.Dispatches && runtimeType != typeof(T);
-        if (!dispatchesToRuntimeType)
-        {
-            return decision.Infers;
-        }
-
-        var runtimeFormatter = RuntimeTypeCodec.For(runtimeType).TryGetFormatter(options);
-        return runtimeFormatter is null || Classify(runtimeFormatter).Infers;
+        return dispatchesToRuntimeType
+            ? RuntimeTypeCodec.For(runtimeType).GetDecision(options)
+            : decision;
     }
 
-    private static Decision GetDecision<T>(MessagePackSerializerOptions options)
+    public static ConstructorReplayDecision GetDecision<T>(MessagePackSerializerOptions options)
     {
         var resolver = options.Resolver;
-        var cached = Volatile.Read(ref DeclaredType<T>.Decision);
-        IFormatterResolver? cachedResolver = null;
-        if (cached?.Resolver.TryGetTarget(out cachedResolver) == true && ReferenceEquals(cachedResolver, resolver))
+        var recent = Volatile.Read(ref DeclaredType<T>.Recent);
+        if (recent is not null && recent.IsFor(resolver))
         {
-            return cached;
+            return recent;
         }
 
-        var formatter = TryGetFormatter<T>(options);
-        if (formatter is null)
+        if (!DeclaredType<T>.Decisions.TryGetValue(resolver, out var decision))
         {
-            // Serialization is about to fail anyway. Keep the more specific replay error.
-            return Decision.Unresolved;
+            var formatter = TryGetFormatter<T>(options);
+            if (formatter is null)
+            {
+                // Serialization is about to fail anyway. Keep the more specific replay error.
+                return ConstructorReplayDecision.Unresolved;
+            }
+
+            decision = DeclaredType<T>.Decisions.GetValue(
+                resolver,
+                key => ConstructorReplayDecision.Create<T>(key, formatter));
         }
 
-        var infers = Classify(formatter).Infers;
-        var decision = new Decision(
-            resolver,
-            infers,
-            formatter is TypelessFormatter || infers && typeof(T).IsDefined(typeof(UnionAttribute), false));
-        if (cachedResolver is null)
-        {
-            // Keep the first live resolver, so serializers that alternate do not evict each other.
-            Volatile.Write(ref DeclaredType<T>.Decision, decision);
-        }
-
+        Volatile.Write(ref DeclaredType<T>.Recent, decision);
         return decision;
     }
 
@@ -70,69 +59,17 @@ internal static class ConstructorReplayPolicy
         {
             return options.Resolver.GetFormatter<T>();
         }
-        catch (Exception ex) when (ex is MessagePackSerializationException or TypeInitializationException)
+        catch (Exception ex) when (!ConstructorReplayValidatorCompiler.IsFatal(ex))
         {
+            // The real serialization call reports resolver failures the usual way.
             return null;
         }
     }
 
-    private static Classification Classify(object formatter) =>
-        Classifications.GetValue(formatter.GetType(), static type => new Classification(Infers(type)));
-
-    private static bool Infers(Type formatterType)
-    {
-        if (formatterType == typeof(RpcObjectFormatter))
-        {
-            return true;
-        }
-
-        var assembly = formatterType.Assembly;
-        return assembly.IsDynamic
-            ? assembly.GetName().Name?.StartsWith(DynamicResolverPrefix, StringComparison.Ordinal) == true
-            : IsSourceGenerated(formatterType, assembly);
-    }
-
-    private static bool IsSourceGenerated(Type formatterType, Assembly assembly)
-    {
-        var resolverType = assembly.GetCustomAttribute<GeneratedAssemblyMessagePackResolverAttribute>()?.ResolverType;
-        if (resolverType is null)
-        {
-            return false;
-        }
-
-        for (var outer = formatterType.DeclaringType; outer is not null; outer = outer.DeclaringType)
-        {
-            // MessagePack nests generated formatters in its resolver, or in the contract itself when
-            // they need private access.
-            if (outer == resolverType || outer.IsDefined(typeof(MessagePackObjectAttribute), false) &&
-                !outer.IsDefined(typeof(MessagePackFormatterAttribute), false))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static class DeclaredType<T>
     {
-        public static Decision? Decision;
-    }
-
-    // Holds the resolver weakly, because it can belong to an unloadable plugin.
-    private sealed class Decision(IFormatterResolver? resolver, bool infers, bool dispatches)
-    {
-        public static readonly Decision Unresolved = new(null, infers: true, dispatches: false);
-
-        public WeakReference<IFormatterResolver> Resolver { get; } = new(resolver!);
-
-        public bool Infers { get; } = infers;
-
-        public bool Dispatches { get; } = dispatches;
-    }
-
-    private sealed class Classification(bool infers)
-    {
-        public bool Infers { get; } = infers;
+        // Resolvers can belong to an unloadable plugin, so neither cache holds them strongly.
+        public static readonly ConditionalWeakTable<IFormatterResolver, ConstructorReplayDecision> Decisions = new();
+        public static ConstructorReplayDecision? Recent;
     }
 }

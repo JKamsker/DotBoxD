@@ -1,10 +1,13 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using MessagePack;
 
 namespace DotBoxD.Codecs.MessagePack;
 
 /// <summary>
-/// The constructor MessagePack's object formatters call for a type, and the members that feed it.
+/// Predicts which constructor MessagePack's object formatters call for a type. The dynamic, private-access
+/// and source-generated formatters choose differently, so a prediction is only used when they all agree.
+/// Everything else is left to a round trip through the effective formatter.
 /// </summary>
 internal sealed class ConstructorReplayShape
 {
@@ -13,16 +16,20 @@ internal sealed class ConstructorReplayShape
         PropertyInfo[] parameterProperties,
         PropertyInfo[] boundProperties,
         bool requiresFormatter,
-        bool bindsEveryMember)
+        bool bindsEveryMember,
+        bool hasPrivateState,
+        PropertyInfo[] collidingProperties)
     {
         Constructor = constructor;
         ParameterProperties = parameterProperties;
         BoundProperties = boundProperties;
         RequiresFormatter = requiresFormatter;
         BindsEveryMember = bindsEveryMember;
+        HasPrivateState = hasPrivateState;
+        CollidingProperties = collidingProperties;
     }
 
-    /// <summary>Null when members differ only by case, so no binding can be trusted.</summary>
+    /// <summary>Null when the constructor cannot be predicted.</summary>
     public ConstructorInfo? Constructor { get; }
 
     public PropertyInfo[] ParameterProperties { get; }
@@ -30,31 +37,41 @@ internal sealed class ConstructorReplayShape
     /// <summary>The constructor-bound properties that have no setter to restore a changed value.</summary>
     public PropertyInfo[] BoundProperties { get; }
 
-    /// <summary>True when only a formatter round trip can compare the values.</summary>
+    /// <summary>True when values need more than typed equality to compare.</summary>
     public bool RequiresFormatter { get; }
 
     /// <summary>True when every serialized member is a constructor argument.</summary>
     public bool BindsEveryMember { get; }
 
-    /// <summary>Returns null when construction cannot change a get-only value.</summary>
+    /// <summary>True when a formatter with private access could see more than this prediction covers.</summary>
+    public bool HasPrivateState { get; }
+
+    /// <summary>
+    /// Properties whose names differ only by case. MessagePack binds one of them and can silently omit the
+    /// others from the wire, where a round trip cannot notice.
+    /// </summary>
+    public PropertyInfo[] CollidingProperties { get; }
+
+    /// <summary>Returns null when no formatter can change a get-only value.</summary>
     public static ConstructorReplayShape? TryCreate(Type type)
     {
         if (!type.IsClass || type == typeof(string) ||
-            !type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(IsGetOnly) ||
-            ConstructorReplayMembers.TryCreate(type) is not { } members ||
-            !TrySelectConstructor(type, members, out var constructor, out var bound, out var isAmbiguous))
+            !type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(property => IsGetOnly(type, property)))
         {
             return null;
         }
 
-        if (isAmbiguous)
+        var hasPrivateState = DetectPrivateState(type);
+        if (hasPrivateState && type.GetCustomAttributes<MessagePackObjectAttribute>().Any(static contract => contract.AllowPrivate) ||
+            ConstructorReplayMembers.TryCreate(type) is not { } members ||
+            !TryPredictConstructor(type, members, out var constructor, out var bound))
         {
-            return new(null, [], [], requiresFormatter: false, bindsEveryMember: false);
+            return new(null, [], [], false, false, true, GetCollidingProperties(type));
         }
 
         var properties = bound.OfType<PropertyInfo>().ToArray();
-        var boundProperties = properties.Where(IsGetOnly).ToArray();
-        if (boundProperties.Length == 0)
+        var boundProperties = properties.Where(property => IsGetOnly(type, property)).ToArray();
+        if (boundProperties.Length == 0 && !hasPrivateState)
         {
             return null;
         }
@@ -67,49 +84,92 @@ internal sealed class ConstructorReplayShape
             bindsField || boundProperties.Any(static property =>
                 !ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType)),
             !bindsField && members.All.All(member =>
-                bound.Contains(member) || member is PropertyInfo { SetMethod: null } && !IsExplicit(member)));
+                bound.Contains(member) || !members.IsContract && !IsWritable(member)),
+            hasPrivateState,
+            []);
     }
 
-    private static bool TrySelectConstructor(
+    private static PropertyInfo[] GetCollidingProperties(Type type) =>
+        type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(static property => property.GetGetMethod() is not null && property.GetIndexParameters().Length == 0)
+            .GroupBy(static property => property.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(static group => group.Skip(1).Any())
+            .SelectMany(static group => group)
+            .ToArray();
+
+    private static bool TryPredictConstructor(
         Type type,
         ConstructorReplayMembers members,
         out ConstructorInfo constructor,
-        out MemberInfo[] bound,
-        out bool isAmbiguous)
+        out MemberInfo[] bound)
     {
-        const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var allowPrivate = type.GetCustomAttributes<MessagePackObjectAttribute>()
-            .Any(static contract => contract.AllowPrivate);
-        var all = type.GetConstructors(Instance);
+        var all = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         var attributed = all.Where(static candidate =>
             candidate.IsDefined(typeof(SerializationConstructorAttribute), false)).ToArray();
         // An attributed constructor is the only candidate: MessagePack fails instead of trying another.
         IEnumerable<ConstructorInfo> candidates = attributed.Length > 0
             ? attributed
-            : all.Where(candidate => allowPrivate || candidate.IsPublic)
+            : all.Where(static candidate => candidate.IsPublic)
                 .OrderByDescending(static candidate => candidate.GetParameters().Length);
         foreach (var candidate in candidates)
         {
-            if (members.TryBind(candidate.GetParameters(), out bound, out isAmbiguous))
+            var bindings = candidate.GetParameters().Select(members.Bind).ToArray();
+            if (bindings.All(static binding => binding.Member is not null))
             {
                 constructor = candidate;
+                bound = bindings.Select(static binding => binding.Member!).ToArray();
                 return true;
+            }
+
+            if (!bindings.Any(static binding => binding.Member is null && !binding.IsUnknown))
+            {
+                // Some formatters would accept this constructor and others would skip it.
+                break;
             }
         }
 
         constructor = null!;
         bound = [];
-        isAmbiguous = false;
         return false;
     }
 
-    private static bool IsGetOnly(PropertyInfo property) =>
+    // Formatters with private access also use non-public members, accessors and constructors.
+    private static bool DetectPrivateState(Type type)
+    {
+        const BindingFlags NonPublic = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        if (type.GetConstructors(NonPublic).Any(constructor => !IsCopyConstructor(type, constructor)))
+        {
+            return true;
+        }
+
+        for (var level = type; level is not null && level != typeof(object); level = level.BaseType)
+        {
+            if (level.GetFields(NonPublic).Any(static field => !field.IsDefined(typeof(CompilerGeneratedAttribute), false)) ||
+                level.GetProperties(NonPublic).Any(static property => property.Name != "EqualityContract") ||
+                level.GetProperties(NonPublic | BindingFlags.Public).Any(static property =>
+                    property.SetMethod is { IsPublic: false }))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsCopyConstructor(Type type, ConstructorInfo constructor)
+    {
+        var parameters = constructor.GetParameters();
+        return parameters.Length == 1 && parameters[0].ParameterType == type;
+    }
+
+    // Reflection hides a private setter from derived types, so it counts as get-only there.
+    private static bool IsGetOnly(Type type, PropertyInfo property) =>
         property.GetMethod is { IsStatic: false } &&
-        property.SetMethod is null &&
+        (property.SetMethod is null || property.SetMethod.IsPrivate && property.DeclaringType != type) &&
         property.GetIndexParameters().Length == 0;
 
-    // Contractless formatters omit members they cannot write back. Explicit contracts still serialize them.
-    private static bool IsExplicit(MemberInfo member) =>
-        member.IsDefined(typeof(KeyAttribute), true) ||
-        member.IsDefined(typeof(System.Runtime.Serialization.DataMemberAttribute), true);
+    private static bool IsWritable(MemberInfo member) =>
+        member is PropertyInfo property
+            ? property.GetSetMethod() is not null
+            : !((FieldInfo)member).IsInitOnly;
 }

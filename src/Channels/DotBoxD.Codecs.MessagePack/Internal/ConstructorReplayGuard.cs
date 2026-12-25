@@ -11,9 +11,7 @@ internal sealed class ConstructorReplayGuard
     private static readonly ConditionalWeakTable<Type, ConstructorReplayGuard> Guards = new();
     private static readonly ConstructorReplayGuard None = new(null, null);
 
-    private readonly ConstructorInfo? _constructor;
-    private readonly PropertyInfo[] _parameterProperties;
-    private readonly PropertyInfo[] _boundProperties;
+    private readonly ConstructorReplayShape? _shape;
     private readonly SerializedConstructorReplay? _serializedReplay;
     private Func<object, bool>? _validator;
     private int _successfulReplays;
@@ -21,9 +19,7 @@ internal sealed class ConstructorReplayGuard
 
     private ConstructorReplayGuard(ConstructorReplayShape? shape, SerializedConstructorReplay? serializedReplay)
     {
-        _constructor = shape?.Constructor;
-        _parameterProperties = shape?.ParameterProperties ?? [];
-        _boundProperties = shape?.BoundProperties ?? [];
+        _shape = shape;
         _serializedReplay = serializedReplay;
     }
 
@@ -52,24 +48,41 @@ internal sealed class ConstructorReplayGuard
         var guard = runtimeType == declaredType
             ? GetOrAddDeclaredTypeGuard<T>(declaredType)
             : Guards.GetValue(runtimeType, Create);
-        return !ReferenceEquals(guard, None) &&
-            ConstructorReplayPolicy.InfersConstructor<T>(runtimeType, options, out var dispatchesToRuntimeType) &&
-            guard.TrySerializeInferred(writer, value, options, dispatchesToRuntimeType);
+        if (ReferenceEquals(guard, None))
+        {
+            return false;
+        }
+
+        var decision = ConstructorReplayPolicy.Resolve<T>(runtimeType, options, out var dispatchesToRuntimeType);
+        return decision.InfersConstructor &&
+            guard.TrySerializeInferred(writer, value, options, decision, dispatchesToRuntimeType);
     }
 
+    /// <summary>Returns false when the value is valid but still has to be written by the caller.</summary>
     internal bool TrySerializeInferred<T>(
         IBufferWriter<byte> writer,
         T value,
         MessagePackSerializerOptions options,
+        ConstructorReplayDecision decision,
         bool dispatchesToRuntimeType)
     {
-        if (_constructor is null)
+        var shape = _shape!;
+        if (shape.Constructor is null || decision.AllowsPrivate && shape.HasPrivateState)
         {
-            ThrowChangingValues(value!.GetType());
+            // Only the effective formatter knows how it rebuilds this type.
+            _serializedReplay!.Serialize(writer, value, options, decision, dispatchesToRuntimeType);
+            return true;
         }
-        if (_serializedReplay is not null)
+
+        if (shape.BoundProperties.Length == 0)
         {
-            return _serializedReplay.TrySerialize(writer, value, options, dispatchesToRuntimeType);
+            return false;
+        }
+
+        if (shape.RequiresFormatter)
+        {
+            _serializedReplay!.Serialize(writer, value, options, decision, dispatchesToRuntimeType);
+            return true;
         }
 
         ValidateSimple(value);
@@ -98,9 +111,9 @@ internal sealed class ConstructorReplayGuard
                 this,
                 ref _successfulReplays,
                 ref _validatorCreationState,
-                _constructor!,
-                _parameterProperties,
-                _boundProperties);
+                _shape!.Constructor!,
+                _shape!.ParameterProperties,
+                _shape!.BoundProperties);
         }
     }
 
@@ -131,7 +144,7 @@ internal sealed class ConstructorReplayGuard
             ? None
             : new ConstructorReplayGuard(
                 shape,
-                shape.RequiresFormatter ? new SerializedConstructorReplay(type, shape) : null);
+                shape.RequiresFormatter || shape.HasPrivateState ? new SerializedConstructorReplay(type, shape) : null);
     }
 
     private void ThrowIfConstructorReplayChangesValues<T>(T value)
@@ -139,9 +152,9 @@ internal sealed class ConstructorReplayGuard
         try
         {
             var replayed = InvokeConstructor(value);
-            for (var i = 0; i < _boundProperties.Length; i++)
+            for (var i = 0; i < _shape!.BoundProperties.Length; i++)
             {
-                var property = _boundProperties[i];
+                var property = _shape!.BoundProperties[i];
                 if (!Equals(property.GetValue(value), property.GetValue(replayed)))
                 {
                     ThrowChangingValues(value!.GetType());
@@ -176,13 +189,13 @@ internal sealed class ConstructorReplayGuard
 
     private object InvokeConstructor<T>(T value)
     {
-        var arguments = new object?[_parameterProperties.Length];
-        for (var i = 0; i < _parameterProperties.Length; i++)
+        var arguments = new object?[_shape!.ParameterProperties.Length];
+        for (var i = 0; i < _shape!.ParameterProperties.Length; i++)
         {
-            arguments[i] = _parameterProperties[i].GetValue(value);
+            arguments[i] = _shape!.ParameterProperties[i].GetValue(value);
         }
 
-        return _constructor!.Invoke(arguments);
+        return _shape!.Constructor!.Invoke(arguments);
     }
 
     internal static void ThrowChangingValues(Type type, Exception? innerException = null) =>

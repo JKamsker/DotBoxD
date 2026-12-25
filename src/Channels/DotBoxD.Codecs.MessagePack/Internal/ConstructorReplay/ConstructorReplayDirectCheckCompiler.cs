@@ -1,5 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using MessagePack;
 
 namespace DotBoxD.Codecs.MessagePack;
@@ -13,11 +15,11 @@ internal static class ConstructorReplayDirectCheckCompiler
     {
         // Anything the check cannot see (callbacks, setters, computed keys, custom member formatters)
         // has to keep the formatter round trip.
-        if (!shape.BindsEveryMember ||
+        if (!RuntimeFeature.IsDynamicCodeCompiled ||
+            !shape.BindsEveryMember ||
             typeof(IMessagePackSerializationCallbackReceiver).IsAssignableFrom(type) ||
-            !shape.ParameterProperties.All(static property =>
-                !property.IsDefined(typeof(MessagePackFormatterAttribute), true) &&
-                GetCopier(property.PropertyType) is not null))
+            shape.ParameterProperties.Any(static property => Describe(property.PropertyType).Shape is null ||
+                property.GetCustomAttribute<MessagePackFormatterAttribute>(true) is not null))
         {
             return null;
         }
@@ -26,28 +28,17 @@ internal static class ConstructorReplayDirectCheckCompiler
             shape.Constructor!,
             shape.ParameterProperties,
             shape.ParameterProperties,
-            static argument => Expression.Call(GetCopier(argument.Type)!, argument),
-            static (propertyType, left, right) =>
-                Expression.Call(GetComparer(propertyType), left, right));
+            static argument => Expression.Call(Bind("Copy", argument.Type), argument),
+            static (propertyType, left, right) => Expression.Call(Bind("Equal", propertyType), left, right));
     }
 
-    private static MethodInfo? GetCopier(Type type)
+    [RequiresUnreferencedCode("Only reached when the runtime compiles dynamic code.")]
+    private static MethodInfo Bind(string operation, Type type)
     {
         var (shape, element) = Describe(type);
-        return shape is null
-            ? null
-            : Bind("Copy" + shape, element);
-    }
-
-    private static MethodInfo GetComparer(Type type)
-    {
-        var (shape, element) = Describe(type);
-        return Bind("Equal" + shape, element);
-    }
-
-    private static MethodInfo Bind(string name, Type element) =>
-        typeof(ConstructorReplayValues).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!
+        return typeof(ConstructorReplayValues).GetMethod(operation + shape, BindingFlags.Public | BindingFlags.Static)!
             .MakeGenericMethod(element);
+    }
 
     private static (string? Shape, Type Element) Describe(Type type)
     {

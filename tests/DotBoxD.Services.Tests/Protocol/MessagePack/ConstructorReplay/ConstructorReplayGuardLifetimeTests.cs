@@ -112,7 +112,8 @@ public sealed class ConstructorReplayGuardLifetimeTests
         for (var i = 0; i < iterations; i++)
         {
             // The explicit formatter owns construction, so drive the inferred guard directly.
-            guard?.TrySerializeInferred(writer, (T)value, serializer.Options, dispatchesToRuntimeType: false);
+            guard?.TrySerializeInferred(
+                writer, (T)value, serializer.Options, ConstructorReplayDecision.Unresolved, dispatchesToRuntimeType: false);
             serializer.Serialize(writer, (T)value);
             Assert.Equal(1, writer.WrittenCount);
             Assert.Equal(MessagePackCode.Nil, writer.WrittenSpan[0]);

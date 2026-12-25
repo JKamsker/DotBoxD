@@ -5,116 +5,178 @@ using MessagePack;
 namespace DotBoxD.Codecs.MessagePack;
 
 /// <summary>
-/// The serialized members of a type, keyed the way MessagePack's object formatters key them.
+/// The public serialized members of a type, keyed the way MessagePack's object formatters key them.
 /// </summary>
 internal sealed class ConstructorReplayMembers
 {
-    private readonly bool _bindsByPosition;
+    private const BindingFlags DeclaredPublic =
+        BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
     private readonly Member[] _members;
 
-    private ConstructorReplayMembers(bool bindsByPosition, Member[] members)
+    private ConstructorReplayMembers(bool isContract, bool bindsByPosition, Member[] members)
     {
-        _bindsByPosition = bindsByPosition;
+        IsContract = isContract;
+        BindsByPosition = bindsByPosition;
         _members = members;
     }
 
+    /// <summary>True for attributed types, which a source-generated formatter can also handle.</summary>
+    public bool IsContract { get; }
+
+    public bool BindsByPosition { get; }
+
     public IEnumerable<MemberInfo> All => _members.Select(static member => member.Info);
 
-    /// <summary>Returns null when MessagePack itself rejects the contract, which it reports better than we can.</summary>
+    /// <summary>
+    /// Returns null for layouts that MessagePack rejects, or whose keys depend on its enumeration order.
+    /// </summary>
     public static ConstructorReplayMembers? TryCreate(Type type)
     {
+        if (!TryGetCandidates(type, out var candidates))
+        {
+            return null;
+        }
+
         var contract = type.GetCustomAttributes<MessagePackObjectAttribute>().FirstOrDefault();
         var isDataContract = contract is null && type.GetCustomAttribute<DataContractAttribute>() is not null;
-        var allowPrivate = contract?.AllowPrivate == true;
-        var candidates = GetCandidates(type, allowPrivate);
         if (contract is null ? !isDataContract : contract.KeyAsPropertyName)
         {
-            return new(false, candidates.Select(static info => new Member(info, null, info.Name)).ToArray());
+            return new(
+                contract is not null,
+                bindsByPosition: false,
+                candidates.Select(static info => new Member(info, null, info.Name)).ToArray());
         }
 
         var members = new List<Member>();
         foreach (var info in candidates)
         {
             var key = isDataContract ? GetDataContractKey(info) : info.GetCustomAttribute<KeyAttribute>(true);
-            if (key is null)
+            if (key is not null)
             {
-                if (isDataContract)
+                members.Add(new Member(info, key.IntKey, key.StringKey));
+            }
+            else if (!isDataContract)
+            {
+                return null;
+            }
+        }
+
+        var bindsByPosition = members.Count == 0 || members[0].Position is not null;
+        var hasMixedKeys = members.Any(member => (member.Position is not null) != bindsByPosition);
+        var distinctKeys = bindsByPosition
+            ? members.Select(static member => member.Position).Distinct().Count()
+            : members.Select(static member => member.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        return hasMixedKeys || distinctKeys != members.Count
+            ? null
+            : new(true, bindsByPosition, members.OrderBy(static member => member.Position ?? 0).ToArray());
+    }
+
+    /// <summary>The member MessagePack passes to a parameter, if every kind of object formatter agrees on it.</summary>
+    public MemberBinding Bind(ParameterInfo parameter)
+    {
+        MemberInfo? member;
+        if (BindsByPosition)
+        {
+            member = parameter.Position < _members.Length ? _members[parameter.Position].Info : null;
+        }
+        else
+        {
+            // The dynamic formatter prefers the key. The source-generated one only knows the member name.
+            var byKey = Find(candidate => candidate.Name, parameter.Name);
+            var byMemberName = Find(candidate => candidate.Info.Name, parameter.Name);
+            if (byKey != byMemberName)
+            {
+                return MemberBinding.Unknown;
+            }
+
+            member = byMemberName;
+        }
+
+        if (member is null)
+        {
+            return MemberBinding.None;
+        }
+
+        var memberType = GetMemberType(member);
+        return memberType == parameter.ParameterType ? new(member)
+            : IsContract ? MemberBinding.Unknown
+            : parameter.ParameterType.IsAssignableFrom(memberType) ? new(member)
+            : MemberBinding.None;
+    }
+
+    private MemberInfo? Find(Func<Member, string?> getName, string? name)
+    {
+        foreach (var member in _members)
+        {
+            if (string.Equals(getName(member), name, StringComparison.OrdinalIgnoreCase))
+            {
+                return member.Info;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryGetCandidates(Type type, out List<MemberInfo> candidates)
+    {
+        candidates = [];
+        var names = new Dictionary<string, MemberInfo>(StringComparer.OrdinalIgnoreCase);
+        for (var level = type; level is not null && level != typeof(object); level = level.BaseType)
+        {
+            foreach (var member in level.GetProperties(DeclaredPublic).Concat<MemberInfo>(level.GetFields(DeclaredPublic)))
+            {
+                if (member is PropertyInfo property && property.GetIndexParameters().Length != 0)
                 {
                     continue;
                 }
 
-                return null;
+                if (names.TryGetValue(member.Name, out var derived))
+                {
+                    if (IsPlainOverride(derived, member))
+                    {
+                        continue;
+                    }
+
+                    return false;
+                }
+
+                names.Add(member.Name, member);
+                if (IsIgnored(member))
+                {
+                    continue;
+                }
+
+                // A member without a public getter still takes a position, but cannot feed a parameter.
+                if (member is PropertyInfo candidate && candidate.GetGetMethod() is null)
+                {
+                    return false;
+                }
+
+                candidates.Add(member);
             }
-
-            members.Add(new Member(info, key.IntKey, key.StringKey));
-        }
-
-        var bindsByPosition = members.Count == 0 || members[0].Position is not null;
-        if (members.Any(member => (member.Position is not null) != bindsByPosition))
-        {
-            return null;
-        }
-
-        return new(bindsByPosition, members.OrderBy(static member => member.Position ?? 0).ToArray());
-    }
-
-    public bool TryBind(ParameterInfo[] parameters, out MemberInfo[] bound, out bool isAmbiguous)
-    {
-        bound = new MemberInfo[parameters.Length];
-        isAmbiguous = false;
-        for (var i = 0; i < parameters.Length; i++)
-        {
-            var member = _bindsByPosition
-                ? i < _members.Length ? _members[i].Info : null
-                : FindByName(parameters[i].Name, ref isAmbiguous);
-            if (member is null || !parameters[i].ParameterType.IsAssignableFrom(GetMemberType(member)))
-            {
-                return false;
-            }
-
-            bound[i] = member;
         }
 
         return true;
     }
 
-    private MemberInfo? FindByName(string? name, ref bool isAmbiguous)
-    {
-        // A matching key wins over a matching member name.
-        var matches = _members.Where(member => Matches(member.Name, name)).ToArray();
-        if (matches.Length == 0)
-        {
-            matches = _members.Where(member => Matches(member.Info.Name, name)).ToArray();
-        }
+    private static bool IsPlainOverride(MemberInfo derived, MemberInfo overridden) =>
+        derived is PropertyInfo property && overridden is PropertyInfo baseProperty &&
+        property.Name == baseProperty.Name &&
+        property.PropertyType == baseProperty.PropertyType &&
+        property.GetGetMethod() is { } getter && getter.GetBaseDefinition() != getter &&
+        !HasSerializationAttribute(derived) && !HasSerializationAttribute(overridden);
 
-        isAmbiguous |= matches.Length > 1;
-        return matches.FirstOrDefault().Info;
-    }
-
-    private static bool Matches(string? left, string? right) =>
-        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-
-    private static MemberInfo[] GetCandidates(Type type, bool allowPrivate)
-    {
-        var flags = BindingFlags.Public | BindingFlags.Instance;
-        if (allowPrivate)
-        {
-            flags |= BindingFlags.NonPublic;
-        }
-
-        var properties = type.GetProperties(flags)
-            .Where(property => property.GetIndexParameters().Length == 0 &&
-                property.GetGetMethod(allowPrivate) is not null &&
-                property.Name != "EqualityContract");
-        var fields = type.GetFields(flags)
-            .Where(static field => !field.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), true));
-        return properties.Concat<MemberInfo>(fields).Where(static member => !IsIgnored(member)).ToArray();
-    }
+    private static bool HasSerializationAttribute(MemberInfo member) =>
+        IsIgnored(member) ||
+        member.IsDefined(typeof(KeyAttribute), false) ||
+        member.IsDefined(typeof(DataMemberAttribute), false) ||
+        member.IsDefined(typeof(MessagePackFormatterAttribute), false);
 
     private static bool IsIgnored(MemberInfo member) =>
-        member.IsDefined(typeof(IgnoreMemberAttribute), true) ||
-        member.IsDefined(typeof(IgnoreDataMemberAttribute), true) ||
-        member.IsDefined(typeof(NonSerializedAttribute), true);
+        member.IsDefined(typeof(IgnoreMemberAttribute), false) ||
+        member.IsDefined(typeof(IgnoreDataMemberAttribute), false) ||
+        member.IsDefined(typeof(NonSerializedAttribute), false);
 
     private static KeyAttribute? GetDataContractKey(MemberInfo member) =>
         member.GetCustomAttribute<DataMemberAttribute>(true) is not { } attribute
@@ -125,6 +187,25 @@ internal sealed class ConstructorReplayMembers
 
     private static Type GetMemberType(MemberInfo member) =>
         member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
+
+    internal readonly struct MemberBinding
+    {
+        public MemberBinding(MemberInfo member) => Member = member;
+
+        private MemberBinding(bool isUnknown)
+        {
+            Member = null;
+            IsUnknown = isUnknown;
+        }
+
+        public static MemberBinding None => default;
+
+        public static MemberBinding Unknown => new(isUnknown: true);
+
+        public MemberInfo? Member { get; }
+
+        public bool IsUnknown { get; }
+    }
 
     private readonly struct Member(MemberInfo info, int? position, string? name)
     {
