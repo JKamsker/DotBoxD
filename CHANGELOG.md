@@ -18,6 +18,9 @@ Services, Kernels, and Pushdown.
   security & quality gates (rebrand completeness, file-length, spec manifest, API baseline,
   security-boundary tests, docs smoke, GameServer example smoke), CodeQL, benchmarks, and a tag-driven
   release pipeline with provenance attestation.
+- **Release gates:** packing now fails on binary breaking changes against a pinned published version and on
+  dependencies without an approved license. Tagged releases include an attested CycloneDX SBOM. See
+  [release integrity](docs/release-integrity.md).
 - **Meta-packages:** `DotBoxD` (net10.0, full stack) and `DotBoxD.Services.All` (netstandard2.1,
   Unity/IL2CPP service bundle).
 - **Serializer-owned Services DTO materialization:** the Services source generator no longer rejects

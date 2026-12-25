@@ -1,0 +1,13 @@
+<Project>
+  <Import Project="eng/package-compatibility.props" />
+
+  <!-- Binary compatibility gate for shipped packages. CI and release pass
+       -p:DotBoxDValidatePackages=true to both restore (which downloads the baseline) and pack
+       (which compares against it). It is opt-in because samples and tests are packable by default
+       but have no published baseline. A package that was never published sets
+       DotBoxDNewPackage=true in its project until its first version is on NuGet.org. -->
+  <PropertyGroup Condition=" '$(DotBoxDValidatePackages)' == 'true' and '$(IsPackable)' != 'false' and '$(PackAsTool)' != 'true' ">
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion Condition=" '$(DotBoxDNewPackage)' != 'true' ">$(DotBoxDPackageBaselineVersion)</PackageValidationBaselineVersion>
+  </PropertyGroup>
+</Project>

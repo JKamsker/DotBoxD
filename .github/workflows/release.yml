@@ -83,7 +83,7 @@ jobs:
           echo "Release version: ${ver}"
 
       - name: Restore
-        run: dotnet restore DotBoxD.Packages.slnx
+        run: dotnet restore DotBoxD.Packages.slnx -p:DotBoxDValidatePackages=true
 
       - name: Build
         run: dotnet build DotBoxD.Packages.slnx -c Release --no-restore -p:Version=${{ steps.version.outputs.version }}
@@ -93,6 +93,10 @@ jobs:
           dotnet pack DotBoxD.Packages.slnx -c Release --no-build
           -o artifacts/packages
           -p:Version=${{ steps.version.outputs.version }}
+          -p:DotBoxDValidatePackages=true
+
+      - name: Check dependency licences and generate SBOM
+        run: python3 eng/supply-chain/release_inventory.py
 
       - name: Check package metadata
         shell: pwsh
@@ -112,6 +116,7 @@ jobs:
           path: |
             artifacts/packages/*.nupkg
             artifacts/packages/*.snupkg
+            artifacts/packages/sbom.cdx.json
           if-no-files-found: error
           retention-days: 30
 
@@ -136,6 +141,13 @@ jobs:
           subject-path: |
             artifacts/packages/*.nupkg
             artifacts/packages/*.snupkg
+            artifacts/packages/sbom.cdx.json
+
+      - name: Attest SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifacts/packages/*.nupkg
+          sbom-path: artifacts/packages/sbom.cdx.json
 
   publish:
     name: Publish to NuGet.org
@@ -246,3 +258,4 @@ jobs:
           files: |
             artifacts/packages/*.nupkg
             artifacts/packages/*.snupkg
+            artifacts/packages/sbom.cdx.json

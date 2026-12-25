@@ -16,6 +16,8 @@
         and ci.yml itself holds no publish credentials;
       - provenance attestation covers both .nupkg and .snupkg with a pinned action;
       - CI gates run the release-readiness checklist evidence gate in require-complete mode;
+      - both pack jobs compare packages with the pinned baseline, enforce the licence policy and
+        upload the SBOM, and the release attests that SBOM;
       - the line-length guard is not abused to run local dotnet tools.
 
     Lives in eng/scripts/ (repo root is two levels up).
@@ -226,6 +228,24 @@ foreach ($job in @($publishJob, $ciPublishJob)) {
 # 9. The line guard must not install, restore, or execute dotnet local tools.
 if ($lineGuard -match "(?im)^\s*&?\s*dotnet\s+(tool\s+(install|restore|run)|new\s+tool-manifest)\b") {
     throw "Release line guard must not install, restore, or execute dotnet local tools."
+}
+
+# 10. Both pack jobs must run the package-compatibility and licence gates and ship the SBOM.
+foreach ($job in @($packJob, $ciPackJob)) {
+    if ($job -notmatch "(?m)^\s+run:\s+dotnet restore DotBoxD\.Packages\.slnx -p:DotBoxDValidatePackages=true\s*$" -or
+        $job -notmatch "dotnet pack DotBoxD\.Packages\.slnx (?:[^\r\n]+\r?\n)+?\s+-p:DotBoxDValidatePackages=true\s*\r?\n") {
+        throw "Pack jobs must restore and pack with -p:DotBoxDValidatePackages=true so packages are compared with the pinned baseline."
+    }
+    if ($job -notmatch "(?m)^\s+run:\s+python3 eng/supply-chain/release_inventory\.py\s*$") {
+        throw "Pack jobs must run eng/supply-chain/release_inventory.py to enforce the licence policy and generate the SBOM."
+    }
+    if ($job -notmatch "(?m)^\s+artifacts/packages/sbom\.cdx\.json\s*$") {
+        throw "Pack jobs must upload artifacts/packages/sbom.cdx.json with the packages."
+    }
+}
+
+if ($attestJob -notmatch "actions/attest@[0-9a-fA-F]{40}[^\r\n]*\r?\n\s+with:\s*\r?\n\s+subject-path:\s+artifacts/packages/\*\.nupkg\s*\r?\n\s+sbom-path:\s+artifacts/packages/sbom\.cdx\.json") {
+    throw "Attestation job must attest the SBOM for every .nupkg with a SHA-pinned actions/attest."
 }
 
 Write-Host "Release workflow security check passed."
