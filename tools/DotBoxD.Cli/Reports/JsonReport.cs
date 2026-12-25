@@ -28,13 +28,14 @@ internal static class JsonReport
                 SchemaVersion,
                 inspection.ModuleId,
                 inspection.Accepted,
-                Diagnostics = inspection.Diagnostics.Select(diagnostic => new
+                Diagnostics = inspection.Diagnostics.Take(TextReport.MaxProblems).Select(diagnostic => new
                 {
                     diagnostic.Code,
-                    diagnostic.Message,
+                    Message = TextReport.Shorten(diagnostic.Message),
                     diagnostic.Severity,
                     Position = Position(diagnostic.Span)
                 }),
+                DiagnosticsTruncated = inspection.Diagnostics.Count > TextReport.MaxProblems,
                 Capabilities = inspection.Capabilities.Select(capability => new
                 {
                     Id = capability.Decision.CapabilityId,

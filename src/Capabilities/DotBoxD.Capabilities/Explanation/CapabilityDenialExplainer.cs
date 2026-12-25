@@ -16,7 +16,7 @@ internal static class CapabilityDenialExplainer
         DateTimeOffset now)
     {
         var (reason, detail) = CheckSession(policy, session)
-            ?? CheckCapability(policy, capabilityId, now)
+            ?? CheckCapability(policy, capabilityId, scoped: resource is not null && action is not null, now)
             ?? (resource is null || action is null
                 ? (CapabilityDenialReason.None, DescribeAdmission(policy, capabilityId, now))
                 : CheckScope(policy, capabilityId, resource, action, now));
@@ -46,6 +46,7 @@ internal static class CapabilityDenialExplainer
     private static (CapabilityDenialReason, string)? CheckCapability(
         CapabilityPolicy policy,
         string capabilityId,
+        bool scoped,
         DateTimeOffset now)
     {
         if (!CapabilityAuthorizer.IsRequested(policy, capabilityId))
@@ -61,7 +62,8 @@ internal static class CapabilityDenialExplainer
                 $"No grant in policy version {Text(policy.Version)} covers '{capabilityId}'.");
         }
 
-        return matching.Any(grant => grant.IsActive(now))
+        // An expired grant for another resource or action is not the cause, so the scope check decides.
+        return scoped || matching.Any(grant => grant.IsActive(now))
             ? null
             : Expired(capabilityId, matching);
     }
@@ -77,7 +79,8 @@ internal static class CapabilityDenialExplainer
         string action,
         DateTimeOffset now)
     {
-        var active = Covering(policy, capabilityId).Where(grant => grant.IsActive(now)).ToArray();
+        var covering = Covering(policy, capabilityId).ToArray();
+        var active = covering.Where(grant => grant.IsActive(now)).ToArray();
         if (active.Any(grant => grant.Allows(resource, action)))
         {
             return (CapabilityDenialReason.None, "An active grant covers this capability, resource and action.");
@@ -93,17 +96,17 @@ internal static class CapabilityDenialExplainer
             return (CapabilityDenialReason.ActionNotGranted, "The action is blank, which no grant covers.");
         }
 
-        var expired = Covering(policy, capabilityId)
-            .Where(grant => !grant.IsActive(now) && grant.Allows(resource, action)).ToArray();
+        var expired = covering.Where(grant => !grant.IsActive(now) && grant.Allows(resource, action)).ToArray();
         if (expired.Length > 0)
         {
             return Expired(capabilityId, expired);
         }
 
-        var sameResource = active.Where(grant => CapabilityIdentifiers.Matches(grant.Resource, resource)).ToArray();
+        var listed = active.Length > 0 ? active : covering;
+        var sameResource = listed.Where(grant => CapabilityIdentifiers.Matches(grant.Resource, resource)).ToArray();
         return sameResource.Length == 0
             ? (CapabilityDenialReason.ResourceNotGranted,
-                $"'{capabilityId}' is granted for {List(active.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
+                $"'{capabilityId}' is granted for {List(listed.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
             : (CapabilityDenialReason.ActionNotGranted,
                 $"'{capabilityId}' on '{resource}' is granted for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for '{action}'.");
     }

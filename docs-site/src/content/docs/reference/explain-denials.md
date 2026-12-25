@@ -44,8 +44,13 @@ If your host uses a shared capability policy, call `ExplainInstallAsync` on the 
 its session is checked too.
 
 Two things only show up in a real install: a session's install limits, and a plugin id that another session
-already owns. A compiler failure shows on the first run that needs the compiled entrypoint. The report also does not include capabilities you withdraw later with
-`SandboxHost.RevokeCapability`. Each call costs about as much as preparing the package, so do not offer it to
+already owns. A compiler failure shows on the first run that needs the compiled entrypoint.
+
+Wiring an installed kernel to its event, as `InstallAndWireAsync` does, checks two more things: the event must be
+registered, and the package must declare the `[Capability]` of each event property it receives. Generated packages
+declare them. A missing one fails with `DBXK044`.
+
+Each call costs about as much as preparing the package, so do not offer it to
 plugins.
 
 For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`.
@@ -53,13 +58,20 @@ For a module without a package, use `PluginInspection.Explain(module, bindings, 
 ### Why was one call denied?
 
 A shared policy can deny a single call because of its resource or action. `CapabilityAuthorizer.Explain`
-takes the same arguments as `Authorize` and names the check that failed. A binding that checks no resource of
-its own is authorized with its binding id as the resource and `invoke` as the action, so pass those two values
-for it.
+takes the same arguments as `Authorize` and names the check that failed. Pass the resource and action that the
+call checks:
 
-File and HTTP calls match paths and URLs with their own rules. For those, pass `null` for the resource and the
-action, which explains only whether the capability is granted at all, and compare the path or URL with the
-grant yourself.
+| Call | Resource | Action |
+| --- | --- | --- |
+| Host message | The target id | `send` |
+| Method of an `[RpcService]` with `[RpcMethod(CapabilityId = "...")]` | The service name | The method's wire name |
+| Binding that sets `AuthorizesCapabilityResource` | What the binding passes to `AuthorizeCapability` | The same |
+| Any other binding | The binding id | `invoke` |
+| File or HTTP | `null` | `null` |
+
+File and HTTP calls match paths and URLs with their own rules. With `null` the answer only covers whether the
+capability is granted at all, so compare the path or URL with the grant yourself. A binding that calls
+`SandboxContext.RequireCapability` also needs a grant without resource and action limits.
 
 | `Reason` | Meaning |
 | --- | --- |
@@ -93,7 +105,8 @@ dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --gran
 
 Create `package.json` in the plugin with `PluginPackageJsonSerializer.Export(package)`. The tool never loads
 plugin assemblies. It starts with every capability denied, and each `--grant <capability>` adds one, without
-parameters. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
+parameters. A bare module is rejected for a grant it cannot use: a wildcard that matches none of its
+capabilities, or an id that no built-in binding uses. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
 parameters, such as `file.read`, can only be explained in a host.
 
 The tool knows only the built-in bindings. If the package calls bindings of your own host, it reports
@@ -107,20 +120,21 @@ The tool knows only the built-in bindings. If the package calls bindings of your
 
 Positions such as `(44:22)` are the line and column in the file you passed.
 
-`--json` writes one object with `schemaVersion: 1`, `moduleId`, `accepted`, `diagnostics`, `capabilities`,
-`bindings`, `execution`, `functions` (the lowered operations of each function) and `operationsTruncated`. A
+`--json` writes one object with `schemaVersion: 1`, `moduleId`, `accepted`, `diagnostics` (at most 100),
+`diagnosticsTruncated`, `capabilities`, `bindings`, `execution`, `functions` (the lowered operations of each function) and `operationsTruncated`. A
 failure with exit code `2` has only `schemaVersion` and `error`. The entries look like this:
 
 ```json
 {
   "diagnostics": [{ "code": "E-POLICY-CAP", "message": "...", "severity": "error", "position": null }],
+  "diagnosticsTruncated": false,
   "capabilities": [{
     "id": "host.message.write", "allowed": false, "reason": "notGranted", "detail": "...",
     "requested": false, "required": true, "bindings": ["host.message.send"]
   }],
   "bindings": [{
     "id": "host.message.send", "requiredCapability": "host.message.write",
-    "baseFuel": 0, "perByteFuel": 0, "maxCallsPerRun": null, "isAsync": true
+    "baseFuel": 5, "perByteFuel": 0, "maxCallsPerRun": 100, "isAsync": true
   }],
   "execution": [{
     "entrypoint": "Handle",

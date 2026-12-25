@@ -8,7 +8,7 @@ namespace DotBoxD.Cli.Reports;
 internal static class TextReport
 {
     // A hostile file can cause many problems, each with a long message.
-    private const int MaxProblems = 100;
+    public const int MaxProblems = 100;
     private const int MaxMessageLength = 2_000;
 
     public static string Write(ExplainReport report)
@@ -47,10 +47,7 @@ internal static class TextReport
     {
         foreach (var diagnostic in diagnostics.Take(MaxProblems))
         {
-            var message = diagnostic.Message.Length <= MaxMessageLength
-                ? diagnostic.Message
-                : $"{diagnostic.Message[..MaxMessageLength]}...";
-            yield return $"{Clean(diagnostic.Code)}{at(diagnostic.Span)}: {Clean(message)}";
+            yield return $"{Clean(diagnostic.Code)}{at(diagnostic.Span)}: {Clean(Shorten(diagnostic.Message))}";
         }
 
         if (diagnostics.Count > MaxProblems)
@@ -58,6 +55,9 @@ internal static class TextReport
             yield return string.Create(CultureInfo.InvariantCulture, $"(and {diagnostics.Count - MaxProblems} more)");
         }
     }
+
+    public static string Shorten(string message)
+        => message.Length <= MaxMessageLength ? message : $"{message[..MaxMessageLength]}...";
 
     /// <summary>Escapes characters that could forge report lines or drive the terminal.</summary>
     public static string Clean(string value)

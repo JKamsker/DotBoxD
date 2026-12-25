@@ -28,6 +28,8 @@ public sealed class CapabilityExplainTests
     [InlineData("files.read", "/tmp/a", "read", CapabilityDenialReason.GrantExpired, "2019-12-31T")]
     [InlineData("files.read", "/etc/a", "read", CapabilityDenialReason.ResourceNotGranted, "'/data/*', not for '/etc/a'")]
     [InlineData("mail.send", "team", "send", CapabilityDenialReason.GrantExpired, "2019-12-31T")]
+    [InlineData("mail.send", "other", "send", CapabilityDenialReason.ResourceNotGranted, "'team', not for 'other'")]
+    [InlineData("mail.send", "team", "read", CapabilityDenialReason.ActionNotGranted, "'send', not for 'read'")]
     [InlineData("ungranted", "x", "y", CapabilityDenialReason.NotGranted, "policy version 3")]
     [InlineData("unrequested", "x", "y", CapabilityDenialReason.NotRequested, "did not request")]
     [InlineData("files.read", null, null, CapabilityDenialReason.None, "only for '/data/*' (actions: 'list', 'read')")]
@@ -69,6 +71,18 @@ public sealed class CapabilityExplainTests
                                     $"{capability} {resource} {action}: {explanation}");
                                 Assert.Equal(explanation.Allowed, explanation.Reason == CapabilityDenialReason.None);
                             }
+    }
+
+    [Fact]
+    public void Agrees_with_operation_admission()
+    {
+        foreach (var session in new[] { Session(), new(Identity, 2) })
+            foreach (var capability in new[] { "files.read", "mail.send", "clock", "ungranted", "unrequested", "unknown" })
+            {
+                Assert.Equal(
+                    CapabilityAuthorizer.AllowsOperation(Policy, session, capability),
+                    CapabilityAuthorizer.Explain(Policy, session, capability, null, null, DateTimeOffset.UtcNow).Allowed);
+            }
     }
 
     [Fact]

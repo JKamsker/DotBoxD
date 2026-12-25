@@ -9,7 +9,7 @@ public enum CapabilityDenialReason
     /// <summary>No host session was supplied, so nothing can be authorized.</summary>
     SessionMissing,
 
-    /// <summary>The session belongs to another plugin id or version than the policy.</summary>
+    /// <summary>The session, or the package being installed, has another plugin id or version than the policy.</summary>
     IdentityMismatch,
 
     /// <summary>The policy or session was revoked, or the session was opened against another policy snapshot.</summary>

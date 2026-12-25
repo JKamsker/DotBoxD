@@ -18,7 +18,8 @@ public sealed partial class PluginServer
     /// <para>
     /// Not covered, because only a real install can decide them: session install limits, and whether another
     /// session already owns the plugin id. Compilation is not covered either; a failure there shows on the first
-    /// run that needs the compiled entrypoint.
+    /// run that needs the compiled entrypoint. Wiring checks more: that the event is registered, and that the package
+    /// declares the <c>[Capability]</c> of each event property it receives (<c>DBXK044</c>).
     /// </para>
     /// <para>
     /// Each call costs about as much as preparing the package, and the result names host policy details. Offer it
@@ -81,19 +82,21 @@ public sealed partial class PluginServer
         PluginPackage package)
     {
         var now = DateTimeOffset.UtcNow;
-        var matchesPackage = PluginInstallIdentityValidator.MatchesPackage(shared.Identity, package);
+        var mismatch = PluginInstallIdentityValidator.MatchesPackage(shared.Identity, package)
+            ? null
+            : $"The package is '{package.Manifest.PluginId}' version '{package.Module.Version}', but the policy " +
+              $"is for '{shared.Identity.Id}' version '{shared.Identity.Version}'.";
         return InstalledKernelPermissions.InstallPermissions(package.Manifest)
             .Where(permission => permission.Resource is not null)
             .Distinct()
             .Select(permission => CapabilityAuthorizer.Explain(
                 shared, session, permission.Id, permission.Resource, permission.Action, now))
-            .Select(explanation => explanation.Allowed && !matchesPackage
+            .Select(explanation => explanation.Allowed && mismatch is not null
                 ? explanation with
                 {
                     Allowed = false,
                     Reason = CapabilityDenialReason.IdentityMismatch,
-                    Detail = $"The package is '{package.Manifest.PluginId}' version '{package.Module.Version}', but the policy " +
-                             $"is for '{shared.Identity.Id}' version '{shared.Identity.Version}'."
+                    Detail = mismatch
                 }
                 : explanation)
             .ToArray()

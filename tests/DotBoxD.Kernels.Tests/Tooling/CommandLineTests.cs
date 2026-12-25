@@ -12,6 +12,8 @@ public sealed class CommandLineTests : IDisposable
         "returnType":"I32","body":[{"op":"return","value":{"i32":42}}]}]}
         """;
 
+    private const string TimeCall = """{"call":"time.nowUnixMillis","args":[]}""";
+
     private readonly string _path = Path.GetTempFileName();
 
     public void Dispose() => File.Delete(_path);
@@ -56,6 +58,50 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal(CommandLine.Rejected, result.Exit);
         Assert.Contains("E-CALL-UNKNOWN", result.Output, StringComparison.Ordinal);
         Assert.Contains("ExplainInstallAsync", result.Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(CommandLine.Rejected)]
+    [InlineData(CommandLine.Accepted, "--grant", "time.now")]
+    [InlineData(CommandLine.Accepted, "--grant", "time.*")]
+    [InlineData(CommandLine.Rejected, "--grant", "file.*")]
+    public async Task A_module_can_use_the_other_built_in_bindings(int exit, params string[] grants)
+    {
+        var result = await ExplainAsync(
+            PureModule.Replace("I32", "I64", StringComparison.Ordinal).Replace("""{"i32":42}""", TimeCall, StringComparison.Ordinal),
+            grants);
+
+        Assert.True(result.Exit == exit, result.Output);
+        Assert.Contains("time.now (used by time.nowUnixMillis)", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_package_can_use_the_other_built_in_bindings()
+    {
+        var package = PluginPackageJsonSerializer.Export(FireDamagePluginPackage.Create());
+        var call = package.IndexOf("host.message.send", StringComparison.Ordinal);
+        var result = await ExplainAsync(
+            string.Concat(package.AsSpan(0, call), "time.nowUnixMillis", package.AsSpan(call + "host.message.send".Length)),
+            "--grant", "*");
+
+        Assert.DoesNotContain("E-CALL-UNKNOWN", result.Output, StringComparison.Ordinal);
+        Assert.Contains("time.now (used by time.nowUnixMillis)", result.Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Duplicate_parameters_of_a_long_function_id_stay_a_short_report(bool json)
+    {
+        var parameters = string.Join(',', Enumerable.Range(0, 9_000).Select(i => $$"""{"name":"p{{i / 2}}","type":"I32"}"""));
+        var input = PureModule.Replace("main", new string('f', 60_000), StringComparison.Ordinal)
+            .Replace("\"parameters\":[]", $"\"parameters\":[{parameters}]", StringComparison.Ordinal);
+
+        var result = await ExplainAsync(input, json ? ["--json"] : []);
+
+        Assert.Equal(CommandLine.Rejected, result.Exit);
+        Assert.Contains("function id is longer than 256 characters", result.Output, StringComparison.Ordinal);
+        Assert.InRange(result.Output.Length, 1, 200_000);
     }
 
     [Fact]
@@ -177,13 +223,19 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task A_long_list_of_problems_is_cut()
     {
-        var bad = string.Join(',', Enumerable.Repeat("""{"op":"return","value":{"call":"shop.price","args":[]}}""", 300));
-        var result = await ExplainAsync(PureModule.Replace(
-            """{"op":"return","value":{"i32":42}}""", bad, StringComparison.Ordinal));
+        const string call = """{"op":"return","value":{"call":"shop.price","args":[]}}""";
+        var bad = string.Join(',', Enumerable.Repeat(call, 300));
+        var input = PureModule.Replace("""{"op":"return","value":{"i32":42}}""", bad, StringComparison.Ordinal);
+        var result = await ExplainAsync(input);
 
         Assert.Equal(CommandLine.Rejected, result.Exit);
         Assert.Matches(@"\(and \d+ more\)", result.Output);
         Assert.Equal(100, result.Output.Split('\n').Count(line => line.StartsWith("  E-", StringComparison.Ordinal)));
+        Assert.Contains("  E-CALL-UNKNOWN (2:", result.Output, StringComparison.Ordinal);
+
+        using var json = JsonDocument.Parse((await ExplainAsync(input, "--json")).Output);
+        Assert.Equal(100, json.RootElement.GetProperty("diagnostics").GetArrayLength());
+        Assert.True(json.RootElement.GetProperty("diagnosticsTruncated").GetBoolean());
     }
 
     [Theory]

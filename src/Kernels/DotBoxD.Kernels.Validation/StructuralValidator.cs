@@ -75,6 +75,12 @@ internal static class StructuralValidator
         IReadOnlySet<string> declaredOpaqueIdTypes)
     {
         CheckIdentifier(function.Id, "function id", diagnostics);
+        if (function.Id is { Length: > DangerousReferenceDetector.MaxIdentifierLength })
+        {
+            // Already rejected. The messages below repeat the id, so a small module could produce gigabytes of them.
+            return;
+        }
+
         CheckType(function.ReturnType, $"function '{function.Id}' return type", diagnostics, declaredOpaqueIdTypes);
         CheckDeclaredEffects(function, diagnostics);
         var hasNullParameters = CheckNullEntries(function.Parameters, "parameters", function.Id, diagnostics);
