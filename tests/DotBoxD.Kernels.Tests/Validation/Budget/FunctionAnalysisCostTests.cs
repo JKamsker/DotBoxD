@@ -9,12 +9,12 @@ public sealed class FunctionAnalysisCostTests
 {
     private static readonly SourceSpan Span = new(0, 0);
 
-    // Each scope's table then has 37 slots, and all its locals and the one that is read would share one of them.
+    // Each scope's table then has 89 slots, and all its locals and the one that is read would share one of them.
     [Fact]
     public void Locals_that_are_numbered_to_collide_are_looked_up_quickly()
     {
-        const int slots = 37;
-        const int levels = 500;
+        const int slots = 89;
+        const int levels = 150;
         var condition = new LiteralExpression(SandboxValue.FromBool(true), Span);
         var read = new VariableExpression("v0", Span);
         AssignmentStatement Assign(int local) => new("v" + local, read, Span);
@@ -31,7 +31,7 @@ public sealed class FunctionAnalysisCostTests
 
         var elapsed = Preparation([new Parameter("v0", SandboxType.I32)], [numbering, .. body], SandboxPolicyBuilder.Create());
 
-        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(3));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
     }
 
     // Every list.of has a new type around the same 1,000 fields, so all of them were checked for each call.
