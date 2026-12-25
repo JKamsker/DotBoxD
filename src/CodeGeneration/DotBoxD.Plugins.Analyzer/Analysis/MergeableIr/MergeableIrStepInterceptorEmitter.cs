@@ -101,7 +101,7 @@ internal static class MergeableIrStepInterceptorEmitter
             .Append(", ")
             .Append(ArgumentName(interception.IRParameterName))
             .Append(": ")
-            .Append(ArgumentValue(interception.IRParameterRefKind!, interception.StepFullName + ".CreateIRFunc()"))
+            .Append(ArgumentValue(string.Empty, interception.StepFullName + ".CreateIRFunc()"))
             .AppendLine(");");
     }
 
