@@ -216,6 +216,12 @@ internal static partial class DotBoxDExpressionModelFactory
         {
             context.Capabilities.Add(capability);
         }
+
+        EventMemberCapabilities.AddRead(
+            member,
+            context.SemanticModel,
+            context.Capabilities,
+            context.CancellationToken);
     }
 
     private static void CollectRecordMemberCapability(

@@ -26,6 +26,11 @@ internal static class DotBoxDKernelMethodArgumentLowerer
             }
         }
 
+        if (context.Capabilities is { } capabilities)
+        {
+            EventMemberCapabilities.AddAll(recordType, context.SemanticModel.Compilation, capabilities);
+        }
+
         return new DotBoxDExpressionModel(
             DotBoxDRecordCreationExpressionLowerer.RecordNew(fieldSources, recordTypeSource),
             DotBoxDGenerationNames.ManifestTypes.Record,

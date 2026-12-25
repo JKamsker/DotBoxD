@@ -22,10 +22,10 @@ public static partial class KernelRpcMarshaller
         typeof(string)
     ];
 
-    private static Type? ElementType(Type type)
+    internal static Type? ElementType(Type type)
         => ElementTypeCache.GetValue(type, static candidate => new OptionalType(FindElementType(candidate))).Value;
 
-    private static (Type Key, Type Value)? MapTypes(Type type)
+    internal static (Type Key, Type Value)? MapTypes(Type type)
         => MapTypeCache.GetValue(type, static candidate => new OptionalMapTypes(FindMapTypes(candidate))).Value;
 
     private static (Type Key, Type Value)? FindMapTypes(Type type)
@@ -71,6 +71,14 @@ public static partial class KernelRpcMarshaller
 
         return null;
     }
+
+    /// <summary>
+    /// The members a DTO marshals as record fields, in field-index order; empty for every other type.
+    /// </summary>
+    internal static IReadOnlyList<MemberInfo> RecordMembers(Type type)
+        => Nullable.GetUnderlyingType(type) is null && DtoShape(type) is { } shape
+            ? shape.Fields.Select(static field => field.Member).ToArray()
+            : [];
 
     private static RecordShape? DtoShape(Type type)
         => DtoShapeCache.GetValue(type, static candidate => new OptionalRecordShape(FindDtoShape(candidate))).Value;

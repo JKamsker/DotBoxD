@@ -87,7 +87,9 @@ internal static partial class ResultHookChain
                 cancellationToken);
 
             // RegisterLocal: only the filter is verified IR; the Handle returns Unit and the plugin delegate
-            // produces the result through the generated local result installation path.
+            // produces the result through the generated local result installation path. The host sends that
+            // delegate the whole event, so the chain needs every capability the event carries.
+            EventMemberCapabilities.AddAll(contextType, model.Compilation, capabilities);
             handleBody = DotBoxDHandleBodyModelFactory.ReturnUnit();
             handleReturnType = TypeNames.GlobalSandboxType + ".Unit";
         }

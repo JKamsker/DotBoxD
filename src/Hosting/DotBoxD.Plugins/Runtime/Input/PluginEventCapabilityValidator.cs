@@ -8,19 +8,47 @@ internal static class PluginEventCapabilityValidator
 {
     private static readonly ConditionalWeakTable<Type, IReadOnlyDictionary<string, string>> CapabilityParameters = new();
 
+    /// <summary>
+    /// Requires the capability of every gated event property among <paramref name="parameters"/>, and of every
+    /// gated member below an event property that the entrypoint's verified IR can read.
+    /// </summary>
     public static void Validate<TEvent>(
         ExecutionPlan plan,
         KernelEntrypoints entrypoints,
         IReadOnlyList<Parameter> parameters)
     {
-        var required = RequiredCapabilities<TEvent>(parameters);
-        if (required.Count == 0)
+        var properties = RequiredCapabilities<TEvent>(parameters);
+        var nested = PluginEventMemberCapabilities.GatedParameters(typeof(TEvent), parameters);
+        ThrowIfMissing(plan, entrypoints, entrypoint => nested.Count == 0
+            ? properties
+            : properties.Union(PluginEventMemberReadCollector.Collect(plan, entrypoint, nested)));
+    }
+
+    /// <summary>
+    /// Requires the capability of every gated member at any depth, for a kernel whose accepted events the host
+    /// sends to the plugin whole, outside the verified IR.
+    /// </summary>
+    public static void ValidateWholeEvent<TEvent>(
+        ExecutionPlan plan,
+        KernelEntrypoints entrypoints,
+        IReadOnlyList<Parameter> parameters)
+    {
+        var required = new HashSet<string>(RequiredCapabilities<TEvent>(parameters), StringComparer.Ordinal);
+        foreach (var parameter in PluginEventMemberCapabilities.GatedParameters(typeof(TEvent), parameters).Values)
         {
-            return;
+            PluginEventMemberCapabilities.AddAll(parameter.Type, required);
         }
 
+        ThrowIfMissing(plan, entrypoints, _ => required);
+    }
+
+    private static void ThrowIfMissing(
+        ExecutionPlan plan,
+        KernelEntrypoints entrypoints,
+        Func<string, IEnumerable<string>> required)
+    {
         var missing = new[] { entrypoints.ShouldHandle, entrypoints.Handle }
-            .SelectMany(entrypoint => MissingCapabilities(plan, entrypoint, required))
+            .SelectMany(entrypoint => MissingCapabilities(plan, entrypoint, required(entrypoint)))
             .Order(StringComparer.Ordinal)
             .ToArray();
         if (missing.Length == 0)
@@ -61,7 +89,7 @@ internal static class PluginEventCapabilityValidator
     private static IEnumerable<string> MissingCapabilities(
         ExecutionPlan plan,
         string entrypoint,
-        IReadOnlySet<string> required)
+        IEnumerable<string> required)
     {
         var declared = new HashSet<string>(
             plan.GetEntrypointMetadata(entrypoint).RequiredCapabilities,
@@ -90,7 +118,7 @@ internal static class PluginEventCapabilityValidator
         return result;
     }
 
-    private static IEnumerable<PropertyInfo> ReadablePropertiesInHierarchy(Type eventType)
+    internal static IEnumerable<PropertyInfo> ReadablePropertiesInHierarchy(Type eventType)
     {
         for (var current = eventType; current is not null && current != typeof(object); current = current.BaseType)
         {

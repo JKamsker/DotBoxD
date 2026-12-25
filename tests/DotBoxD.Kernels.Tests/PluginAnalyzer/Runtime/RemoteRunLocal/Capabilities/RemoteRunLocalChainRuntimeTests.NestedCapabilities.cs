@@ -1,0 +1,124 @@
+using DotBoxD.Kernels.Model;
+using DotBoxD.Plugins;
+using DotBoxD.Plugins.Runtime;
+
+namespace DotBoxD.Kernels.Tests.PluginAnalyzer.Runtime;
+
+public sealed record GuardedStats(int Level, [property: Capability("event.read.secret")] int Secret);
+
+public sealed record GuardedMonster(
+    string Name,
+    [property: Capability("event.read.health")] int Health,
+    GuardedStats Stats);
+
+[Hook("guarded.nested", typeof(GuardedNestedResult))]
+public sealed record GuardedNestedEvent(string Zone, GuardedMonster Monster, List<GuardedMonster> Pack);
+
+public readonly record struct GuardedNestedResult(bool Success, string? Reason) : IHookResult;
+
+/// <summary>
+/// The generator and the host check nested <c>[Capability]</c> members separately. Each chain here must declare the
+/// capabilities listed, and a host that sees that package must accept it with them and reject it without them.
+/// </summary>
+public sealed partial class RemoteRunLocalChainRuntimeTests
+{
+    private const string Health = "event.read.health";
+    private const string Secret = "event.read.secret";
+
+    [Theory]
+    [InlineData(".Select(e => e.Zone).RunLocal((v, ctx) => { })")]
+    [InlineData(".Select(e => e.Monster.Name).RunLocal((v, ctx) => { })")]
+    [InlineData(".Where(e => e.Monster.Stats.Level > 1).Select(e => e.Zone).RunLocal((v, ctx) => { })")]
+    [InlineData(".Select(e => e.Pack.Count).RunLocal((v, ctx) => { })")]
+    [InlineData(".Select(e => { return e.Monster.Name; }).RunLocal((v, ctx) => { })")]
+    [InlineData(".Select(e => { return e.Pack.Count; }).RunLocal((v, ctx) => { })")]
+    [InlineData(".Where(e => e.Monster.Health > 1).Select(e => e.Zone).RunLocal((v, ctx) => { })", Health)]
+    [InlineData(".Select(e => (e.Monster).Health).RunLocal((v, ctx) => { })", Health)]
+    [InlineData(".Select(e => e.Monster.Stats.Secret).RunLocal((v, ctx) => { })", Secret)]
+    [InlineData(".Select(e => e.Monster.Stats).RunLocal((v, ctx) => { })", Secret)]
+    [InlineData(".Select(e => { return e.Monster.Health; }).RunLocal((v, ctx) => { })", Health)]
+    [InlineData(".Select(e => e.Monster).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Select(e => e.Monster).Select(m => m.Name).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Select(e => new { e.Monster, e.Zone }).Select(p => p.Zone).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Select(e => { var m = e.Monster; return m.Health; }).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Select(e => { var n = 0; foreach (var m in e.Pack) { n += m.Health; } return n; }).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Where(e => IsHere(e)).Select(e => e.Zone).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Where(e => e.Zone == \"z\").RegisterLocal((e, ctx) => new Ev.GuardedNestedResult { Success = true })", Health, Secret)]
+    public async Task Generated_chain_declares_the_nested_capabilities_the_host_requires(
+        string chain,
+        params string[] expected)
+    {
+        var package = LowerGuardedChain(chain);
+
+        Assert.Equal(expected, EventReads(package));
+        await ShouldHandleGuarded(package);
+
+        if (expected.Length > 0)
+        {
+            var exception = await Assert.ThrowsAsync<SandboxValidationException>(
+                () => ShouldHandleGuarded(WithoutEventReads(package)));
+            Assert.All(expected, id => Assert.Contains(
+                exception.Diagnostics,
+                diagnostic => diagnostic.Code == "DBXK044" && diagnostic.Message.Contains(id, StringComparison.Ordinal)));
+        }
+    }
+
+    // The generator does not follow list indexes or inlined arguments, so it declares everything the value holds.
+    [Theory]
+    [InlineData(".Select(e => { return e.Pack[0].Name; }).RunLocal((v, ctx) => { })")]
+    [InlineData(".Where(e => IsHurt(e.Monster)).Select(e => e.Zone).RunLocal((v, ctx) => { })")]
+    public async Task Generated_chain_may_declare_more_than_the_host_requires(string chain)
+    {
+        var package = LowerGuardedChain(chain);
+
+        Assert.Equal([Health, Secret], EventReads(package));
+        await ShouldHandleGuarded(package);
+    }
+
+    private static PluginPackage LowerGuardedChain(string chain)
+        => LowerToPackage(HostPrelude + $$"""
+
+            public static class NestedCapabilityUsage
+            {
+                public static void Configure(RemoteHookRegistry hooks)
+                    => hooks.On<Ev.GuardedNestedEvent>(){{chain}};
+
+                [KernelMethod]
+                public static bool IsHurt(Ev.GuardedMonster monster) => monster.Health < 5;
+
+                [KernelMethod]
+                public static bool IsHere(Ev.GuardedNestedEvent e) => e.Zone == "z";
+            }
+            """);
+
+    private static IEnumerable<string> EventReads(PluginPackage package)
+        => package.Manifest.RequiredCapabilities.Where(static id => id.StartsWith("event.", StringComparison.Ordinal));
+
+    private static async Task ShouldHandleGuarded(PluginPackage package)
+    {
+        using var server = PluginServer.Create(new InMemoryPluginMessageSink(), defaultPolicy: ChainPolicyWithEventRead());
+        var kernel = await server.InstallAsync(package);
+        var monster = new GuardedMonster("orc", 3, new GuardedStats(2, 7));
+        await kernel.ShouldHandleAsync(
+            ConventionEventAdapter<GuardedNestedEvent>.Create(),
+            new GuardedNestedEvent("z", monster, [monster]));
+    }
+
+    // What a hand-edited package looks like: same verified IR, but it no longer admits to the reads.
+    private static PluginPackage WithoutEventReads(PluginPackage package)
+    {
+        var metadata = new Dictionary<string, string>(package.Module.Metadata, StringComparer.Ordinal);
+        metadata.Remove("requiredCapabilities");
+        return package with
+        {
+            Manifest = package.Manifest with
+            {
+                RequiredCapabilities = package.Manifest.RequiredCapabilities
+                    .Where(static id => !id.StartsWith("event.", StringComparison.Ordinal))
+                    .ToArray()
+            },
+            Module = package.Module with { Metadata = metadata }
+        };
+    }
+}

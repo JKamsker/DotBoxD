@@ -19,6 +19,11 @@ public sealed class LiveSettingAttribute : Attribute;
 /// <see cref="Id"/> to the manifest's required capabilities, so a kernel that touches the property
 /// only installs under a policy granting it. Unannotated properties stay ungated (default-allow).
 /// </summary>
+/// <remarks>
+/// It also gates properties of the records an event property holds, directly or in a list or map. Reading one
+/// member (<c>e.Monster.Name</c>) needs only the capabilities on that path. Using the record, list or map as a
+/// value (copying, returning, comparing, or passing it on) needs every capability inside it.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class CapabilityAttribute : Attribute
 {

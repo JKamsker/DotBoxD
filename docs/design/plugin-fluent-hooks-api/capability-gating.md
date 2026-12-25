@@ -116,6 +116,17 @@ thing the IR uses**:
 
 - a host-call binding with a `RequiredCapability` → that capability;
 - a read of an event property annotated `[Capability("…")]` → that capability.
+- a read of an annotated member below an event property, such as `e.Monster.Health` → that capability. The
+  same holds for records inside a list or map.
+
+A record, list or map used as a value (copied to a local, returned, compared, wrapped in another record, or
+passed to a call) needs every capability inside it, because later reads can no longer be traced. Reading an
+ungated member such as `e.Monster.Name`, or a list's count, needs nothing. A chain that sends the plugin the
+whole event (`RunLocal` without `Select`, `RegisterLocal`) needs every capability the event carries.
+
+The host does not trust the declared set. Before the first dispatch it repeats this check on the verified IR
+and rejects the kernel with `DBXK044` if a capability is missing, so a hand-written package follows the same
+rule. The analyzer may declare more than the host requires, never less.
 
 It emits the union into the manifest as `RequiredCapabilities` (concrete ids, deduped):
 
