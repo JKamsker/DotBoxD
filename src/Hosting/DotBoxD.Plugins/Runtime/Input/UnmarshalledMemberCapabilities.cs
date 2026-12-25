@@ -136,7 +136,6 @@ internal static class UnmarshalledMemberCapabilities
     // An assembly can only use [Capability] when it references the assembly that declares it.
     private static bool CanDeclareGates(Assembly assembly)
         => assembly.IsDynamic ||
-           assembly == typeof(CapabilityAttribute).Assembly ||
            assembly.GetReferencedAssemblies().Any(static reference => string.Equals(
                reference.Name,
                typeof(CapabilityAttribute).Assembly.GetName().Name,

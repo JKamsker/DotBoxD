@@ -135,6 +135,22 @@ public sealed class NestedEventShapeCapabilityTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Event_interface_keeps_the_gates_of_properties_it_inherits()
+    {
+        var adapter = new Adapter<IDerivedEvent>(
+            new Parameter("e_Creature", SandboxType.Record([SandboxType.I32])),
+            static e => SandboxValue.FromRecord([SandboxValue.FromInt32(e.Creature.Health)]));
+        await AssertHealthMissing(adapter, new DerivedEvent(new Orc { Health = 3 }), IsPositive(Get(Var("e_Creature"), 0)));
+
+        var top = new Adapter<IDerivedEvent>(
+            new Parameter("e_Top", SandboxType.I32),
+            static e => SandboxValue.FromInt32(e.Top));
+        var exception = await Assert.ThrowsAsync<SandboxValidationException>(
+            () => RunAsync(top, new DerivedEvent(new Orc()) { Top = 3 }, [Return(IsPositive(Var("e_Top")))]));
+        Assert.Contains($"(missing: Handle: {Health}, ShouldHandle: {Health})", exception.Diagnostics[0].Message, StringComparison.Ordinal);
+    }
+
     private static async Task AssertHealthMissing<TEvent>(
         IPluginEventAdapter<TEvent> adapter,
         TEvent e,
@@ -237,6 +253,21 @@ public sealed class NestedEventShapeCapabilityTests
 
     [PolymorphicHandle(nameof(Id))]
     private sealed record Handle(long Id, [property: Capability(NestedEventShapeCapabilityTests.Health)] int Health);
+
+    private interface IBaseEvent
+    {
+        Orc Creature { get; }
+
+        [Capability(NestedEventShapeCapabilityTests.Health)]
+        int Top { get; }
+    }
+
+    private interface IDerivedEvent : IBaseEvent;
+
+    private sealed record DerivedEvent(Orc Creature) : IDerivedEvent
+    {
+        public int Top { get; init; }
+    }
 
     private sealed record PacketEvent(Packet Packet);
 

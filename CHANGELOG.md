@@ -41,7 +41,8 @@ Services, Kernels, and Pushdown.
   every capability inside it. If a custom event adapter changes a record's shape, any use of that parameter needs
   every capability inside it. **Behaviour change:** regenerate packages whose events carry nested gated members.
   Regenerated packages can declare more than before, also for list and map items read by key and `[KernelMethod]` arguments,
-  so the install policy may need more grants. An override of a gated property now keeps the gate. The event
+  so the install policy may need more grants. An override of a gated property now keeps the gate, and so does an
+  event interface that inherits a gated property. The event
   index now numbers record fields like the marshaller, so inherited members resolve to the right path (issue #261).
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted

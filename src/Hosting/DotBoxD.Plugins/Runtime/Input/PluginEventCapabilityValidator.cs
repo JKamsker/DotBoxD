@@ -119,17 +119,25 @@ internal static class PluginEventCapabilityValidator
     }
 
     internal static IEnumerable<PropertyInfo> ReadablePropertiesInHierarchy(Type eventType)
+        => Hierarchy(eventType)
+            .SelectMany(static type => type.GetProperties(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
+            .Where(static property =>
+                property.GetMethod?.IsPublic == true && property.GetIndexParameters().Length == 0);
+
+    private static IEnumerable<Type> Hierarchy(Type eventType)
     {
         for (var current = eventType; current is not null && current != typeof(object); current = current.BaseType)
         {
-            var properties = current.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
-            for (var i = 0; i < properties.Length; i++)
+            yield return current;
+        }
+
+        if (eventType.IsInterface)
+        {
+            // An interface has no base type; the properties it inherits are on its base interfaces.
+            foreach (var inherited in eventType.GetInterfaces())
             {
-                var property = properties[i];
-                if (property.GetMethod?.IsPublic == true && property.GetIndexParameters().Length == 0)
-                {
-                    yield return property;
-                }
+                yield return inherited;
             }
         }
     }

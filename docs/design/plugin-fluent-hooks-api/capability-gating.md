@@ -133,9 +133,11 @@ The host does not trust the declared set. Before the first dispatch it checks ag
   supplies, whether or not the IR reads it.
 - **Custom event adapters:** when the adapter gives a parameter a different record shape than the property's type
   marshals to, the host cannot tell which field holds what. Any use of that parameter then needs every capability
-  below the property's declared type, including a gate that an override replaces. It is also rejected if a missing
-  assembly makes a member's attributes unreadable. The host finds a property by the parameter name `e_<Property>`, so an adapter that uses other
-  names has to do its own gating. An adapter that uses the marshalled shape must also keep its field order. A
+  below the property's declared type, including a gate that an override replaces or that an implemented interface
+  declares. The kernel is also rejected if a missing assembly makes a member's attributes or a type's properties
+  unreadable.
+- **Adapter parameters:** the host finds a property by the parameter name `e_<Property>`, so an adapter that uses
+  other names has to do its own gating. An adapter that uses the marshalled shape must also keep its field order. A
   parameter that contains no record is the adapter's own projection and is not checked for nested members.
 
 An override of a gated property keeps the gate unless it declares its own. A gate on an interface property does not
