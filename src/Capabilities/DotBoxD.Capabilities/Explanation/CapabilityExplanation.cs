@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace DotBoxD.Capabilities;
 
 /// <summary>Why a capability check was denied. New reasons may be added, and the numeric order has no meaning.</summary>
@@ -47,4 +50,45 @@ public sealed record CapabilityExplanation(
     CapabilityDenialReason Reason,
     string Detail,
     string? Resource = null,
-    string? Action = null);
+    string? Action = null)
+{
+    private readonly string _detail = Printable(Detail);
+
+    /// <summary>
+    /// Operator-facing sentence. The plugin chooses some of the names in it, so control, format and line-separator
+    /// characters are replaced to keep them from forging a log line. The other properties hold the names unchanged.
+    /// </summary>
+    public string Detail
+    {
+        get => _detail;
+        init => _detail = Printable(value);
+    }
+
+    private static string Printable(string text)
+    {
+        if (text is null)
+        {
+            throw new ArgumentNullException(nameof(Detail));
+        }
+
+        var printable = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var category = CharUnicodeInfo.GetUnicodeCategory(text, i);
+            var isPair = char.IsSurrogatePair(text, i);
+            if (category is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            {
+                printable.Append('\uFFFD');
+            }
+            else
+            {
+                printable.Append(text, i, isPair ? 2 : 1);
+            }
+
+            i += isPair ? 1 : 0;
+        }
+
+        return printable.ToString();
+    }
+}

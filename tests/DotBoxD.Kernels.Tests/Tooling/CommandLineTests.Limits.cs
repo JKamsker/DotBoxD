@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using DotBoxD.Cli;
 
@@ -13,8 +14,10 @@ public sealed partial class CommandLineTests
         Assert.Equal(CommandLine.InvalidInput, oversized.Exit);
         Assert.Contains("1 MiB", oversized.Error, StringComparison.Ordinal);
 
-        await File.WriteAllBytesAsync(_path, [0x7B, 0xE9, 0x7D]);
-        Assert.Equal(CommandLine.InvalidInput, (await RunAsync("explain", _path)).Exit);
+        await File.WriteAllBytesAsync(_path, Encoding.Latin1.GetBytes(PureModule.Replace("example", "ex\u00E9", StringComparison.Ordinal)));
+        var undecodable = await RunAsync("explain", _path);
+        Assert.Equal(CommandLine.InvalidInput, undecodable.Exit);
+        Assert.Contains("[E9]", undecodable.Error, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -107,9 +107,9 @@ internal static class CapabilityDenialExplainer
         var sameResource = listed.Where(grant => CapabilityIdentifiers.Matches(grant.Resource, resource)).ToArray();
         return sameResource.Length == 0
             ? (CapabilityDenialReason.ResourceNotGranted,
-                $"'{capabilityId}' {state} for {List(listed.Select(grant => Quote(grant.Resource)))}, not for {Quote(resource)}.")
+                $"'{capabilityId}' {state} for {List(listed.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
             : (CapabilityDenialReason.ActionNotGranted,
-                $"'{capabilityId}' on {Quote(resource)} {state} for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for {Quote(action)}.");
+                $"'{capabilityId}' on '{resource}' {state} for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for '{action}'.");
     }
 
     // Admission passes with any covering grant, but a scoped one still denies calls outside its scope.
@@ -144,13 +144,7 @@ internal static class CapabilityDenialExplainer
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-    // The plugin chooses the resource of a call, so it must not be able to forge a log line.
-    private static string Quote(string value)
-        => $"'{string.Concat(value.Select(character => IsPrintable(character) ? character : '\uFFFD'))}'";
-
-    private static bool IsPrintable(char character)
-        => char.GetUnicodeCategory(character) is not (UnicodeCategory.Control or UnicodeCategory.Format
-            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+    private static string Quote(string value) => $"'{value}'";
 
     private static string Scope(CapabilityGrant grant)
         => $"{Quote(grant.Resource)} (actions: {List(grant.Actions.Select(Quote))})";

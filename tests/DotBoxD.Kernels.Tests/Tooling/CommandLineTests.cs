@@ -152,6 +152,10 @@ public sealed partial class CommandLineTests : IDisposable
         var package = PluginPackageJsonSerializer.Export(FireDamagePluginPackage.Create());
         using var denied = JsonDocument.Parse((await ExplainAsync(package, "--json")).Output);
         var root = denied.RootElement;
+        Assert.Equal(
+            ["schemaVersion", "moduleId", "accepted", "diagnostics", "diagnosticsTruncated", "capabilities", "bindings",
+                "execution", "functions", "operationsTruncated"],
+            Names(root));
 
         var capability = Only(root, "capabilities", "id", "host.message.write");
         Assert.Equal(["id", "allowed", "reason", "detail", "requested", "required", "bindings"], Names(capability));

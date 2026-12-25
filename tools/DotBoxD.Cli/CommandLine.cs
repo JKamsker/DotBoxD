@@ -22,8 +22,7 @@ public static class CommandLine
 
         --grant  Grants a capability id without parameters, such as log.write or host.message.*.
                  Repeat it for several. Without it every capability is denied. A bare module
-                 is rejected for a wildcard that matches none of its capabilities, or one that no
-                 built-in binding uses, and for an id that no built-in binding uses.
+                 can be rejected for a grant it does not use.
                  For a package, unused grants are ignored.
         --json   Writes one JSON object instead of text, for failures too.
 

@@ -117,10 +117,10 @@ public sealed class CapabilityExplainTests
     [Fact]
     public void A_resource_cannot_forge_a_log_line()
     {
-        var explanation = CapabilityAuthorizer.Explain(Policy, Session(), "files.read", "x'\nallowed\u2028", "read", Now);
+        var explanation = CapabilityAuthorizer.Explain(Policy, Session(), "files.read", "x'\nallowed\u2028\U000E0041", "read", Now);
 
-        Assert.Contains("not for 'x'\uFFFDallowed\uFFFD'", explanation.Detail, StringComparison.Ordinal);
-        Assert.Equal("x'\nallowed\u2028", explanation.Resource);
+        Assert.Contains("not for 'x'\uFFFDallowed\uFFFD\uFFFD'", explanation.Detail, StringComparison.Ordinal);
+        Assert.Equal("x'\nallowed\u2028\U000E0041", explanation.Resource);
     }
 
     [Fact]

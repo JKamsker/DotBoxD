@@ -56,6 +56,44 @@ public sealed class ExplainInstallTests
     }
 
     [Fact]
+    public async Task A_capability_that_only_the_manifest_requires_is_listed()
+    {
+        const string id = "event.read.secret";
+        using var server = PluginServer.Create(defaultPolicy: PluginAddendumTestPolicies.LongWall());
+        var package = FireDamagePluginPackage.Create();
+        package = package with
+        {
+            Manifest = package.Manifest with { RequiredCapabilities = [.. package.Manifest.RequiredCapabilities, id] },
+            Module = package.Module with
+            {
+                Metadata = new Dictionary<string, string>(package.Module.Metadata) { ["dotboxd.requiredCapabilities"] = id }
+            }
+        };
+        var failure = await Assert.ThrowsAsync<SandboxValidationException>(() => server.InstallAsync(package).AsTask());
+
+        var inspection = await server.ExplainInstallAsync(package);
+
+        Assert.Equal(failure.Diagnostics, inspection.Diagnostics);
+        var denied = Assert.Single(inspection.Capabilities, capability => !capability.Decision.Allowed);
+        Assert.Equal(id, denied.Decision.CapabilityId);
+        Assert.Equal(CapabilityDenialReason.NotGranted, denied.Decision.Reason);
+        Assert.True(denied.Required);
+        Assert.False(denied.Requested);
+        Assert.Empty(denied.Bindings);
+    }
+
+    [Fact]
+    public async Task A_rejected_server_extension_reports_the_install_diagnostics()
+    {
+        using var server = PluginServer.Create(configureHost: RpcKernelTestPackages.AddKillBinding);
+        var package = RpcKernelTestPackages.MonsterKiller();
+        var failure = await Assert.ThrowsAsync<SandboxValidationException>(
+            () => server.InstallServerExtensionAsync(package).AsTask());
+
+        Assert.Equal(failure.Diagnostics, (await server.ExplainInstallAsync(package)).Diagnostics);
+    }
+
+    [Fact]
     public async Task A_server_extension_is_explained_with_its_own_checks()
     {
         using var server = PluginServer.Create(

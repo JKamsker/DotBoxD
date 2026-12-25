@@ -79,6 +79,7 @@ public static class CapabilityResourcePaths
 public static NullCapabilityAuditSink Instance { get; } = new()
 public static string Normalize(string path)
 public static StringComparison PathComparison { get; } =
+public string Detail { get; init; }
 public string Id { get; }
 public string Resource { get; }
 public string Version { get; }

@@ -60,7 +60,7 @@ Each call costs about as much as preparing the package, so do not offer it to
 plugins.
 
 For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`. With a shared
-capability policy, pass the session as the fourth argument, and check
+capability policy, pass the `CapabilitySession` as the fourth argument, and check
 the capabilities even when `Accepted` is true: module validation does not look at the shared policy.
 
 ### Why was one call denied?
@@ -88,7 +88,7 @@ capability is granted at all, so compare the path or URL with the grant yourself
 | --- | --- |
 | `SessionMissing` | No host session was supplied. |
 | `IdentityMismatch` | The session or package has another plugin id or version than the policy. |
-| `PolicyNotCurrent` | The policy was revoked or replaced. |
+| `PolicyNotCurrent` | The policy or session was revoked, or the session was opened against another policy snapshot. |
 | `NotRequested` | The plugin never requested the capability. |
 | `NotGranted` | No grant covers the capability. |
 | `GrantExpired` | A grant covers the call, but it has expired. |
@@ -96,7 +96,8 @@ capability is granted at all, so compare the path or URL with the grant yourself
 | `ActionNotGranted` | Its grants for this resource, active or expired, are for other actions. |
 
 `Detail` lists what the policy grants instead. **Do not send it to the plugin:** it reveals your policy. The
-error a plugin sees stays generic. An explanation is a report, so never use it to authorize a call.
+error a plugin sees stays generic. The plugin chooses capability ids and resources. `Detail` is safe to write to a
+plain-text log, but escape the other properties and the diagnostics first. An explanation is a report, so never use it to authorize a call.
 
 ### Which backend runs it?
 
@@ -116,9 +117,8 @@ dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --gran
 
 Create `package.json` in the plugin with `PluginPackageJsonSerializer.Export(package)`. The tool never loads
 plugin assemblies. It starts with every capability denied, and each `--grant <capability>` adds one, without
-parameters. A bare module is rejected for a grant it cannot use: a wildcard that matches none of its
-capabilities or one that no built-in binding uses, or an id that no built-in binding uses.
-For a package, unused grants are ignored. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
+parameters. A bare module can be rejected for a grant it does not use. For a package,
+unused grants are ignored. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
 parameters, such as `file.read`, can only be explained in a host.
 
 The tool knows only the built-in bindings. If the package calls bindings of your own host, it reports
