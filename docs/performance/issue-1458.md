@@ -1,8 +1,8 @@
 # Issue #1458: EventQuery subscription churn within one routing group
 
 Registering or removing a subscription no longer copies the touched routing group's dictionary, its
-bucket, or the broad list. The cost of one change now depends on the tree depth instead of the number
-of live subscriptions. Publishing keeps its allocations and, comparing the
+bucket, or the broad list. For a given set of routing shapes, the cost of one change now depends on the
+tree depth instead of the number of live subscriptions. Publishing keeps its allocations and, comparing the
 best of six runs, is at most about 4% slower in the workloads measured.
 
 ## Baseline and reproduction
