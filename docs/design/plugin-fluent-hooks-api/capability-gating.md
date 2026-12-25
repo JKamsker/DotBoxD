@@ -134,10 +134,11 @@ The host does not trust the declared set. Before the first dispatch it checks ag
 - **Custom event adapters:** when the adapter gives a parameter a different record shape than the property's type
   marshals to, the host cannot tell which field holds what. Any use of that parameter then needs every capability
   below the property. The host finds a property by the parameter name `e_<Property>`, so an adapter that uses other
-  names has to do its own gating. A parameter that contains no record is the adapter's own projection and is not checked for
-  nested members.
+  names has to do its own gating. An adapter that uses the marshalled shape must also keep its field order. A
+  parameter that contains no record is the adapter's own projection and is not checked for nested members.
 
-An override of a gated property keeps the gate unless it declares its own.
+An override of a gated property keeps the gate unless it declares its own. A gate on an interface property does not
+apply to the class that implements it, so put the attribute on the class or record.
 
 Use ids that start with `event.read.` on event members. The host accepts another id only if a host binding that the
 kernel calls requires the same capability. Otherwise it rejects the manifest entry as `extra`.
@@ -205,8 +206,8 @@ Layer 1 makes Layer 2 unreachable for honest plugins.
   grants no `game.world.monster.write.*` capability, so a guardian that only calms is fine while a
   kernel that tries to *write* health is denied at install.
 - `GuardianKernel` reads `e.MonsterHealth` and calls `ctx.World.GetHealth(id)`; the analyzer derives
-  `RequiredCapabilities = [game.world.monster.health.get]`; install succeeds under the `…monster.*`
-  grant.
+  `RequiredCapabilities = [event.read.monster.health, game.world.monster.health.get]`; install succeeds under
+  grants for `event.read.monster.*` and `game.world.monster.*`.
 - A second demo kernel that calls `ctx.World.SetHealth(...)` without the update grant **fails to
   install** (Layer 1) - the example prints the denial, showing capability gating working.
 
@@ -214,8 +215,8 @@ Layer 1 makes Layer 2 unreachable for honest plugins.
 
 ## 7. Open questions for the critique panel
 
-1. **Gated property: omit vs. reject** (§4) - when a kernel reads a gated property it wasn't granted,
-   is rejecting the install enough, or must the adapter also omit the value (defense in depth)?
+1. **Gated property: omit vs. reject** (§4) - decided: the kernel is rejected and the adapter does not omit the
+   value.
 2. **Wildcard only on grants** (§3) - confirm requirements are always concrete; should authoring a
    wildcard *requirement* be a hard analyzer error?
 3. **`DisconnectPlugin` blast radius** (§5) - disconnecting drops *all* the plugin's kernels for one

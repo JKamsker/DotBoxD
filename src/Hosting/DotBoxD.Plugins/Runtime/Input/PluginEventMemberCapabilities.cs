@@ -68,10 +68,16 @@ internal static class PluginEventMemberCapabilities
     public static void AddAll(Type type, ISet<string> capabilities)
         => AddAll(type, capabilities, []);
 
-    public static void AddMember(MemberInfo member, ISet<string> capabilities)
+    /// <summary>
+    /// Adds the capability that gates <paramref name="member"/>, if there is one. With <paramref name="inherit"/>
+    /// that includes the gate of a property it overrides.
+    /// </summary>
+    public static void AddMember(MemberInfo member, ISet<string> capabilities, bool inherit = true)
     {
-        // Inherited, so that overriding a gated property does not drop its gate.
-        if (member.GetCustomAttribute<CapabilityAttribute>(inherit: true)?.Id is { } capability &&
+        var attribute = inherit
+            ? member.GetCustomAttribute<CapabilityAttribute>(inherit: true)
+            : member.GetCustomAttributes(typeof(CapabilityAttribute), inherit: false).FirstOrDefault() as CapabilityAttribute;
+        if (attribute?.Id is { } capability &&
             !string.IsNullOrWhiteSpace(capability))
         {
             capabilities.Add(capability);
@@ -115,10 +121,11 @@ internal static class PluginEventMemberCapabilities
             return KernelRpcMarshaller.SandboxTypeOf(type) == parameterType;
         }
         catch (Exception exception) when (exception is
-            NotSupportedException or InvalidOperationException or InvalidProgramException or ArgumentException)
+            NotSupportedException or InvalidOperationException or InvalidProgramException or ArgumentException ||
+            UnmarshalledMemberCapabilities.IsLoadFailure(exception))
         {
             // The marshaller compiles a getter per member, which fails in several ways for a type that only a custom
-            // adapter can project (a ref return, a pointer, a span).
+            // adapter can project (a ref return, a pointer, a span, a type in an assembly that is not deployed).
             return false;
         }
     }

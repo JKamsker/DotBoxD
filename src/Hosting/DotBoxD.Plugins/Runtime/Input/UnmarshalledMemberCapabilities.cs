@@ -1,11 +1,12 @@
 using System.Reflection;
+using DotBoxD.Plugins.Runtime.Rpc;
 
 namespace DotBoxD.Plugins.Runtime.Input;
 
 /// <summary>
 /// Finds gated members below a CLR type that only a custom event adapter can project. The marshaller's shape rules
 /// do not apply to such a type (it may be an interface, an unusual collection, or hide members), so this looks at
-/// every public member and never rejects a type.
+/// every public member and never rejects a type, also when a member's type is in an assembly that is not deployed.
 /// </summary>
 internal static class UnmarshalledMemberCapabilities
 {
@@ -56,16 +57,37 @@ internal static class UnmarshalledMemberCapabilities
         {
             if (property.GetMethod?.IsPublic == true)
             {
-                PluginEventMemberCapabilities.AddMember(property, capabilities);
-                AddAll(property.PropertyType, capabilities, visited);
+                // Base types are walked too, so an inherited gate is found where it is declared. Looking it up from
+                // here would load the types in the property's signature.
+                PluginEventMemberCapabilities.AddMember(property, capabilities, inherit: false);
+                AddMemberType(property, capabilities, visited);
             }
         }
 
         foreach (var field in declaring.GetFields(DeclaredPublicInstance))
         {
-            AddAll(field.FieldType, capabilities, visited);
+            AddMemberType(field, capabilities, visited);
         }
     }
+
+    private static void AddMemberType(MemberInfo member, ISet<string> capabilities, HashSet<Type> visited)
+    {
+        Type type;
+        try
+        {
+            type = KernelRpcMarshaller.RecordMemberType(member);
+        }
+        catch (Exception exception) when (IsLoadFailure(exception))
+        {
+            // No value of a type that cannot load can exist, so there is nothing gated to read below this member.
+            return;
+        }
+
+        AddAll(type, capabilities, visited);
+    }
+
+    public static bool IsLoadFailure(Exception exception)
+        => exception is FileNotFoundException or FileLoadException or BadImageFormatException or TypeLoadException;
 
     private static bool IsFrameworkType(Type type)
         => type.Assembly.GetName().Name is { } name &&

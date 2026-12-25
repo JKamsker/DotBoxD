@@ -63,6 +63,7 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
     [InlineData(".Select(e => e.Monster).Select(m => m.Name).RunLocal((v, ctx) => { })", Health, Secret)]
     [InlineData(".Select(e => new { e.Monster, e.Zone }).Select(p => p.Zone).RunLocal((v, ctx) => { })", Health, Secret)]
     [InlineData(".Select(e => { var m = e.Monster; return m.Health; }).RunLocal((v, ctx) => { })", Health, Secret)]
+    [InlineData(".Select(e => { var x = e; return x.Zone; }).RunLocal((v, ctx) => { })", Health, Secret)]
     [InlineData(".Select(e => { var n = 0; foreach (var m in e.Pack) { n += m.Health; } return n; }).RunLocal((v, ctx) => { })", Health, Secret)]
     [InlineData(".Where(e => IsHere(e)).Select(e => e.Zone).RunLocal((v, ctx) => { })", Health, Secret)]
     [InlineData(".RunLocal((v, ctx) => { })", Health, Secret)]
