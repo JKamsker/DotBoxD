@@ -23,6 +23,16 @@ public CapabilitySessionLease OpenSession(PluginIdentity identity)
 public CapabilitySessionLease(CapabilityPolicy policy)
 public DateTimeOffset? ExpiresAt { get; }
 public DateTimeOffset? ExpiresAt { get; init; }
+public enum CapabilityDenialReason
+public enum CapabilityDenialReason.ActionNotGranted
+public enum CapabilityDenialReason.GrantExpired
+public enum CapabilityDenialReason.IdentityMismatch
+public enum CapabilityDenialReason.None
+public enum CapabilityDenialReason.NotGranted
+public enum CapabilityDenialReason.NotRequested
+public enum CapabilityDenialReason.PolicyNotCurrent
+public enum CapabilityDenialReason.ResourceNotGranted
+public enum CapabilityDenialReason.SessionMissing
 public Guid IssuerId { get; init; }
 public Guid IssuerId => _issuerId
 public ICapabilityAuditSink AuditSink => Audit ?? NullCapabilityAuditSink.Instance
@@ -44,6 +54,7 @@ public sealed class NullCapabilityAuditSink : ICapabilityAuditSink
 public sealed record CapabilityAuditEvent( DateTimeOffset Timestamp, Guid CorrelationId, PluginIdentity Identity, long PolicyVersion, string Operation, string Resource, bool Allowed, string Reason, long BytesRead = 0, long BytesWritten = 0, TimeSpan? Duration = null)
 public sealed record CapabilityBrokerContext( CapabilitySession Session, CapabilityPolicy Policy, CapabilityResourceLimits Limits, ICapabilityAuditSink? Audit = null)
 public sealed record CapabilityDecision( bool Allowed, string Reason, PluginIdentity Identity, long PolicyVersion)
+public sealed record CapabilityExplanation( string CapabilityId, bool Allowed, CapabilityDenialReason Reason, string Detail, string? Resource = null, string? Action = null)
 public sealed record CapabilityGrant
 public sealed record CapabilityHttpResponse( int StatusCode, IReadOnlyDictionary<string, string> Headers, byte[] Body)
 public sealed record CapabilityPolicy
@@ -62,6 +73,7 @@ public static CapabilityDecision AuthorizeFile( CapabilityPolicy policy, Capabil
 public static CapabilityDecision AuthorizeFile( CapabilityPolicy policy, CapabilitySession session, string capabilityId, string fullPath, string action, DateTimeOffset now)
 public static CapabilityDecision AuthorizeRequested( CapabilityPolicy policy, CapabilitySession session, string capabilityId)
 public static CapabilityDecision Denied(CapabilitySession session, string reason)
+public static CapabilityExplanation Explain( CapabilityPolicy policy, CapabilitySession? session, string capabilityId, string? resource, string? action, DateTimeOffset now)
 public static class CapabilityAuthorizer
 public static class CapabilityResourcePaths
 public static NullCapabilityAuditSink Instance { get; } = new()

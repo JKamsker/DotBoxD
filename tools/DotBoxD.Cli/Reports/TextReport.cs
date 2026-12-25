@@ -1,0 +1,104 @@
+using System.Globalization;
+using System.Text;
+using DotBoxD.Kernels;
+using DotBoxD.Kernels.Model;
+
+namespace DotBoxD.Cli.Reports;
+
+internal static class TextReport
+{
+    public static string Write(ExplainReport report)
+    {
+        var inspection = report.Inspection;
+        var text = new StringBuilder();
+        text.Append("Module: ").AppendLine(Clean(inspection.ModuleId));
+        text.Append("Result: ").AppendLine(inspection.Accepted ? "accepted" : "rejected");
+        Section(text, "Problems", inspection.Diagnostics.Select(diagnostic =>
+            $"{Clean(diagnostic.Code)}{At(diagnostic.Span)}: {Clean(diagnostic.Message)}"));
+        if (report.HasUnknownCalls)
+        {
+            text.AppendLine("  Only built-in bindings are known here. If the call is a binding of your own host,")
+                .AppendLine("  call PluginServer.ExplainInstallAsync in that host.");
+        }
+
+        Section(text, "Capabilities", inspection.Capabilities.Select(capability =>
+            $"{(capability.Decision.Allowed ? "granted" : "denied "),-7} {Clean(capability.Decision.CapabilityId)}" +
+            (capability.Bindings.Count == 0 ? "" : $" (used by {Clean(string.Join(", ", capability.Bindings))})") +
+            $"{Environment.NewLine}          {Clean(capability.Decision.Detail)}"));
+        Section(text, "Host bindings", inspection.Bindings.Select(binding =>
+            string.Create(CultureInfo.InvariantCulture, $"{Clean(binding.Id)}: base fuel {binding.CostModel.BaseFuel}") +
+            (binding.IsAsync ? ", asynchronous" : "")));
+        Section(text, "Backend in Auto mode", report.Execution.Select(execution =>
+            $"{Clean(execution.Entrypoint)}: starts {Mode(execution.FirstRun.SelectedMode)}, " +
+            $"{Mode(execution.WarmRun.SelectedMode)} once warm. {Clean(execution.WarmRun.Reason)}"));
+        AppendOperations(text, report);
+        return text.ToString().TrimEnd();
+    }
+
+    /// <summary>Escapes characters that could forge report lines or drive the terminal.</summary>
+    public static string Clean(string value)
+    {
+        var text = new StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            if (char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            {
+                text.Append("\\u").Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                text.Append(character);
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static void AppendOperations(StringBuilder text, ExplainReport report)
+    {
+        string? function = null;
+        text.AppendLine().AppendLine("Lowered operations:");
+        foreach (var operation in report.Inspection.Operations)
+        {
+            if (operation.Function != function)
+            {
+                function = operation.Function;
+                text.Append("  ").AppendLine(Clean(function));
+            }
+
+            text.Append(' ', 4 + (operation.Depth * 2)).Append(Clean(operation.Kind));
+            if (operation.Name.Length > 0)
+            {
+                text.Append(' ').Append(Clean(operation.Name));
+            }
+
+            text.AppendLine(At(operation.Span));
+        }
+
+        if (report.Inspection.OperationsTruncated)
+        {
+            text.AppendLine("  (more operations were left out)");
+        }
+    }
+
+    private static void Section(StringBuilder text, string title, IEnumerable<string> lines)
+    {
+        var any = false;
+        foreach (var line in lines)
+        {
+            if (!any)
+            {
+                text.AppendLine().Append(title).AppendLine(":");
+                any = true;
+            }
+
+            text.Append("  ").AppendLine(line);
+        }
+    }
+
+    private static string Mode(ExecutionMode mode) => mode == ExecutionMode.Compiled ? "compiled" : "interpreted";
+
+    private static string At(SourceSpan? span)
+        => span is null ? "" : string.Create(CultureInfo.InvariantCulture, $" ({span.Line}:{span.Column})");
+}

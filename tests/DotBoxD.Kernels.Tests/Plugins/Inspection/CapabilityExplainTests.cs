@@ -1,0 +1,100 @@
+using DotBoxD.Capabilities;
+using Grant = DotBoxD.Capabilities.CapabilityGrant;
+using Request = DotBoxD.Capabilities.CapabilityRequest;
+
+namespace DotBoxD.Kernels.Tests.Plugins.Inspection;
+
+public sealed class CapabilityExplainTests
+{
+    private static readonly PluginIdentity Identity = new("shop", "1.0.0");
+    private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch.AddYears(50);
+
+    private static readonly CapabilityPolicy Policy = new(
+        Identity,
+        3,
+        [new Request("files.read"), new Request("mail.send"), new Request("clock"), new Request("ungranted")],
+        [
+            new Grant("files.*", "/data/*", ["read", "list"]),
+            new Grant("files.read", "/tmp/*", ["read"], Now.AddDays(-1)),
+            new Grant("mail.send", "team", ["send"], Now.AddDays(-2)),
+            new Grant("mail.*", "team", ["send"], Now.AddDays(-1)),
+            new Grant("clock"),
+            new Grant("unrequested")
+        ]);
+
+    [Theory]
+    [InlineData("files.read", "/data/a", "read", CapabilityDenialReason.None, "covers")]
+    [InlineData("files.read", "/data/a", "write", CapabilityDenialReason.ActionNotGranted, "'list', 'read', not for 'write'")]
+    [InlineData("files.read", "/tmp/a", "read", CapabilityDenialReason.ResourceNotGranted, "'/data/*', not for '/tmp/a'")]
+    [InlineData("mail.send", "team", "send", CapabilityDenialReason.GrantExpired, "2019-12-31T")]
+    [InlineData("ungranted", "x", "y", CapabilityDenialReason.NotGranted, "policy version 3")]
+    [InlineData("unrequested", "x", "y", CapabilityDenialReason.NotRequested, "did not request")]
+    [InlineData("files.read", null, null, CapabilityDenialReason.None, "each call still checks")]
+    [InlineData("mail.send", null, null, CapabilityDenialReason.GrantExpired, "expired")]
+    public void Names_the_check_that_denied(
+        string capability, string? resource, string? action, CapabilityDenialReason reason, string detail)
+    {
+        var explanation = CapabilityAuthorizer.Explain(Policy, Session(), capability, resource, action, Now);
+
+        Assert.Equal(reason, explanation.Reason);
+        Assert.Equal(reason == CapabilityDenialReason.None, explanation.Allowed);
+        Assert.Contains(detail, explanation.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Agrees_with_authorize_for_every_combination()
+    {
+        CapabilitySession[] sessions = [Session(), new(Identity, 2), new(new PluginIdentity("shop", "2.0.0"), 3)];
+        CapabilityPolicy[] policies = [Policy, new CapabilityPolicy(Identity, 3, Policy.Requested, Policy.Grants) { Revoked = true }];
+        string[] capabilities = ["files.read", "mail.send", "clock", "ungranted", "unrequested", "unknown", "*", ""];
+        string[] resources = ["/data/a", "/data/", "/tmp/a", "team", "*", " "];
+        string[] actions = ["read", "send", "*", " "];
+        DateTimeOffset[] times = [Now, Now.AddDays(-1), Now.AddDays(-3)];
+
+        foreach (var policy in policies)
+            foreach (var session in sessions)
+                foreach (var capability in capabilities)
+                    foreach (var resource in resources)
+                        foreach (var action in actions)
+                            foreach (var time in times)
+                            {
+                                var decision = CapabilityAuthorizer.Authorize(policy, session, capability, resource, action, time);
+                                var explanation = CapabilityAuthorizer.Explain(policy, session, capability, resource, action, time);
+                                Assert.True(
+                                    decision.Allowed == explanation.Allowed,
+                                    $"{capability} {resource} {action}: {explanation}");
+                                Assert.Equal(explanation.Allowed, explanation.Reason == CapabilityDenialReason.None);
+                            }
+    }
+
+    [Fact]
+    public void Session_problems_are_named_before_grants()
+    {
+        using var revoked = new CancellationTokenSource();
+        revoked.Cancel();
+
+        AssertReason(null, CapabilityDenialReason.SessionMissing, "none was supplied");
+        AssertReason(new(new PluginIdentity("other", "1.0.0"), 3), CapabilityDenialReason.IdentityMismatch, "'other' version '1.0.0'");
+        AssertReason(new(Identity, 2), CapabilityDenialReason.PolicyNotCurrent, "version 2, but the policy is version 3");
+        AssertReason(new(Identity, 3, revoked.Token), CapabilityDenialReason.PolicyNotCurrent, "revoked");
+    }
+
+    [Fact]
+    public void A_resource_without_an_action_is_an_argument_error()
+        => Assert.Throws<ArgumentException>(() => CapabilityAuthorizer.Explain(Policy, Session(), "clock", "x", null, Now));
+
+    [Fact]
+    public void Runtime_denial_text_does_not_name_the_policy()
+        => Assert.Equal(
+            "capability, resource, or action is not granted",
+            CapabilityAuthorizer.Authorize(Policy, Session(), "files.read", "/tmp/a", "read", Now).Reason);
+
+    private static CapabilitySession Session() => new(Identity, 3);
+
+    private static void AssertReason(CapabilitySession? session, CapabilityDenialReason reason, string detail)
+    {
+        var explanation = CapabilityAuthorizer.Explain(Policy, session, "clock", null, null, Now);
+        Assert.Equal(reason, explanation.Reason);
+        Assert.Contains(detail, explanation.Detail, StringComparison.Ordinal);
+    }
+}

@@ -119,6 +119,7 @@ export default defineConfig({
           items: [
             { label: 'Glossary', slug: 'reference/glossary' },
             { label: 'Diagnostics (DBXS / DBXK)', slug: 'reference/diagnostics' },
+            { label: 'Explain a denied plugin', slug: 'reference/explain-denials' },
             { label: 'Consumer testing kit', slug: 'reference/testing' },
             { label: 'Schemas', slug: 'reference/schemas' },
             {

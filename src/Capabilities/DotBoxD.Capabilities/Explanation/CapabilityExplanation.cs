@@ -1,0 +1,50 @@
+namespace DotBoxD.Capabilities;
+
+/// <summary>Why a capability check was denied. Ordered from session problems to grant problems.</summary>
+public enum CapabilityDenialReason
+{
+    /// <summary>The check was allowed.</summary>
+    None,
+
+    /// <summary>No host session was supplied, so nothing can be authorized.</summary>
+    SessionMissing,
+
+    /// <summary>The session belongs to another plugin id or version than the policy.</summary>
+    IdentityMismatch,
+
+    /// <summary>The policy or session was revoked, or the session was opened against another policy snapshot.</summary>
+    PolicyNotCurrent,
+
+    /// <summary>The plugin never requested the capability, so a grant for it has no effect.</summary>
+    NotRequested,
+
+    /// <summary>No grant covers the capability id.</summary>
+    NotGranted,
+
+    /// <summary>Every grant that covers the capability id has expired.</summary>
+    GrantExpired,
+
+    /// <summary>The capability is granted, but not for this resource.</summary>
+    ResourceNotGranted,
+
+    /// <summary>The capability is granted for this resource, but not for this action.</summary>
+    ActionNotGranted
+}
+
+/// <summary>
+/// Host-side explanation of one capability check. <see cref="Detail"/> names grants, resources and
+/// expiry times from the host's policy: show it to the host's operator, not to the plugin.
+/// </summary>
+/// <param name="CapabilityId">Capability that was checked.</param>
+/// <param name="Allowed">Whether the check is allowed.</param>
+/// <param name="Reason">Machine-readable reason, or <see cref="CapabilityDenialReason.None"/> when allowed.</param>
+/// <param name="Detail">Operator-facing sentence. The wording is not a stable contract; match on <paramref name="Reason"/>.</param>
+/// <param name="Resource">Resource that was checked, or <see langword="null"/> when only the capability id was.</param>
+/// <param name="Action">Action that was checked, or <see langword="null"/> when only the capability id was.</param>
+public sealed record CapabilityExplanation(
+    string CapabilityId,
+    bool Allowed,
+    CapabilityDenialReason Reason,
+    string Detail,
+    string? Resource = null,
+    string? Action = null);
