@@ -108,6 +108,7 @@ export default defineConfig({
           label: 'Security',
           items: [
             { label: 'Sandbox caveats', slug: 'security/sandbox-caveats' },
+            { label: 'Signed plugins & upgrades', slug: 'security/signed-plugins' },
             {
               label: 'Security policy',
               link: 'https://github.com/JKamsker/DotBoxD/blob/main/SECURITY.md',
