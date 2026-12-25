@@ -16,8 +16,9 @@ public sealed partial class PluginServer
     /// <see langword="null"/>, its default policy. A package with an RPC entrypoint is
     /// explained as <see cref="InstallServerExtensionAsync"/>, any other as <see cref="InstallAsync"/>.
     /// <para>
-    /// Not covered, because only a real install can decide them: compilation, session install limits, and whether
-    /// another session already owns the plugin id.
+    /// Not covered, because only a real install can decide them: session install limits, and whether another
+    /// session already owns the plugin id. Compilation is not covered either; a failure there shows on the first
+    /// run that needs the compiled entrypoint.
     /// </para>
     /// <para>
     /// Each call costs about as much as preparing the package, and the result names host policy details. Offer it
@@ -66,7 +67,7 @@ public sealed partial class PluginServer
             Accepted = plan is not null,
             Diagnostics = diagnostics,
             InstallPermissions = installPolicy.CapabilityPolicy is { } shared
-                ? SharedInstallPermissions(shared, session, package.Manifest)
+                ? SharedInstallPermissions(shared, session, package)
                 : [],
             Plan = plan
         };
@@ -77,14 +78,24 @@ public sealed partial class PluginServer
     private static IReadOnlyList<CapabilityExplanation> SharedInstallPermissions(
         CapabilityPolicy shared,
         CapabilitySession? session,
-        PluginManifest manifest)
+        PluginPackage package)
     {
         var now = DateTimeOffset.UtcNow;
-        return InstalledKernelPermissions.InstallPermissions(manifest)
+        var matchesPackage = PluginInstallIdentityValidator.MatchesPackage(shared.Identity, package);
+        return InstalledKernelPermissions.InstallPermissions(package.Manifest)
             .Where(permission => permission.Resource is not null)
             .Distinct()
             .Select(permission => CapabilityAuthorizer.Explain(
                 shared, session, permission.Id, permission.Resource, permission.Action, now))
+            .Select(explanation => explanation.Allowed && !matchesPackage
+                ? explanation with
+                {
+                    Allowed = false,
+                    Reason = CapabilityDenialReason.IdentityMismatch,
+                    Detail = $"The package is '{package.Manifest.PluginId}' version '{package.Module.Version}', but the policy " +
+                             $"is for '{shared.Identity.Id}' version '{shared.Identity.Version}'."
+                }
+                : explanation)
             .ToArray()
             .AsReadOnly();
     }

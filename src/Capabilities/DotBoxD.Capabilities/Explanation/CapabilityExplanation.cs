@@ -21,7 +21,7 @@ public enum CapabilityDenialReason
     /// <summary>No grant covers the capability id.</summary>
     NotGranted,
 
-    /// <summary>Every grant that covers the capability id has expired.</summary>
+    /// <summary>A grant covers the check, but it has expired.</summary>
     GrantExpired,
 
     /// <summary>The capability is granted, but not for this resource.</summary>

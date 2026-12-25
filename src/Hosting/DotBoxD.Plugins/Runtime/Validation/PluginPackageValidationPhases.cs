@@ -82,6 +82,12 @@ internal static class PluginPackageValidationPhases
             return;
         }
 
+        if (subscriptions.Count > 1)
+        {
+            // Already rejected. Checking each one would let a small package produce gigabytes of messages.
+            return;
+        }
+
         foreach (var subscription in subscriptions)
         {
             ValidateSubscription(subscription, metadataKernel, diagnostics);

@@ -7,14 +7,17 @@ namespace DotBoxD.Cli.Reports;
 
 internal static class TextReport
 {
+    // A hostile file can cause many problems, each with a long message.
+    private const int MaxProblems = 100;
+    private const int MaxMessageLength = 2_000;
+
     public static string Write(ExplainReport report)
     {
         var inspection = report.Inspection;
         var text = new StringBuilder();
         text.Append("Module: ").AppendLine(Clean(inspection.ModuleId));
         text.Append("Result: ").AppendLine(inspection.Accepted ? "accepted" : "rejected");
-        Section(text, "Problems", inspection.Diagnostics.Select(diagnostic =>
-            $"{Clean(diagnostic.Code)}{At(diagnostic.Span)}: {Clean(diagnostic.Message)}"));
+        Section(text, "Problems", Problems(inspection.Diagnostics, At));
         if (report.HasUnknownCalls)
         {
             text.AppendLine("  Only built-in bindings are known here. If the call is a binding of your own host,")
@@ -37,10 +40,24 @@ internal static class TextReport
 
     public static string WriteError(Exception exception)
         => exception is SandboxValidationException { Diagnostics: var diagnostics }
-            ? string.Join(
-                Environment.NewLine,
-                diagnostics.Select(diagnostic => $"{Clean(diagnostic.Code)}: {Clean(diagnostic.Message)}"))
+            ? string.Join(Environment.NewLine, Problems(diagnostics, static _ => ""))
             : Clean(exception.Message);
+
+    private static IEnumerable<string> Problems(IReadOnlyList<SandboxDiagnostic> diagnostics, Func<SourceSpan?, string> at)
+    {
+        foreach (var diagnostic in diagnostics.Take(MaxProblems))
+        {
+            var message = diagnostic.Message.Length <= MaxMessageLength
+                ? diagnostic.Message
+                : $"{diagnostic.Message[..MaxMessageLength]}...";
+            yield return $"{Clean(diagnostic.Code)}{at(diagnostic.Span)}: {Clean(message)}";
+        }
+
+        if (diagnostics.Count > MaxProblems)
+        {
+            yield return string.Create(CultureInfo.InvariantCulture, $"(and {diagnostics.Count - MaxProblems} more)");
+        }
+    }
 
     /// <summary>Escapes characters that could forge report lines or drive the terminal.</summary>
     public static string Clean(string value)

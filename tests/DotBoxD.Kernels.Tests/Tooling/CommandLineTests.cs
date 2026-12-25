@@ -116,6 +116,76 @@ public sealed class CommandLineTests : IDisposable
         Assert.True(result.Exit == CommandLine.Accepted, result.Output);
     }
 
+    [Fact]
+    public async Task Json_output_keeps_its_field_names_and_values()
+    {
+        var package = PluginPackageJsonSerializer.Export(FireDamagePluginPackage.Create());
+        using var denied = JsonDocument.Parse((await ExplainAsync(package, "--json")).Output);
+        var root = denied.RootElement;
+
+        var capability = Only(root, "capabilities", "id", "host.message.write");
+        Assert.Equal(["id", "allowed", "reason", "detail", "requested", "required", "bindings"], Names(capability));
+        Assert.False(capability.GetProperty("allowed").GetBoolean());
+        Assert.True(capability.GetProperty("required").GetBoolean());
+        Assert.Equal("notGranted", capability.GetProperty("reason").GetString());
+        Assert.Equal("host.message.send", Assert.Single(capability.GetProperty("bindings").EnumerateArray()).GetString());
+
+        var binding = Only(root, "bindings", "id", "host.message.send");
+        Assert.Equal(["id", "requiredCapability", "baseFuel", "perByteFuel", "maxCallsPerRun", "isAsync"], Names(binding));
+        Assert.Equal("host.message.write", binding.GetProperty("requiredCapability").GetString());
+        Assert.True(binding.GetProperty("isAsync").GetBoolean());
+
+        var diagnostic = root.GetProperty("diagnostics").EnumerateArray().First();
+        Assert.Equal(["code", "message", "severity", "position"], Names(diagnostic));
+        Assert.Equal("error", diagnostic.GetProperty("severity").GetString());
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public async Task Package_diagnostics_point_to_the_file(string lineEnding)
+    {
+        var package = PluginPackageJsonSerializer.Export(FireDamagePluginPackage.Create(), indented: true)
+            .Replace("\"host.message.send\"", "\"shop.price\"", StringComparison.Ordinal).ReplaceLineEndings(lineEnding);
+        var result = await ExplainAsync(package, "--json", "--grant", "*");
+
+        using var json = JsonDocument.Parse(result.Output);
+        var position = Only(json.RootElement, "diagnostics", "code", "E-CALL-UNKNOWN").GetProperty("position");
+        var lines = package.ReplaceLineEndings("\n").Split('\n');
+        var call = Array.FindIndex(lines, line => line.Contains("shop.price", StringComparison.Ordinal));
+        Assert.Equal(call, position.GetProperty("line").GetInt32());
+    }
+
+    [Fact]
+    public async Task Many_subscriptions_with_a_long_kernel_name_stay_a_short_error()
+    {
+        var subscriptions = string.Join(',', Enumerable.Repeat("""{"event":"e","kernel":"k"}""", 5_000));
+        var input = $$$"""
+            {"manifest":{"pluginId":"example","contract":"IEventKernel<e>","mode":"Auto","effects":["Cpu"],"liveSettings":[],
+            "subscriptions":[{{{subscriptions}}}]},"module":{{{PureModule[..^1]}}},
+            "metadata":{"pluginId":"example","kernel":"{{{new string('K', 60_000)}}}"} } }
+            """;
+
+        var result = await ExplainAsync(input);
+
+        Assert.Equal(CommandLine.InvalidInput, result.Exit);
+        Assert.Contains("exactly one hook subscription", result.Error, StringComparison.Ordinal);
+        Assert.InRange(result.Error.Length, 1, 10_000);
+    }
+
+    [Fact]
+    public async Task A_long_list_of_problems_is_cut()
+    {
+        var bad = string.Join(',', Enumerable.Repeat("""{"op":"return","value":{"call":"shop.price","args":[]}}""", 300));
+        var result = await ExplainAsync(PureModule.Replace(
+            """{"op":"return","value":{"i32":42}}""", bad, StringComparison.Ordinal));
+
+        Assert.Equal(CommandLine.Rejected, result.Exit);
+        Assert.Matches(@"\(and \d+ more\)", result.Output);
+        Assert.Equal(100, result.Output.Split('\n').Count(line => line.StartsWith("  E-", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -151,6 +221,11 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task Help_succeeds()
         => Assert.Contains("Exit codes", (await RunAsync("--help")).Output, StringComparison.Ordinal);
+
+    private static JsonElement Only(JsonElement root, string list, string key, string value)
+        => Assert.Single(root.GetProperty(list).EnumerateArray(), item => item.GetProperty(key).GetString() == value);
+
+    private static IEnumerable<string> Names(JsonElement item) => item.EnumerateObject().Select(property => property.Name);
 
     private async Task<(int Exit, string Output, string Error)> ExplainAsync(string input, params string[] options)
     {

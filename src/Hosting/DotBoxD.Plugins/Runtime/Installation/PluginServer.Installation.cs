@@ -165,6 +165,8 @@ public sealed partial class PluginServer
             PluginPackageValidator.ValidatePrepared(package, plan, Events, installPolicy);
         }
 
+        // The kernel builds its store the same way; checking here lets an explanation see a default the policy refuses.
+        _ = LiveSettingStore.FromDefinitions(package.Manifest.LiveSettings, plan.Budget.MaxStringLength);
         return plan;
     }
 

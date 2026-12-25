@@ -93,6 +93,50 @@ public sealed class ExplainInstallTests
     }
 
     [Fact]
+    public async Task A_package_of_another_version_than_the_policy_is_named()
+    {
+        var package = ProjectingPackage();
+        var inspection = await ExplainSharedAsync(
+            missing: null, package with { Module = package.Module with { Version = new SemVersion(2, 0, 0) } });
+
+        Assert.False(inspection.Accepted);
+        Assert.All(inspection.InstallPermissions, permission =>
+        {
+            Assert.Equal(CapabilityDenialReason.IdentityMismatch, permission.Reason);
+            Assert.Contains("version '2.0.0', but the policy is for 'projected' version '1.0.0'", permission.Detail, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task A_live_setting_default_beyond_the_policy_limit_is_rejected_like_the_install()
+    {
+        var policy = SandboxPolicyBuilder.Create().GrantLogging().WithFuel(100_000).WithMaxStringLength(16).Build();
+        using var server = PluginServer.Create(defaultPolicy: policy);
+        var package = ProjectingPackage();
+        package = package with
+        {
+            Manifest = package.Manifest with
+            {
+                LiveSettings = [new LiveSettingDefinition("tag", "string", new string('x', 17), null, null)]
+            },
+            Module = package.Module with
+            {
+                Functions = [.. package.Module.Functions.Select(function => function with
+                {
+                    Parameters = [.. function.Parameters, new Parameter("tag", SandboxType.String)]
+                })]
+            }
+        };
+        var failure = await Assert.ThrowsAsync<SandboxValidationException>(() => server.InstallAsync(package).AsTask());
+
+        var inspection = await server.ExplainInstallAsync(package);
+
+        Assert.Equal("DBXK023", Assert.Single(failure.Diagnostics).Code);
+        Assert.False(inspection.Accepted);
+        Assert.Equal(failure.Diagnostics, inspection.Diagnostics);
+    }
+
+    [Fact]
     public async Task A_shared_policy_without_a_session_is_named()
     {
         using var store = new CapabilityPolicyStore();
@@ -127,13 +171,13 @@ public sealed class ExplainInstallTests
         Assert.Equal(failure.Diagnostics, inspection.Diagnostics);
     }
 
-    private static async Task<KernelInspection> ExplainSharedAsync(string? missing)
+    private static async Task<KernelInspection> ExplainSharedAsync(string? missing, PluginPackage? package = null)
     {
         using var store = new CapabilityPolicyStore();
         using var server = PluginServer.Create(defaultPolicy: SharedPolicy(store, missing));
         using var lease = store.OpenSession(Identity);
         using var session = server.CreateSession(lease.Session);
-        return await session.ExplainInstallAsync(ProjectingPackage());
+        return await session.ExplainInstallAsync(package ?? ProjectingPackage());
     }
 
     private static SandboxPolicy SharedPolicy(CapabilityPolicyStore store, string? missing)

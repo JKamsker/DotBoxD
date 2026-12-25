@@ -63,9 +63,12 @@ internal static class CapabilityDenialExplainer
 
         return matching.Any(grant => grant.IsActive(now))
             ? null
-            : (CapabilityDenialReason.GrantExpired,
-                $"The grant for '{capabilityId}' expired at {matching.Max(grant => grant.ExpiresAt!.Value).ToString("O", CultureInfo.InvariantCulture)}.");
+            : Expired(capabilityId, matching);
     }
+
+    private static (CapabilityDenialReason, string) Expired(string capabilityId, IEnumerable<CapabilityGrant> expired)
+        => (CapabilityDenialReason.GrantExpired,
+            $"The grant for '{capabilityId}' expired at {expired.Max(grant => grant.ExpiresAt!.Value).ToString("O", CultureInfo.InvariantCulture)}.");
 
     private static (CapabilityDenialReason, string) CheckScope(
         CapabilityPolicy policy,
@@ -90,12 +93,19 @@ internal static class CapabilityDenialExplainer
             return (CapabilityDenialReason.ActionNotGranted, "The action is blank, which no grant covers.");
         }
 
+        var expired = Covering(policy, capabilityId)
+            .Where(grant => !grant.IsActive(now) && grant.Allows(resource, action)).ToArray();
+        if (expired.Length > 0)
+        {
+            return Expired(capabilityId, expired);
+        }
+
         var sameResource = active.Where(grant => CapabilityIdentifiers.Matches(grant.Resource, resource)).ToArray();
         return sameResource.Length == 0
             ? (CapabilityDenialReason.ResourceNotGranted,
-                $"'{capabilityId}' is granted for {List(active.Select(grant => grant.Resource))}, not for '{resource}'.")
+                $"'{capabilityId}' is granted for {List(active.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
             : (CapabilityDenialReason.ActionNotGranted,
-                $"'{capabilityId}' on '{resource}' is granted for {List(sameResource.SelectMany(grant => grant.Actions))}, not for '{action}'.");
+                $"'{capabilityId}' on '{resource}' is granted for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for '{action}'.");
     }
 
     // Admission passes with any covering grant, but a scoped one still denies calls outside its scope.
@@ -103,8 +113,9 @@ internal static class CapabilityDenialExplainer
     {
         var active = Covering(policy, capabilityId).Where(grant => grant.IsActive(now)).ToArray();
         return active.Any(grant => grant.IsUnscoped)
-            ? "An active grant covers this capability for every resource and action."
-            : $"An active grant covers this capability for {List(active.Select(grant => grant.Resource))} only; " +
+            ? "An active grant covers this capability and does not limit its resource or action. " +
+              "File and HTTP bindings still match the path or URL with their own rules."
+            : $"An active grant covers this capability only for {List(active.Select(Scope))}; " +
               "calls for another resource or action, or that name no resource, are denied.";
     }
 
@@ -128,10 +139,15 @@ internal static class CapabilityDenialExplainer
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 
+    private static string Quote(string value) => $"'{value}'";
+
+    private static string Scope(CapabilityGrant grant)
+        => $"{Quote(grant.Resource)} (actions: {List(grant.Actions.Select(Quote))})";
+
     private static string List(IEnumerable<string> values)
     {
         var distinct = values.Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
-        var shown = string.Join(", ", distinct.Take(MaxListedValues).Select(value => $"'{value}'"));
+        var shown = string.Join(", ", distinct.Take(MaxListedValues));
         return distinct.Length <= MaxListedValues ? shown : $"{shown} and {Text(distinct.Length - MaxListedValues)} more";
     }
 }

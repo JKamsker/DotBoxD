@@ -43,8 +43,8 @@ if (!inspection.Accepted)
 If your host uses a shared capability policy, call `ExplainInstallAsync` on the `PluginSession` instead, so
 its session is checked too.
 
-Three things only show up in a real install: compiler failures, a session's install limits, and a plugin id that
-another session already owns. The report also does not include capabilities you withdraw later with
+Two things only show up in a real install: a session's install limits, and a plugin id that another session
+already owns. A compiler failure shows on the first run that needs the compiled entrypoint. The report also does not include capabilities you withdraw later with
 `SandboxHost.RevokeCapability`. Each call costs about as much as preparing the package, so do not offer it to
 plugins.
 
@@ -57,14 +57,18 @@ takes the same arguments as `Authorize` and names the check that failed. A bindi
 its own is authorized with its binding id as the resource and `invoke` as the action, so pass those two values
 for it.
 
+File and HTTP calls match paths and URLs with their own rules. For those, pass `null` for the resource and the
+action, which explains only whether the capability is granted at all, and compare the path or URL with the
+grant yourself.
+
 | `Reason` | Meaning |
 | --- | --- |
 | `SessionMissing` | No host session was supplied. |
-| `IdentityMismatch` | The session belongs to another plugin id or version. |
+| `IdentityMismatch` | The session or package has another plugin id or version than the policy. |
 | `PolicyNotCurrent` | The policy was revoked or replaced. |
 | `NotRequested` | The plugin never requested the capability. |
 | `NotGranted` | No grant covers the capability. |
-| `GrantExpired` | Every grant that covers it has expired. |
+| `GrantExpired` | A grant covers the call, but it has expired. |
 | `ResourceNotGranted` | It is granted for other resources. |
 | `ActionNotGranted` | It is granted for this resource, but for other actions. |
 
@@ -93,19 +97,45 @@ parameters. Sending messages needs both grants above, because that binding is as
 parameters, such as `file.read`, can only be explained in a host.
 
 The tool knows only the built-in bindings. If the package calls bindings of your own host, it reports
-`E-CALL-UNKNOWN`; use `ExplainInstallAsync` in that host instead.
+`E-CALL-UNKNOWN` once the capabilities it requests are granted; use `ExplainInstallAsync` in that host instead.
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Accepted. |
 | `1` | Rejected. The report says why. |
-| `2` | Wrong arguments, or a file that is not a valid package or module. This includes a package with an inconsistent manifest. |
+| `2` | Wrong arguments, or a file that is not a valid package or module. This includes a package that fails the import checks, for example because its manifest and module ids differ. |
 
 Positions such as `(44:22)` are the line and column in the file you passed.
 
 `--json` writes one object with `schemaVersion: 1`, `moduleId`, `accepted`, `diagnostics`, `capabilities`,
 `bindings`, `execution`, `functions` (the lowered operations of each function) and `operationsTruncated`. A
-failure with exit code `2` has only `schemaVersion` and `error`.
+failure with exit code `2` has only `schemaVersion` and `error`. The entries look like this:
+
+```json
+{
+  "diagnostics": [{ "code": "E-POLICY-CAP", "message": "...", "severity": "error", "position": null }],
+  "capabilities": [{
+    "id": "host.message.write", "allowed": false, "reason": "notGranted", "detail": "...",
+    "requested": false, "required": true, "bindings": ["host.message.send"]
+  }],
+  "bindings": [{
+    "id": "host.message.send", "requiredCapability": "host.message.write",
+    "baseFuel": 0, "perByteFuel": 0, "maxCallsPerRun": null, "isAsync": true
+  }],
+  "execution": [{
+    "entrypoint": "Handle",
+    "firstRun": { "mode": "interpreted", "reason": "..." },
+    "warmRun": { "mode": "interpreted", "reason": "..." }
+  }],
+  "functions": [{
+    "id": "Handle",
+    "operations": [{ "kind": "call", "name": "host.message.send", "depth": 1, "position": { "line": 44, "column": 22 } }]
+  }]
+}
+```
+
+`execution` is filled only for an accepted input. It assumes a host that runs kernels in Auto mode with the
+default threshold, whatever mode the manifest names.
 
 ## Where each part belongs
 
