@@ -68,7 +68,8 @@ python3 eng/supply-chain/release_inventory.py
   makes obsolete. Pack does not notice a deleted suppression file on an incremental run, so check from a
   clean `obj`. No stable version exists yet, so the baseline is a main prerelease. Once a stable
   version ships, pin that and raise `VersionPrefix` in `Directory.Build.props` to the next planned version
-  in the same pull request, because CI packs `<VersionPrefix>-ci.N`. Also remove `DotBoxDNewPackage` from
+  in the same pull request, because CI packs `<VersionPrefix>-ci.N`. Update the
+  versions pinned in `templates/` too (see `templates/README.md`), and remove `DotBoxDNewPackage` from
   packages that exist at the new baseline.
 - **New package:** set `<DotBoxDNewPackage>true</DotBoxDNewPackage>` in its project until its first
   version is on NuGet.org and the baseline has moved to that version or a later one.
