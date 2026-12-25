@@ -55,7 +55,7 @@ public sealed partial class SandboxHost : IDisposable
         ArgumentNullException.ThrowIfNull(policy);
         cancellationToken.ThrowIfCancellationRequested();
         ExecutionPlanGuard.EnsurePolicyLimits(policy);
-        var validation = new ModuleValidator().Validate(module, _bindings, policy);
+        var validation = new ModuleValidator().ValidateForPreparation(module, _bindings, policy, cancellationToken);
         if (!validation.Succeeded)
         {
             throw new SandboxValidationException(validation.Diagnostics);
@@ -67,7 +67,8 @@ public sealed partial class SandboxHost : IDisposable
             _bindings,
             validation.Functions,
             validation.BindingReferences,
-            _planSigningKey);
+            _planSigningKey,
+            cancellationToken);
         _preparedPlans.Register(plan);
         return ValueTask.FromResult(plan);
     }
@@ -77,7 +78,8 @@ public sealed partial class SandboxHost : IDisposable
 
     internal IReadOnlyList<string> GetRequiredCapabilities(
         SandboxModule module,
-        SandboxPolicy? policy)
+        SandboxPolicy? policy,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(module);
         ThrowIfDisposed();
@@ -86,7 +88,8 @@ public sealed partial class SandboxHost : IDisposable
         var validation = new ModuleValidator().ValidateForCapabilityDiscovery(
             module,
             _bindings,
-            declaredOpaqueIdTypes);
+            declaredOpaqueIdTypes,
+            cancellationToken);
         if (!validation.Succeeded)
         {
             throw new SandboxValidationException(validation.Diagnostics);

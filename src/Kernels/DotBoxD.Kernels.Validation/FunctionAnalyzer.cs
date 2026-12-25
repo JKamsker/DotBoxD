@@ -14,6 +14,7 @@ internal sealed partial class FunctionAnalyzer
     private readonly CollectionCallAnalyzer _collections;
     private readonly NumericConversionCallAnalyzer _numericConversions;
     private readonly IReadOnlySet<string> _declaredOpaqueIdTypes;
+    private readonly CancellationToken _cancellationToken;
     private readonly Dictionary<string, FunctionAnalysis> _analyzed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _analyzing = new(StringComparer.Ordinal);
 
@@ -21,11 +22,13 @@ internal sealed partial class FunctionAnalyzer
         SandboxModule module,
         IBindingCatalog bindings,
         List<SandboxDiagnostic> diagnostics,
-        IReadOnlySet<string> declaredOpaqueIdTypes)
+        IReadOnlySet<string> declaredOpaqueIdTypes,
+        CancellationToken cancellationToken)
     {
         _bindings = bindings;
         _diagnostics = diagnostics;
         _declaredOpaqueIdTypes = declaredOpaqueIdTypes;
+        _cancellationToken = cancellationToken;
         _functions = new Dictionary<string, SandboxFunction>(module.Functions.Count, StringComparer.Ordinal);
         foreach (var function in module.Functions)
         {

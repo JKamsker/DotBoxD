@@ -322,6 +322,13 @@ Services, Kernels, and Pushdown.
   thread with a small stack. Module, function, parameter, local and call names are limited to 256 characters
   (`E-IR-ID`): they are copied into every path, message and key built from them, so one 64 KB name made the work
   after validation grow with name length times module size.
+- **Preparing a kernel has a size limit and can be cancelled:** a module that nests deeper than 512 levels (`E-IR-DEPTH`),
+  or has more than 100,000 nodes or 1,048,576 characters of names and text (`E-IR-LIMIT`), is refused before anything
+  recursive walks it. A node counts each time it is reached. Before, a deep module built in memory overflowed the
+  host's stack, and one whose nodes shared their children could keep validation busy forever. No module that JSON
+  import accepts is over these three limits. Hashing is limited too (`E-IR-LIMIT`): each backslash in a string doubles per nesting
+  level in the canonical form, so a small JSON module could exhaust the host's memory. Module hashes are unchanged.
+  `SandboxHost.PrepareAsync` and plugin installs now observe their cancellation token during validation and hashing.
 - **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
   loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
   host's own loop) before the first deadline check.

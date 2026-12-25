@@ -24,7 +24,7 @@ public sealed partial class PluginServer
         ThrowIfDisposed();
         PluginPackageValidator.Validate(package);
         var installPolicy = policy ?? _defaultPolicy;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, capabilitySession: null);
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, capabilitySession: null, cancellationToken);
         var plan = await _host.PrepareAsync(
                 sandboxModule,
                 sandboxPolicy,
@@ -81,7 +81,7 @@ public sealed partial class PluginServer
         RpcKernelPackageValidator.Validate(package);
         var installPolicy = policy ?? _defaultPolicy;
         var session = (owner as PluginSession)?.CapabilitySession;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session);
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session, cancellationToken);
         var plan = await _host.PrepareAsync(sandboxModule, sandboxPolicy, cancellationToken)
             .ConfigureAwait(false);
         RpcKernelPackageValidator.ValidatePrepared(package, plan, installPolicy);
@@ -110,7 +110,7 @@ public sealed partial class PluginServer
         PluginPackageValidator.Validate(package);
         var installPolicy = policy ?? _defaultPolicy;
         var session = (owner as PluginSession)?.CapabilitySession;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session);
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session, cancellationToken);
         var plan = await _host.PrepareAsync(
                 sandboxModule,
                 sandboxPolicy,

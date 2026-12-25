@@ -13,7 +13,7 @@ internal sealed partial class FunctionAnalyzer
     {
         // Functions call functions and expressions nest: together a module can ask for far more frames than either
         // limit suggests. Running out of stack would end the host process, so it is reported as a validation error.
-        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
+        ModuleWalk.Enter(_cancellationToken);
         effects |= SandboxEffect.Cpu;
         return expression switch
         {

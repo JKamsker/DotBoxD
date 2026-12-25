@@ -1,3 +1,5 @@
+using DotBoxD.Kernels.Model;
+
 namespace DotBoxD.Kernels.Bindings;
 
 public static class BindingReferenceCollector
@@ -29,11 +31,17 @@ public static class BindingReferenceCollector
     public static IReadOnlyDictionary<string, IReadOnlySet<string>> CollectByFunction(
         SandboxModule module,
         IBindingCatalog bindings)
+        => CollectByFunction(module, bindings, CancellationToken.None);
+
+    internal static IReadOnlyDictionary<string, IReadOnlySet<string>> CollectByFunction(
+        SandboxModule module,
+        IBindingCatalog bindings,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(bindings);
 
-        var collector = new ModuleBindingReferenceCollector(module, bindings);
+        var collector = new ModuleBindingReferenceCollector(module, bindings, cancellationToken);
         return collector.Collect();
     }
 
@@ -55,12 +63,17 @@ public static class BindingReferenceCollector
     private sealed class ModuleBindingReferenceCollector
     {
         private readonly IBindingCatalog _bindings;
+        private readonly CancellationToken _cancellationToken;
         private readonly Dictionary<string, SandboxFunction> _functions;
         private readonly Dictionary<string, HashSet<string>> _directBindings;
         private readonly Dictionary<string, List<string>> _callersByTarget = new(StringComparer.Ordinal);
 
-        public ModuleBindingReferenceCollector(SandboxModule module, IBindingCatalog bindings)
+        public ModuleBindingReferenceCollector(
+            SandboxModule module,
+            IBindingCatalog bindings,
+            CancellationToken cancellationToken)
         {
+            _cancellationToken = cancellationToken;
             _bindings = bindings;
             _functions = FunctionDictionary(module.Functions);
             _directBindings = new Dictionary<string, HashSet<string>>(_functions.Count, StringComparer.Ordinal);
@@ -87,6 +100,7 @@ public static class BindingReferenceCollector
 
                 foreach (var caller in callers)
                 {
+                    _cancellationToken.ThrowIfCancellationRequested();
                     if (references[caller].IsSupersetOf(targetReferences))
                     {
                         continue;
@@ -109,6 +123,7 @@ public static class BindingReferenceCollector
 
         private bool CollectStatement(SandboxFunction function, Statement statement, HashSet<string> ids)
         {
+            ModuleWalk.Enter(_cancellationToken);
             switch (statement)
             {
                 case AssignmentStatement assignment:
@@ -157,6 +172,7 @@ public static class BindingReferenceCollector
 
         private void CollectExpression(SandboxFunction function, Expression expression, HashSet<string> ids)
         {
+            ModuleWalk.Enter(_cancellationToken);
             if (expression is CallExpression call)
             {
                 foreach (var argument in call.Arguments)

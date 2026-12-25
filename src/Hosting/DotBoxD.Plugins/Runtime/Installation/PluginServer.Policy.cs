@@ -32,7 +32,8 @@ public sealed partial class PluginServer
     private (SandboxModule Module, SandboxPolicy Policy) PrepareSandboxInputs(
         PluginPackage package,
         SandboxPolicy installPolicy,
-        Capabilities.CapabilitySession? capabilitySession)
+        Capabilities.CapabilitySession? capabilitySession,
+        CancellationToken cancellationToken)
     {
         PluginInstallIdentityValidator.Validate(package, installPolicy, capabilitySession);
         var includeNonBindingCapabilities = package.Manifest.RpcEntrypoint is null;
@@ -52,7 +53,7 @@ public sealed partial class PluginServer
                     .ToArray()
                 : package.Module.CapabilityRequests
         };
-        var requiredCapabilities = _host.GetRequiredCapabilities(discoveryModule, installPolicy)
+        var requiredCapabilities = _host.GetRequiredCapabilities(discoveryModule, installPolicy, cancellationToken)
             .ToHashSet(StringComparer.Ordinal);
         requiredCapabilities.UnionWith(nonBindingCapabilities);
         var requestedCapabilities = package.Module.CapabilityRequests

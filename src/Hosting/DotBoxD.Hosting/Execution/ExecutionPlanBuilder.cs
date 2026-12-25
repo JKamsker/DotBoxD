@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Validation;
 
 namespace DotBoxD.Hosting.Execution;
 
@@ -13,9 +14,10 @@ internal static class ExecutionPlanBuilder
         BindingRegistry bindings,
         IReadOnlyDictionary<string, FunctionAnalysis> functions,
         IReadOnlyDictionary<string, IReadOnlySet<string>> bindingReferences,
-        byte[] planSigningKey)
+        byte[] planSigningKey,
+        CancellationToken cancellationToken = default)
     {
-        var moduleHash = CanonicalModuleHasher.Hash(module);
+        var moduleHash = HashModule(module, cancellationToken);
         var planHash = Hash("plan-v1", moduleHash, policy.Hash, bindings.ManifestHash);
         var planSeal = Seal(planSigningKey, moduleHash, planHash, policy, bindings.ManifestHash, functions, bindingReferences);
         return new ExecutionPlan(
@@ -30,6 +32,18 @@ internal static class ExecutionPlanBuilder
             policy.ResourceLimits,
             functions,
             bindingReferences);
+    }
+
+    private static string HashModule(SandboxModule module, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return CanonicalModuleHasher.Hash(module, cancellationToken);
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            throw new SandboxValidationException([ModuleValidator.TooDeep()]);
+        }
     }
 
     private static string Hash(params string[] parts)
