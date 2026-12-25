@@ -57,7 +57,7 @@ internal static class WorkerAuditValidator
         if (string.IsNullOrWhiteSpace(auditEvent.Kind) ||
             !WorkerAuditTextSafety.TextIsSafe(auditEvent.Kind) ||
             !WorkerAuditTextSafety.TextIsSafe(auditEvent.ResourceId) ||
-            !WorkerAuditTextSafety.TextIsSafe(auditEvent.Message) ||
+            !WorkerAuditTextSafety.MessageIsSafe(plan, auditEvent) ||
             auditEvent.Bytes is < 0)
         {
             return false;

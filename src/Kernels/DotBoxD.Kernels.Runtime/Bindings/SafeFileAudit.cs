@@ -88,15 +88,17 @@ internal static class SafeFileAudit
             Fields: fields));
     }
 
+    // The host refuses audit text that SanitizeAndRedact would still change, so a path such as "basic plan.txt",
+    // which reads like an authorization header, has to be redacted here.
     private static string Sanitize(string value)
-        => AuditTextSanitizer.RedactPathSegments(value.Replace('\\', '/'));
+        => AuditTextSanitizer.SanitizeAndRedact(AuditTextSanitizer.RedactPathSegments(value.Replace('\\', '/')));
 
     private static void AddPathExtension(IDictionary<string, string> fields, string resource)
     {
         var extension = Path.GetExtension(resource);
         if (!string.IsNullOrEmpty(extension))
         {
-            fields[PathExtensionField] = extension;
+            fields[PathExtensionField] = AuditTextSanitizer.SanitizeAndRedact(extension);
         }
     }
 

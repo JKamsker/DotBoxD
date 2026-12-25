@@ -13,7 +13,7 @@ internal static class WorkerFileAuditGrantValidator
     private const string FileWrite = "file.write";
     private const string PathExtensionField = "pathExtension";
     private const string WriteDispositionField = "writeDisposition";
-    private const string RedactedSegment = "[redacted]";
+    private const string RedactedText = "[redacted]";
 
     public static bool Matches(ExecutionPlan plan, SandboxAuditEvent auditEvent, DateTimeOffset grantClock)
     {
@@ -135,5 +135,5 @@ internal static class WorkerFileAuditGrantValidator
     }
 
     private static bool ResourceContainsRedaction(string resource)
-        => resource.Contains("/" + RedactedSegment, StringComparison.Ordinal);
+        => resource.Contains(RedactedText, StringComparison.Ordinal);
 }

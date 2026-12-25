@@ -93,6 +93,11 @@ Services, Kernels, and Pushdown.
   disable debug tracing, and declare no binding references now defer their normal run identity and in-memory audit sink
   until audit evidence is actually needed. Failures and unexpected audited access materialize the full envelope, preserving
   event ordering, identity, and resource accounting instead of discarding evidence through a shared no-op sink.
+- **Names that look like credentials in audit records:** a file path such as `basic plan.txt`, an HTTP path such as
+  `/basic%20plan`, or the policy id `basic` no longer turns an interpreted or worker run into `HostFailure` after its
+  work was done. Each reads like an authorization header, and the host refused the unredacted record. File and HTTP
+  audit records are now fully redacted when written, for compiled runs too, so that path is recorded as
+  `basic [redacted]`. Policy ids containing `accountkey` or `privatekey` are now redacted like their hyphenated forms.
 - **Race-safe required binding audits:** default in-memory audits now give every required-audit call a unique flow identity,
   including sync-declared bindings that return pending work and calls that fail during preflight. Terminal evidence is
   claimed by its originating invocation, fallback arbitration shares the destination event gate, and matching late writes
