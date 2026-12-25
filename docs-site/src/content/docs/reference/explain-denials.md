@@ -48,7 +48,7 @@ if (!inspection.Accepted)
 If plugins install through a `PluginSession`, call `ExplainInstallAsync` on that session, so its identity and its
 shared capability policy are checked too.
 
-Two things only show up in a real install: a session's install limits, and a plugin id that another session
+Some things only show up in a real install, such as a session's install limits, and a plugin id that another session
 already owns. A compiler failure shows on the first run that needs the compiled entrypoint.
 
 Wiring an installed kernel to its event, as `InstallAndWireAsync` does, checks more. For example, the event must be
@@ -92,8 +92,8 @@ capability is granted at all, so compare the path or URL with the grant yourself
 | `NotRequested` | The plugin never requested the capability. |
 | `NotGranted` | No grant covers the capability. |
 | `GrantExpired` | A grant covers the call, but it has expired. |
-| `ResourceNotGranted` | It is granted for other resources. |
-| `ActionNotGranted` | It is granted for this resource, but for other actions. |
+| `ResourceNotGranted` | Its grants, active or expired, are for other resources. |
+| `ActionNotGranted` | Its grants for this resource, active or expired, are for other actions. |
 
 `Detail` lists what the policy grants instead. **Do not send it to the plugin:** it reveals your policy. The
 error a plugin sees stays generic. An explanation is a report, so never use it to authorize a call.
@@ -117,7 +117,8 @@ dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --gran
 Create `package.json` in the plugin with `PluginPackageJsonSerializer.Export(package)`. The tool never loads
 plugin assemblies. It starts with every capability denied, and each `--grant <capability>` adds one, without
 parameters. A bare module is rejected for a grant it cannot use: a wildcard that matches none of its
-capabilities or one that no built-in binding uses, or an id that no built-in binding uses. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
+capabilities or one that no built-in binding uses, or an id that no built-in binding uses.
+For a package, unused grants are ignored. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
 parameters, such as `file.read`, can only be explained in a host.
 
 The tool knows only the built-in bindings. If the package calls bindings of your own host, it reports

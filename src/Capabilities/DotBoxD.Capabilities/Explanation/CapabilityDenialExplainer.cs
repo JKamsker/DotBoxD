@@ -107,9 +107,9 @@ internal static class CapabilityDenialExplainer
         var sameResource = listed.Where(grant => CapabilityIdentifiers.Matches(grant.Resource, resource)).ToArray();
         return sameResource.Length == 0
             ? (CapabilityDenialReason.ResourceNotGranted,
-                $"'{capabilityId}' {state} for {List(listed.Select(grant => Quote(grant.Resource)))}, not for '{resource}'.")
+                $"'{capabilityId}' {state} for {List(listed.Select(grant => Quote(grant.Resource)))}, not for {Quote(resource)}.")
             : (CapabilityDenialReason.ActionNotGranted,
-                $"'{capabilityId}' on '{resource}' {state} for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for '{action}'.");
+                $"'{capabilityId}' on {Quote(resource)} {state} for {List(sameResource.SelectMany(grant => grant.Actions).Select(Quote))}, not for {Quote(action)}.");
     }
 
     // Admission passes with any covering grant, but a scoped one still denies calls outside its scope.
@@ -136,15 +136,21 @@ internal static class CapabilityDenialExplainer
         return policy.Revoked || policy.RevocationToken.IsCancellationRequested ||
             CapabilityRevocationState.IsRevoked(policy) || session.RevocationToken.IsCancellationRequested
             ? "The policy or session was revoked."
-            : "The session does not carry this policy snapshot's revocation token. It was built by hand or opened " +
-              "against another snapshot; open it from the policy store.";
+            : "The session is not bound to this policy snapshot. It was built by hand or opened " +
+              "against another snapshot; open it from the policy store, or with a CapabilitySessionLease on this policy.";
     }
 
     private static string Describe(PluginIdentity identity) => $"'{identity.Id}' version '{identity.Version}'";
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private static string Quote(string value) => $"'{value}'";
+    // The plugin chooses the resource of a call, so it must not be able to forge a log line.
+    private static string Quote(string value)
+        => $"'{string.Concat(value.Select(character => IsPrintable(character) ? character : '\uFFFD'))}'";
+
+    private static bool IsPrintable(char character)
+        => char.GetUnicodeCategory(character) is not (UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     private static string Scope(CapabilityGrant grant)
         => $"{Quote(grant.Resource)} (actions: {List(grant.Actions.Select(Quote))})";

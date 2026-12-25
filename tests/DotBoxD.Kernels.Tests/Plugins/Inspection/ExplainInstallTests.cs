@@ -108,6 +108,35 @@ public sealed class ExplainInstallTests
     }
 
     [Fact]
+    public async Task A_package_of_another_plugin_is_named_when_the_grants_are_scoped()
+    {
+        var shared = new CapabilityPolicy(
+            Identity,
+            1,
+            Permissions.Select(id => new Request(id)).ToArray(),
+            Permissions.Select(id => new Grant(id, Identity.Id)).ToArray());
+        using var server = PluginServer.Create(
+            defaultPolicy: SandboxPolicyBuilder.Create().WithCapabilityPolicy(shared).WithFuel(100_000).Build());
+        using var session = server.CreateSession(new CapabilitySession(Identity, 1));
+        var package = ProjectingPackage();
+
+        var inspection = await session.ExplainInstallAsync(package with
+        {
+            Manifest = package.Manifest with { PluginId = "other" },
+            Module = package.Module with
+            {
+                Id = "other",
+                Metadata = new Dictionary<string, string>(package.Module.Metadata) { ["pluginId"] = "other" }
+            }
+        });
+
+        Assert.Contains(inspection.Diagnostics, diagnostic => diagnostic.Code == "E-POLICY-ID");
+        Assert.All(
+            inspection.InstallPermissions,
+            permission => Assert.Equal(CapabilityDenialReason.IdentityMismatch, permission.Reason));
+    }
+
+    [Fact]
     public async Task A_live_setting_default_beyond_the_policy_limit_is_rejected_like_the_install()
     {
         var policy = SandboxPolicyBuilder.Create().GrantLogging().WithFuel(100_000).WithMaxStringLength(16).Build();

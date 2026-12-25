@@ -24,10 +24,10 @@ public enum CapabilityDenialReason
     /// <summary>A grant covers the check, but it has expired.</summary>
     GrantExpired,
 
-    /// <summary>The capability is granted, but not for this resource.</summary>
+    /// <summary>The grants for the capability, active or expired, are for other resources.</summary>
     ResourceNotGranted,
 
-    /// <summary>The capability is granted for this resource, but not for this action.</summary>
+    /// <summary>The grants for this resource, active or expired, are for other actions.</summary>
     ActionNotGranted
 }
 

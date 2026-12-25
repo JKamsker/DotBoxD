@@ -107,12 +107,21 @@ public sealed class CapabilityExplainTests
             policy, new CapabilitySession(Identity, policy.Version), "clock", null, null, Now);
 
         Assert.Equal(CapabilityDenialReason.PolicyNotCurrent, explanation.Reason);
-        Assert.Contains("does not carry this policy snapshot's revocation token", explanation.Detail, StringComparison.Ordinal);
+        Assert.Contains("is not bound to this policy snapshot", explanation.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_resource_without_an_action_is_an_argument_error()
         => Assert.Throws<ArgumentException>(() => CapabilityAuthorizer.Explain(Policy, Session(), "clock", "x", null, Now));
+
+    [Fact]
+    public void A_resource_cannot_forge_a_log_line()
+    {
+        var explanation = CapabilityAuthorizer.Explain(Policy, Session(), "files.read", "x'\nallowed\u2028", "read", Now);
+
+        Assert.Contains("not for 'x'\uFFFDallowed\uFFFD'", explanation.Detail, StringComparison.Ordinal);
+        Assert.Equal("x'\nallowed\u2028", explanation.Resource);
+    }
 
     [Fact]
     public void Runtime_denial_text_does_not_name_the_policy()

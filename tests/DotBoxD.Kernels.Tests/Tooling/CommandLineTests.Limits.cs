@@ -6,6 +6,17 @@ namespace DotBoxD.Kernels.Tests.Tooling;
 // A small hostile file must not turn into a huge report.
 public sealed partial class CommandLineTests
 {
+    [Fact]
+    public async Task Oversized_and_undecodable_files_are_invalid_input()
+    {
+        var oversized = await ExplainAsync(PureModule + new string(' ', 1_100_000));
+        Assert.Equal(CommandLine.InvalidInput, oversized.Exit);
+        Assert.Contains("1 MiB", oversized.Error, StringComparison.Ordinal);
+
+        await File.WriteAllBytesAsync(_path, [0x7B, 0xE9, 0x7D]);
+        Assert.Equal(CommandLine.InvalidInput, (await RunAsync("explain", _path)).Exit);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

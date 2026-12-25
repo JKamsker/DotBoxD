@@ -92,7 +92,8 @@ public sealed partial class PluginServer
             .Distinct()
             .Select(permission => CapabilityAuthorizer.Explain(
                 shared, session, permission.Id, permission.Resource, permission.Action, now))
-            .Select(explanation => explanation.Allowed && mismatch is not null
+            .Select(explanation => mismatch is not null && explanation.Reason is not (CapabilityDenialReason.SessionMissing
+                or CapabilityDenialReason.PolicyNotCurrent or CapabilityDenialReason.IdentityMismatch)
                 ? explanation with
                 {
                     Allowed = false,

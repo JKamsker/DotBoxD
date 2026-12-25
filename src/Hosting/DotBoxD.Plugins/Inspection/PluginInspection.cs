@@ -44,6 +44,8 @@ public static class PluginInspection
     /// applies the built-in <see cref="HotnessExecutionModeSelector"/>; a custom selector makes its own decision.
     /// A compiled start is a prediction: compilation or verification can still reject the kernel. Checks that refuse a
     /// run before a backend is chosen, such as <see cref="SandboxExecutionOptions.RequireDeterministic"/>, are not covered.
+    /// When the caller selected the compiled backend without a fallback and it is unavailable, the reason says that the
+    /// run will fail.
     /// </summary>
     /// <param name="plan">Prepared plan that would run.</param>
     /// <param name="entrypoint">Entrypoint that would run.</param>

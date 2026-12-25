@@ -30,7 +30,7 @@ public sealed record LoweredOperation(string Function, string Kind, string Name,
 /// <param name="Capabilities">Requested and required capabilities, ordered by id.</param>
 /// <param name="Bindings">
 /// Host bindings reachable from an entrypoint, with their cost model, ordered by id. When validation stops before it
-/// resolves calls, every binding the module calls is listed instead.
+/// resolves calls, every binding called in <paramref name="Operations"/> is listed instead.
 /// </param>
 /// <param name="Limits">Resource limits of the policy.</param>
 /// <param name="Operations">Lowered operations, at most 100,000.</param>

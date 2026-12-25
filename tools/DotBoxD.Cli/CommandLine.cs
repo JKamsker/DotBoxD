@@ -24,6 +24,7 @@ public static class CommandLine
                  Repeat it for several. Without it every capability is denied. A bare module
                  is rejected for a wildcard that matches none of its capabilities, or one that no
                  built-in binding uses, and for an id that no built-in binding uses.
+                 For a package, unused grants are ignored.
         --json   Writes one JSON object instead of text, for failures too.
 
         Only the built-in host bindings are known here. For a package that calls bindings of your own
