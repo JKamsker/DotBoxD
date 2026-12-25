@@ -162,6 +162,41 @@ public sealed class InterpreterRetainedAuditTrailTests
     }
 
     [Theory]
+    [InlineData(SandboxErrorCode.Cancelled, true)]
+    [InlineData(SandboxErrorCode.BindingFailure, false)]
+    public async Task Only_a_cancelled_last_call_may_lack_its_base_fuel(SandboxErrorCode errorCode, bool accepted)
+    {
+        // The runtime counts a call and then checks for cancellation before it charges the base fuel. That window is too
+        // short to hit in a test, so the charge is taken out of the finished result instead.
+        const int baseFuel = 300;
+        var failing = AuditedBinding(GatedBindingId) with
+        {
+            CostModel = new BindingCostModel(baseFuel),
+            Invoke = (_, _, _) => throw new SandboxRuntimeException(new SandboxError(errorCode, "stopped"))
+        };
+        var withoutBaseFuel = new TransformingInterpreter((_, result) =>
+        {
+            var fuel = result.ResourceUsage.FuelUsed - baseFuel;
+            return ReplaceFirstAudit(
+                result,
+                e => e.Kind == "RunSummary",
+                e => e with { Fields = WithField(e.Fields!, "fuelUsed", $"{fuel}") }) with
+            {
+                ResourceUsage = result.ResourceUsage with { FuelUsed = fuel }
+            };
+        });
+
+        var outcome = await ExecuteAsync(
+            Module(Call(GatedBindingId)),
+            Policy(),
+            withoutBaseFuel,
+            builder => builder.AddBinding(failing));
+
+        Assert.Equal(accepted ? errorCode : SandboxErrorCode.HostFailure, outcome.Result.Error!.Code);
+        Assert.Equal(accepted, outcome.Result.AuditEvents.Any(e => e.BindingId == GatedBindingId));
+    }
+
+    [Theory]
     [InlineData("host failed", "trace-1", true, true)]
     [InlineData("the token expired", "trace-1", false, true)]
     [InlineData("host failed", "token-1", true, false)]
