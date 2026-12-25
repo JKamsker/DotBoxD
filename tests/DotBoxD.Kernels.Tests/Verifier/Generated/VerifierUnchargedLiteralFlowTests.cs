@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using DotBoxD.Kernels.Runtime;
 using DotBoxD.Kernels.Sandbox;
+using DotBoxD.Kernels.Tests.Compiled.Regression.Performance.LoopFastPathParity;
 using DotBoxD.Kernels.Verifier.Generated;
 
 namespace DotBoxD.Kernels.Tests.Verifier.Generated;
@@ -98,6 +99,83 @@ public sealed class VerifierUnchargedLiteralFlowTests
         }));
 
         Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics.Select(d => d.Message)));
+    }
+
+    // Reflection.Emit pads accesses to locals with index 256 or more, and the padding decodes as nops.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Verifier_tracks_uncharged_literal_in_a_high_index_local(bool chargeFirst)
+    {
+        var result = await VerifierTestHelpers.VerifyAsync(VerifierTestHelpers.BuildGeneratedAssembly(type =>
+        {
+            var fn = DefineFunction(type);
+            var il = fn.GetILGenerator();
+            for (var i = 0; i < 300; i++)
+            {
+                il.DeclareLocal(typeof(int));
+            }
+
+            var literal = il.DeclareLocal(typeof(SandboxValue));
+            var returned = il.DeclareLocal(typeof(SandboxValue));
+            EmitEnterCall(il);
+            EmitChargeFuel(il);
+            EmitStringLiteral(il, literal);
+            if (chargeFirst)
+            {
+                EmitChargeLocal(il, literal);
+            }
+
+            il.Emit(OpCodes.Ldloc, literal);
+            il.Emit(OpCodes.Stloc, returned);
+            EmitValidatedReturn(il, returned);
+            EmitExecuteCalling(type, fn);
+        }));
+
+        if (chargeFirst)
+        {
+            Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics.Select(d => d.Message)));
+        }
+        else
+        {
+            AssertRejectsStringLiteral(result);
+        }
+    }
+
+    [Fact]
+    public async Task Compiled_map_loops_with_many_literal_keys_verify()
+    {
+        const int loops = 40;
+        var body = string.Concat(Enumerable.Range(0, loops).Select(i => $$"""
+            {
+              "op": "forRange", "local": "i{{i}}", "start": { "i32": 0 }, "end": { "i32": 2 },
+              "body": [{
+                "op": "set", "name": "t",
+                "value": {
+                  "op": "add", "left": { "var": "t" },
+                  "right": { "call": "map.get", "args": [{ "var": "m" }, { "string": "alice" }] }
+                }
+              }]
+            },
+            """));
+        var (interpreted, compiled) = await LoopFastPathParityHarness.RunBothAsync(
+            LoopFastPathParityHarness.Module(
+                """{ "name": "m", "type": { "name": "Map", "arguments": ["String", "I32"] } }""",
+                "I32",
+                $$"""
+                { "op": "set", "name": "t", "value": { "i32": 0 } },
+                {{body}}
+                { "op": "return", "value": { "var": "t" } }
+                """),
+            SandboxValue.FromMap(
+                new Dictionary<SandboxValue, SandboxValue> { [SandboxValue.FromString("alice")] = SandboxValue.FromInt32(7) },
+                SandboxType.String,
+                SandboxType.I32));
+
+        Assert.True(interpreted.Succeeded, interpreted.Error?.SafeMessage);
+        Assert.True(compiled.Succeeded, compiled.Error?.SafeMessage);
+        Assert.Equal(SandboxValue.FromInt32(loops * 2 * 7), compiled.Value);
+        Assert.Equal(interpreted.Value, compiled.Value);
     }
 
     private static void AssertRejectsStringLiteral(VerificationResult result)

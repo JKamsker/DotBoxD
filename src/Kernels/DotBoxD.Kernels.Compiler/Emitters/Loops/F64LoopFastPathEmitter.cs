@@ -49,19 +49,24 @@ internal static class F64LoopFastPathEmitter
     {
         var index = il.DeclareLocal(typeof(int));
         var end = il.DeclareLocal(typeof(int));
-        var iterations = il.DeclareLocal(typeof(int));
         RawForRangeEmitter.EmitBound(range.Start, il, declare);
         il.Emit(OpCodes.Stloc, index);
         RawForRangeEmitter.EmitBound(range.End, il, declare);
         il.Emit(OpCodes.Stloc, end);
 
-        var fallback = il.DefineLabel();
-        var fastLoop = il.DefineLabel();
-        var fallbackLoop = il.DefineLabel();
         var finish = il.DefineLabel();
         il.Emit(OpCodes.Ldloc, index);
         il.Emit(OpCodes.Ldloc, end);
         il.Emit(OpCodes.Bge, finish);
+        if (expression.BindingCallCount == 0)
+        {
+            EmitLoopBody(index, end, range.LocalName, target, expression, il, declare, chargeBinding: false);
+            il.MarkLabel(finish);
+            return;
+        }
+
+        var iterations = il.DeclareLocal(typeof(int));
+        var fallback = il.DefineLabel();
         il.Emit(OpCodes.Ldloc, end);
         il.Emit(OpCodes.Ldloc, index);
         il.Emit(OpCodes.Sub);
@@ -77,16 +82,17 @@ internal static class F64LoopFastPathEmitter
         il.Emit(OpCodes.Ldloc, iterations);
         EmitInt32(il, expression.BindingCallCount);
         il.Emit(OpCodes.Call, Runtime(nameof(CompiledRuntime.ChargeBindingCallsScaled)));
-        EmitLoopBody(fastLoop, finish, index, end, range.LocalName, target, expression, il, declare, chargeBinding: false);
+        EmitLoopBody(index, end, range.LocalName, target, expression, il, declare, chargeBinding: false);
+        il.Emit(OpCodes.Br, finish);
 
         il.MarkLabel(fallback);
-        EmitLoopBody(fallbackLoop, finish, index, end, range.LocalName, target, expression, il, declare, chargeBinding: true);
+        EmitLoopBody(index, end, range.LocalName, target, expression, il, declare, chargeBinding: true);
         il.MarkLabel(finish);
     }
 
+    // The caller has already proven the range non-empty, so the bound is tested after each iteration. That also puts the
+    // loop meter right after the bulk charge instead of leaving an unmetered path past the loop.
     private static void EmitLoopBody(
-        Label loop,
-        Label finish,
         LocalBuilder index,
         LocalBuilder end,
         string loopLocal,
@@ -96,10 +102,8 @@ internal static class F64LoopFastPathEmitter
         Func<string, (LocalBuilder Local, StackKind Kind)> declare,
         bool chargeBinding)
     {
+        var loop = il.DefineLabel();
         il.MarkLabel(loop);
-        il.Emit(OpCodes.Ldloc, index);
-        il.Emit(OpCodes.Ldloc, end);
-        il.Emit(OpCodes.Bge, finish);
         CompiledMeterEmitter.LoopIteration(il, LoopFuel + 1 + expression.FuelCost);
         if (chargeBinding)
         {
@@ -119,6 +123,8 @@ internal static class F64LoopFastPathEmitter
         EmitInt32(il, 1);
         il.Emit(OpCodes.Add);
         il.Emit(OpCodes.Stloc, index);
-        il.Emit(OpCodes.Br, loop);
+        il.Emit(OpCodes.Ldloc, index);
+        il.Emit(OpCodes.Ldloc, end);
+        il.Emit(OpCodes.Blt, loop);
     }
 }

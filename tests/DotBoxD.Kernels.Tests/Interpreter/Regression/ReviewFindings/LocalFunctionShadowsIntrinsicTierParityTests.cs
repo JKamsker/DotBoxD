@@ -99,6 +99,20 @@ public sealed class LocalFunctionShadowsIntrinsicTierParityTests
     }
 
     [Fact]
+    public async Task Local_time_function_is_not_checked_against_the_time_binding_audit()
+    {
+        var results = await TierParityRunner.RunAsync(
+            Module(
+                Helper("time.nowUnixMillis", "", "I64", """{ "i64": 7 }"""),
+                "I64",
+                """{ "op": "return", "value": { "call": "time.nowUnixMillis", "args": [] } }"""),
+            SandboxValue.Unit);
+
+        results.AssertAllSucceededWith(SandboxValue.FromInt64(7));
+        results.AssertFuelAgrees();
+    }
+
+    [Fact]
     public async Task Local_math_floor_does_not_prove_its_result_non_negative()
     {
         // The local math.floor negates its argument, so the real math.sqrt in the loop must fail on its
