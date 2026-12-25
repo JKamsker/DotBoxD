@@ -51,7 +51,7 @@ public sealed partial class RpcHost
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _cts = cts;
             _starting = true;
-            _listenerStopped = 0;
+            _listenerContext.ResetStop();
             return cts;
         }
     }
@@ -121,7 +121,7 @@ public sealed partial class RpcHost
     {
         try
         {
-            if (Interlocked.Exchange(ref _listenerStopped, 1) == 0)
+            if (_listenerContext.TryClaimStop())
             {
                 await _listener.StopAsync(CancellationToken.None).ConfigureAwait(false);
             }
@@ -175,11 +175,7 @@ public sealed partial class RpcHost
         published.SetResult(true);
         return stopTask;
     }
-    private async Task StopCoreAsync(
-        CancellationTokenSource cts,
-        Task? acceptTask,
-        Task published,
-        CancellationToken ct)
+    private async Task StopCoreAsync(CancellationTokenSource cts, Task? acceptTask, Task published, CancellationToken ct)
     {
         // Every later await can complete synchronously. Waiting here until _stopTask is assigned and the
         // lifecycle lock is released lets CompleteStop clear it, and keeps the listener out of the lock.
@@ -192,14 +188,14 @@ public sealed partial class RpcHost
             if (stopListenerBeforeCancel)
             {
                 await Task.Yield();
-                await StopListenerOnceAsync(CancellationToken.None).ConfigureAwait(false);
+                await _listenerContext.StopListenerOnceAsync(_listener, CancellationToken.None).ConfigureAwait(false);
             }
             cancellation = RpcHostCancellation.TryCancelAsync(cts);
             await RpcHostCancellation.WaitForCancellationRequestAsync(cts, cancellation).ConfigureAwait(false);
             if (!stopListenerBeforeCancel)
             {
                 // Unblock Accept before joining it; cancellation callbacks can synchronously join Stop.
-                await StopListenerOnceAsync(ct).ConfigureAwait(false);
+                await _listenerContext.StopListenerOnceAsync(_listener, ct).ConfigureAwait(false);
             }
             if (acceptTask is not null)
             {
@@ -228,24 +224,6 @@ public sealed partial class RpcHost
         catch (Exception ex)
         {
             RpcDiagnostics.Report("Accept loop fault during shutdown", ex);
-        }
-    }
-
-    private async Task StopListenerOnceAsync(CancellationToken ct)
-    {
-        if (Interlocked.Exchange(ref _listenerStopped, 1) != 0)
-        {
-            return;
-        }
-
-        try
-        {
-            await _listenerContext.StopListenerAsync(_listener, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            Volatile.Write(ref _listenerStopped, 0);
-            throw;
         }
     }
 

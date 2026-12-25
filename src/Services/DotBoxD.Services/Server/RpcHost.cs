@@ -28,7 +28,6 @@ public sealed partial class RpcHost : IAsyncDisposable
     private Task? _disposeTask;
     private bool _starting;
     private int _disposed;
-    private int _listenerStopped;
 
     // Test seam: invoked after _listener.StartAsync succeeds but before StartAsync's second
     // lifecycle lock. Null (inert) in production. Lets a test deterministically run StopCoreAsync
