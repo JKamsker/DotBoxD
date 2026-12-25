@@ -82,10 +82,10 @@ internal sealed class ConstructorReplayMembers
         }
         else
         {
-            // The dynamic formatter prefers the key. The source-generated one only knows the member name.
+            // The dynamic formatter prefers a matching key. The source-generated one only knows the member name.
             var byKey = Find(candidate => candidate.Name, parameter.Name);
             var byMemberName = Find(candidate => candidate.Info.Name, parameter.Name);
-            if (byKey != byMemberName)
+            if (byKey is not null && byKey != byMemberName)
             {
                 return MemberBinding.Unknown;
             }

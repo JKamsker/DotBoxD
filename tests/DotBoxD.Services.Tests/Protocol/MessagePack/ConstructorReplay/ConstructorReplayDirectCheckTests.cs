@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Reflection;
 using DotBoxD.Codecs.MessagePack;
 using MessagePack;
 using Xunit;
@@ -20,7 +19,7 @@ public sealed class ConstructorReplayDirectCheckTests
 
         serializer.Serialize(writer, value);
 
-        Assert.True(HasDirectCheck<CollectionsDto>());
+        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<CollectionsDto>());
         Assert.Equal(expected, writer.WrittenSpan.ToArray());
         Assert.Equal(constructorCalls + 1, CollectionsDto.ConstructorCalls);
     }
@@ -45,7 +44,7 @@ public sealed class ConstructorReplayDirectCheckTests
         MutatingDto.Mutates = false;
         var value = new MutatingDto([1, 2]);
         var writer = Warm(serializer, value);
-        Assert.True(HasDirectCheck<MutatingDto>());
+        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<MutatingDto>());
         MutatingDto.Mutates = true;
 
         var exception = Assert.Throws<MessagePackSerializationException>(
@@ -61,7 +60,7 @@ public sealed class ConstructorReplayDirectCheckTests
     {
         var serializer = new MessagePackRpcSerializer();
         var writer = Warm(serializer, new KindDto([1], new DateTime(5, DateTimeKind.Utc)));
-        Assert.True(HasDirectCheck<KindDto>());
+        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<KindDto>());
 
         Assert.Throws<MessagePackSerializationException>(
             () => serializer.Serialize(writer, new KindDto([1], new DateTime(5, DateTimeKind.Local))));
@@ -75,9 +74,9 @@ public sealed class ConstructorReplayDirectCheckTests
         _ = Warm(serializer, new CallbackDto([1]));
         _ = Warm(serializer, new MutableElementDto([[1]]));
 
-        Assert.False(HasDirectCheck<SetterDto>());
-        Assert.False(HasDirectCheck<CallbackDto>());
-        Assert.False(HasDirectCheck<MutableElementDto>());
+        Assert.False(ConstructorReplayTestSupport.HasDirectCheck<SetterDto>());
+        Assert.False(ConstructorReplayTestSupport.HasDirectCheck<CallbackDto>());
+        Assert.False(ConstructorReplayTestSupport.HasDirectCheck<MutableElementDto>());
     }
 
     [Theory]
@@ -113,16 +112,6 @@ public sealed class ConstructorReplayDirectCheckTests
         }
 
         return writer;
-    }
-
-    private static bool HasDirectCheck<T>()
-    {
-        var field = typeof(ConstructorReplayGuard).GetField(
-            "_serializedReplay",
-            BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var replay = Assert.IsType<SerializedConstructorReplay>(
-            field.GetValue(ConstructorReplayTestSupport.GetGuard(typeof(T))));
-        return replay.HasDirectCheck;
     }
 
     public sealed class CollectionsDto

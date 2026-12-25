@@ -49,17 +49,20 @@ internal sealed class ConstructorReplayDecision
     }
 
     // Private-access formatters share the dynamic assembly of the public ones, so only identity tells them apart.
-    private static bool IsPublicOnly<T>(IMessagePackFormatter<T> formatter)
+    private static bool IsPublicOnly<T>(IMessagePackFormatter<T> formatter) =>
+        ReferenceEquals(formatter, TryGetFormatter<T>(DynamicObjectResolver.Instance)) ||
+        ReferenceEquals(formatter, TryGetFormatter<T>(DynamicContractlessObjectResolver.Instance));
+
+    private static IMessagePackFormatter<T>? TryGetFormatter<T>(IFormatterResolver resolver)
     {
         try
         {
-            return ReferenceEquals(formatter, DynamicObjectResolver.Instance.GetFormatter<T>()) ||
-                ReferenceEquals(formatter, DynamicContractlessObjectResolver.Instance.GetFormatter<T>());
+            return resolver.GetFormatter<T>();
         }
         catch (Exception ex) when (!ConstructorReplayValidatorCompiler.IsFatal(ex))
         {
-            // The public resolvers reject this type, so they did not create the formatter.
-            return false;
+            // This resolver rejects the type, so it did not create the formatter.
+            return null;
         }
     }
 
@@ -97,9 +100,10 @@ internal sealed class ConstructorReplayDecision
             return false;
         }
 
-        // Only the native format keeps DateTime.Kind.
-        return type == typeof(DateTime)
-            ? formatter == typeof(NativeDateTimeFormatter)
+        // Only the native format keeps DateTime.Kind, and MessagePack writes arrays without the element formatter.
+        return type == typeof(DateTime) ? formatter == typeof(NativeDateTimeFormatter)
+            : type == typeof(DateTime[]) ? formatter == typeof(NativeDateTimeArrayFormatter)
+            : type == typeof(DateTime?) ? IsGeneric(formatter, typeof(NullableFormatter<>)) || IsGeneric(formatter, typeof(StaticNullableFormatter<>))
             : Infers(formatter) ||
                 formatter.Assembly == typeof(ConstructorReplayDecision).Assembly ||
                 formatter.Assembly == typeof(MessagePackSerializer).Assembly && !IsGeneric(formatter, typeof(IgnoreFormatter<>));

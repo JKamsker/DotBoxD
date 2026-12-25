@@ -60,11 +60,12 @@ public sealed class ConstructorReplayFormatterAuthorityTests
     public void Failing_member_leaves_the_writer_unchanged_after_warmup()
     {
         var serializer = new MessagePackRpcSerializer();
-        Warm(serializer, new NamedDto([1], "a"));
+        Warm(serializer, new AtomicDto([1], "a"));
+        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<AtomicDto>());
         var writer = new ArrayBufferWriter<byte>();
 
         Assert.Throws<MessagePackSerializationException>(
-            () => serializer.Serialize(writer, new NamedDto([.. Enumerable.Range(0, 5000)], "\ud800")));
+            () => serializer.Serialize(writer, new AtomicDto([.. Enumerable.Range(0, 5000)], "\ud800")));
 
         Assert.Equal(0, writer.WrittenCount);
     }
@@ -222,6 +223,13 @@ public sealed class ConstructorReplayFormatterAuthorityTests
         public int[] Values { get; } = values;
 
         public string Name { get; } = name ?? "none";
+    }
+
+    public sealed class AtomicDto(int[] values, string name)
+    {
+        public int[] Values { get; } = values;
+
+        public string Name { get; } = name;
     }
 
     public sealed class AppendingDto(int[] values)

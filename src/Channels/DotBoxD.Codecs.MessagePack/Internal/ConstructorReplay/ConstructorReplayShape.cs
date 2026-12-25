@@ -16,6 +16,7 @@ internal sealed class ConstructorReplayShape
         PropertyInfo[] parameterProperties,
         PropertyInfo[] boundProperties,
         bool requiresFormatter,
+        bool bindsField,
         bool bindsEveryMember,
         bool hasPrivateState,
         PropertyInfo[] collidingProperties)
@@ -24,6 +25,7 @@ internal sealed class ConstructorReplayShape
         ParameterProperties = parameterProperties;
         BoundProperties = boundProperties;
         RequiresFormatter = requiresFormatter;
+        BindsField = bindsField;
         BindsEveryMember = bindsEveryMember;
         HasPrivateState = hasPrivateState;
         CollidingProperties = collidingProperties;
@@ -39,6 +41,9 @@ internal sealed class ConstructorReplayShape
 
     /// <summary>True when values need more than typed equality to compare.</summary>
     public bool RequiresFormatter { get; }
+
+    /// <summary>True when a constructor argument comes from a public field.</summary>
+    public bool BindsField { get; }
 
     /// <summary>True when every serialized member is a constructor argument.</summary>
     public bool BindsEveryMember { get; }
@@ -64,9 +69,10 @@ internal sealed class ConstructorReplayShape
         var hasPrivateState = DetectPrivateState(type);
         if (hasPrivateState && type.GetCustomAttributes<MessagePackObjectAttribute>().Any(static contract => contract.AllowPrivate) ||
             ConstructorReplayMembers.TryCreate(type) is not { } members ||
-            !TryPredictConstructor(type, members, out var constructor, out var bound))
+            !TryPredictConstructor(type, members, out var constructor, out var bound) ||
+            LosesKeyedMember(type, members, bound))
         {
-            return new(null, [], [], false, false, true, GetCollidingProperties(type));
+            return new(null, [], [], false, false, false, true, GetCollidingProperties(type));
         }
 
         var properties = bound.OfType<PropertyInfo>().ToArray();
@@ -83,11 +89,22 @@ internal sealed class ConstructorReplayShape
             boundProperties,
             bindsField || boundProperties.Any(static property =>
                 !ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType)),
+            bindsField,
             !bindsField && members.All.All(member =>
                 bound.Contains(member) || !members.IsContract && !IsWritable(member)),
             hasPrivateState,
             []);
     }
+
+    // Explicit keys put a member on the wire even when the chosen constructor drops it. Another constructor
+    // that takes it shows that the value is state, not something the type computes.
+    private static bool LosesKeyedMember(Type type, ConstructorReplayMembers members, MemberInfo[] bound) =>
+        members.IsContract &&
+        members.All.OfType<PropertyInfo>().Any(property =>
+            IsGetOnly(type, property) && !bound.Contains(property) &&
+            type.GetConstructors().SelectMany(static constructor => constructor.GetParameters()).Any(parameter =>
+                string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase) &&
+                parameter.ParameterType.IsAssignableFrom(property.PropertyType)));
 
     private static PropertyInfo[] GetCollidingProperties(Type type) =>
         type.GetProperties(BindingFlags.Public | BindingFlags.Instance)

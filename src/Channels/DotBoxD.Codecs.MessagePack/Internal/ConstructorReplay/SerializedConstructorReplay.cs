@@ -30,11 +30,17 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         ConstructorReplayDecision decision,
         bool dispatchesToRuntimeType)
     {
-        // A base-declared value only writes the base members, which the direct check does not model.
-        var modelsWire = (dispatchesToRuntimeType || typeof(T) == type) &&
-            shape.Constructor is not null &&
-            !(decision.AllowsPrivate && shape.HasPrivateState);
-        if (modelsWire && PassesDirectCheck(value!, options, decision))
+        var isPredicted = shape.Constructor is not null && !(decision.AllowsPrivate && shape.HasPrivateState);
+        var writesRuntimeType = dispatchesToRuntimeType || typeof(T) == type;
+        // A base-declared value only writes the base members, which the direct check does not model. The
+        // check also needs formatters that hand the constructor the same values.
+        var directCheck = isPredicted && writesRuntimeType ? Volatile.Read(ref _directCheck) : null;
+        if (directCheck is not null && !decision.PreservesArguments(shape.ParameterProperties, options))
+        {
+            directCheck = null;
+        }
+
+        if (directCheck is not null && Passes(directCheck, value!))
         {
             using var buffer = new PooledBufferWriter();
             MessagePackSerializer.Serialize(buffer, value, options);
@@ -44,23 +50,30 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var serialized = new ArrayBufferWriter<byte>();
         MessagePackSerializer.Serialize(serialized, value, options);
-        ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType);
-        writer.Write(serialized.WrittenSpan);
-        if (modelsWire)
+        // Without a prediction for the runtime type, check what the receiver does with a base-declared value.
+        var replaysDeclaredType = !writesRuntimeType && (!isPredicted || shape.BindsField);
+        ValidateRoundTrip(
+            value!,
+            serialized,
+            RuntimeTypeCodec.For(replaysDeclaredType ? typeof(T) : type),
+            options,
+            dispatchesToRuntimeType,
+            comparesCollisions: !replaysDeclaredType);
+        if (directCheck is not null)
+        {
+            CountDisagreement();
+        }
+        else if (isPredicted && writesRuntimeType)
         {
             CountSuccessfulReplay();
         }
+
+        writer.Write(serialized.WrittenSpan);
     }
 
     // The round trip stays authoritative: the direct check only proves that nothing changed.
-    private bool PassesDirectCheck(object value, MessagePackSerializerOptions options, ConstructorReplayDecision decision)
+    private static bool Passes(Func<object, bool> directCheck, object value)
     {
-        var directCheck = Volatile.Read(ref _directCheck);
-        if (directCheck is null || !decision.PreservesArguments(shape.ParameterProperties, options))
-        {
-            return false;
-        }
-
         try
         {
             return directCheck(value);
@@ -74,10 +87,11 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
     private void ValidateRoundTrip(
         object value,
         ArrayBufferWriter<byte> serialized,
+        RuntimeTypeCodec codec,
         MessagePackSerializerOptions options,
-        bool dispatchesToRuntimeType)
+        bool dispatchesToRuntimeType,
+        bool comparesCollisions)
     {
-        var codec = RuntimeTypeCodec.For(type);
         if (dispatchesToRuntimeType)
         {
             // The declared formatter may add a type discriminator around the bytes that matter here.
@@ -95,7 +109,7 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         var replayedSerialized = new ArrayBufferWriter<byte>();
         codec.Serialize(replayedSerialized, replayed, options);
         if (!serialized.WrittenSpan.SequenceEqual(replayedSerialized.WrittenSpan) ||
-            replayed is not null && shape.CollidingProperties.Length != 0 && LosesCollidingProperty(value, replayed))
+            comparesCollisions && replayed is not null && shape.CollidingProperties.Length != 0 && LosesCollidingProperty(value, replayed))
         {
             ConstructorReplayGuard.ThrowChangingValues(type);
         }
@@ -114,23 +128,22 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         }
     }
 
-    // Racing updates can only postpone these optional optimizations.
+    // Racing updates to these counters can only postpone or drop an optional optimization.
     private void CountSuccessfulReplay()
     {
-        if (_creationState != 0)
-        {
-            if (_directCheck is not null && ++_disagreements >= MaxDisagreements)
-            {
-                Volatile.Write(ref _directCheck, null);
-            }
-
-            return;
-        }
-
-        if (++_successfulReplays >= CompilationThreshold &&
+        if (_creationState == 0 && ++_successfulReplays >= CompilationThreshold &&
             Interlocked.CompareExchange(ref _creationState, 1, 0) == 0)
         {
             Volatile.Write(ref _directCheck, ConstructorReplayDirectCheckCompiler.TryCreate(type, shape));
+        }
+    }
+
+    // A check that keeps declining valid values only adds to the cost of the round trip.
+    private void CountDisagreement()
+    {
+        if (++_disagreements >= MaxDisagreements)
+        {
+            Volatile.Write(ref _directCheck, null);
         }
     }
 }
