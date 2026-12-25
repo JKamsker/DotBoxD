@@ -36,6 +36,21 @@ internal static class RpcHostCancellation
             TaskContinuationOptions.None,
             TaskScheduler.Default);
 
+    /// <summary>
+    /// Disposes the source of a start that never completed. An uncancelled source is disposed right away, so
+    /// cancelling the start token later cannot reach the failed run.
+    /// </summary>
+    internal static void DisposeAbandonedStart(CancellationTokenSource cts)
+    {
+        if (cts.IsCancellationRequested)
+        {
+            DisposeAfterCancellation(cts, Task.CompletedTask);
+            return;
+        }
+
+        Dispose(cts);
+    }
+
     private static void TryCancel(CancellationTokenSource cts)
     {
         try

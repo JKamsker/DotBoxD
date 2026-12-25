@@ -61,6 +61,7 @@ public sealed class RpcHostRestartAfterCancellationTests
     [Fact]
     public async Task StopAsync_WhenStartTokenCallbackJoinsStop_Completes()
     {
+        // The stop must resume on another thread: disposing the token source on the callback's own thread never waits.
         var transport = new SynchronousStopTransport { StopResult = static () => Task.Delay(20) };
         var host = RpcHost.Listen(transport, new MessagePackRpcSerializer());
         transport.OnLifetimeCanceled = () => host.StopAsync().GetAwaiter().GetResult();
@@ -69,6 +70,39 @@ public sealed class RpcHostRestartAfterCancellationTests
         await StartThenCancelAsync(host, transport).WaitAsync(Timeout);
 
         Assert.Equal(1, transport.StopCalls);
+        await host.DisposeAsync().AsTask().WaitAsync(Timeout);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_WhenStartTokenCallbackJoinsStart_Completes(bool listenerStartFails)
+    {
+        var listenerStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new SynchronousStopTransport { StartResult = listenerStart.Task };
+        var host = RpcHost.Listen(transport, new MessagePackRpcSerializer());
+        using var cts = new CancellationTokenSource();
+        var start = host.StartAsync(cts.Token);
+        transport.OnLifetimeCanceled = () =>
+        {
+            callbackEntered.SetResult();
+            ((IAsyncResult)start).AsyncWaitHandle.WaitOne();
+        };
+
+        var cancel = Task.Run(cts.Cancel);
+        await callbackEntered.Task.WaitAsync(Timeout);
+        if (listenerStartFails)
+        {
+            listenerStart.SetException(new InvalidOperationException("start sentinel"));
+        }
+        else
+        {
+            listenerStart.SetResult();
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => start.WaitAsync(Timeout));
+        await cancel.WaitAsync(Timeout);
         await host.DisposeAsync().AsTask().WaitAsync(Timeout);
     }
 
@@ -95,6 +129,8 @@ public sealed class RpcHostRestartAfterCancellationTests
 
         public Action? OnLifetimeCanceled { get; set; }
 
+        public Task StartResult { get; init; } = Task.CompletedTask;
+
         public Func<Task> StopResult { get; set; } = static () => Task.CompletedTask;
 
         public int StopCalls => Volatile.Read(ref _stopCalls);
@@ -104,7 +140,7 @@ public sealed class RpcHostRestartAfterCancellationTests
         public Task StartAsync(CancellationToken ct = default)
         {
             ct.Register(() => OnLifetimeCanceled?.Invoke());
-            return Task.CompletedTask;
+            return StartResult;
         }
 
         public Task<IRpcChannel> AcceptAsync(CancellationToken ct = default)

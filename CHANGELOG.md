@@ -388,7 +388,9 @@ Services, Kernels, and Pushdown.
   `DotBoxDInfo`, `DotBoxDServicesInfo`, and all `DotBoxD.*` assembly/namespace names.
 - **Fixed:** an `RpcHost` whose start token was cancelled can be started again after `StopAsync`, and a stop
   that failed in that state can be retried. The host no longer calls the listener's `StopAsync` while it holds its
-  lifecycle lock, and a start token callback that waits for `StopAsync` no longer deadlocks.
+  lifecycle lock, and a start token callback that waits for `StartAsync` or
+  `StopAsync` no longer deadlocks. A listener's own `StopAsync` must not wait for the host's `StopAsync` or
+  `DisposeAsync`.
 
 ---
 
