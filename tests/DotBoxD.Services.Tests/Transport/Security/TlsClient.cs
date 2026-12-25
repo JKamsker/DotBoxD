@@ -27,8 +27,8 @@ public static class TlsClient
         var client = new TcpClient { NoDelay = true };
         try
         {
-            EnableKeepAlive(client.Client);
             await client.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
+            EnableKeepAlive(client.Client); // Only now: .NET 9 on Unix cannot connect to a host name afterwards.
             var stream = new SslStream(client.GetStream());
             await stream.AuthenticateAsClientAsync(tls, deadline.Token).ConfigureAwait(false);
             return new StreamConnection(stream, $"{tls.TargetHost}:{port}", frameReadIdleTimeout: frameReadIdleTimeout);

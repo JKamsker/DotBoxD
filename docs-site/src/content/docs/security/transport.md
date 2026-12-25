@@ -32,7 +32,7 @@ does: a refused peer never reaches `PluginConnectionHost` and does not use up th
 
 DotBoxD ships no TLS transport, because certificates and trust are decisions of your application. The two
 classes below need only the `DotBoxD.Services` package and .NET 9 or later; the examples also use
-`DotBoxD.Codecs.MessagePack` and, for the plugin host, `DotBoxD.Pushdown.Services`. Copy them into your application;
+`DotBoxD.Codecs.MessagePack` and, for the plugin host, `DotBoxD.Pushdown.Services` (.NET 10). Copy them into your application;
 the code is compiled and [tested](https://github.com/JKamsker/DotBoxD/tree/main/tests/DotBoxD.Services.Tests/Transport/Security)
 in the DotBoxD repository exactly as shown here.
 
@@ -78,7 +78,7 @@ var transport = new TlsServerTransport(
     ConnectionRefused = exception => logger.LogWarning(exception, "Refused a connection"),
 };
 
-// One plugin:
+// One plugin. Map only its certificate above: any principal in the map can take the slot.
 await using var plugin = await PluginConnectionHost<MyControlService>.StartAsync(server, transport, Configure);
 
 // Or any number of RPC clients. peer.RemoteEndpoint is the principal:
@@ -372,8 +372,8 @@ public static class TlsClient
         var client = new TcpClient { NoDelay = true };
         try
         {
-            EnableKeepAlive(client.Client);
             await client.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
+            EnableKeepAlive(client.Client); // Only now: .NET 9 on Unix cannot connect to a host name afterwards.
             var stream = new SslStream(client.GetStream());
             await stream.AuthenticateAsClientAsync(tls, deadline.Token).ConfigureAwait(false);
             return new StreamConnection(stream, $"{tls.TargetHost}:{port}", frameReadIdleTimeout: frameReadIdleTimeout);

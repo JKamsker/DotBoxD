@@ -25,7 +25,9 @@ public sealed class TlsAuthenticationTests : TlsTransportTestBase
             });
         await host.StartAsync();
 
-        await using var connection = await ConnectAsync(transport, Alice);
+        // By host name, as in production: that takes another path through Socket than an address does.
+        await using var connection = await TlsClient.ConnectAsync(
+            "localhost", transport.LocalEndpoint.Port, Authority.ClientOptions(Alice), Timeout);
         await using var client = RpcPeer
             .Over(connection, new MessagePackRpcSerializer(), new RpcPeerOptions { RequestTimeout = Timeout })
             .Start();

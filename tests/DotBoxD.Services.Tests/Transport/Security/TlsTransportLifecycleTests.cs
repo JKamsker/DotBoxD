@@ -39,6 +39,9 @@ public sealed class TlsTransportLifecycleTests : TlsTransportTestBase
         using var silent = new TcpClient();
         await silent.ConnectAsync(IPAddress.Loopback, transport.LocalEndpoint.Port);
 
+        // The silent client was first in line, so once Alice is accepted its handshake has started.
+        await using var connection = await ConnectAsync(transport, Alice);
+        await using var accepted = await transport.AcceptAsync().WaitAsync(Timeout);
         await transport.StopAsync().WaitAsync(Timeout);
 
         await AssertClosedAsync(silent);
