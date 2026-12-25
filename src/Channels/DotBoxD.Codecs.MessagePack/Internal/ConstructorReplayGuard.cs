@@ -59,7 +59,7 @@ internal sealed class ConstructorReplayGuard
             return false;
         }
 
-        if (runtimeType != declaredType && !dispatchesToRuntimeType && !guard.CoversDeclaredBase(declaredType, decision))
+        if (runtimeType != declaredType && !dispatchesToRuntimeType && !guard.CoversDeclaredBase(declaredType, runtimeType, options, decision))
         {
             // Only the base members are written, so check what the receiver does with them.
             guard = GetOrAddDeclaredTypeGuard<T>(declaredType);
@@ -73,11 +73,16 @@ internal sealed class ConstructorReplayGuard
     }
 
     // The runtime type's constructor stands in for the base only when it reads the same wire members.
-    private bool CoversDeclaredBase(Type declaredType, ConstructorReplayDecision decision) =>
+    private bool CoversDeclaredBase(
+        Type declaredType,
+        Type runtimeType,
+        MessagePackSerializerOptions options,
+        ConstructorReplayDecision decision) =>
         _shape!.Constructor is not null &&
         !_shape.BindsByPosition &&
         (!_shape.RequiresFormatter ||
-            _shape.WritesEveryMember && _shape.LastMemberOwner.IsAssignableFrom(declaredType)) &&
+            _shape.WritesPlainMap && _shape.LastMemberOwner.IsAssignableFrom(declaredType) &&
+            RuntimeTypeCodec.For(runtimeType).GetDecision(options) is { IsResolved: true, InfersConstructor: true }) &&
         !(decision.AllowsPrivate && _shape.HasPrivateState);
 
     /// <summary>Returns false when the value is valid but still has to be written by the caller.</summary>

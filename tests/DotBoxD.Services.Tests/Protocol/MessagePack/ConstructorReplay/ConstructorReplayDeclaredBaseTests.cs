@@ -36,6 +36,35 @@ public sealed class ConstructorReplayDeclaredBaseTests
         Assert.Equal([1, 2], RoundTrip<ListDto>(new NamedListDto([1, 2], "x")).Items);
         Assert.Equal([1, 2], RoundTrip<ListDto>(new TaggedListDto([1, 2]) { Tag = "x" }).Items);
         Assert.Equal("fixed", RoundTrip<TitledListDto>(new FixedTitleListDto([1, 2])).Title);
+        Assert.Equal("fixed", RoundTrip<MapBaseDto>(new FixedMapDto([1, 2])).Kind);
+    }
+
+    [Fact]
+    public void Subclass_without_a_formatter_is_checked_as_its_base()
+    {
+        Assert.Equal([1, 2], RoundTrip<ListDto>(new HiddenListDto([1, 2])).Items);
+        Assert.Throws<MessagePackSerializationException>(
+            () => _serializer.Serialize<ListDto>(new ArrayBufferWriter<byte>(), new HiddenListDto([])));
+    }
+
+    [Fact]
+    public void Keyed_subclass_that_changes_its_argument_is_checked_as_its_base() =>
+        Assert.Equal("late.", RoundTrip<FailureDto>(new DottedDto("late", 1)).Message);
+
+    [Fact]
+    public void Constructor_that_takes_a_nullable_for_a_plain_value_is_not_predicted() =>
+        Assert.Null(ConstructorReplayShape.TryCreate(typeof(OptionalCountDto))!.Constructor);
+
+    [Fact]
+    public void Reordered_settable_collection_does_not_reject_an_unchanged_get_only_list()
+    {
+        var value = new ReportWithBagDto([1, 2]);
+        value.Items.Add(1);
+        value.Items.Add(2);
+
+        Assert.Equal([1, 2], RoundTrip(value).Rows);
+        Assert.Throws<MessagePackSerializationException>(
+            () => _serializer.Serialize(new ArrayBufferWriter<byte>(), new ReportWithBagDto([-1]) { Items = value.Items }));
     }
 
     [Fact]
@@ -118,7 +147,37 @@ public sealed class ConstructorReplayDeclaredBaseTests
 
     public class ListDto(List<int> items)
     {
-        public List<int> Items { get; } = items;
+        // An empty list never settles, so sending one has to fail.
+        public List<int> Items { get; } = items.Count < 2 ? [.. items, 0] : items;
+    }
+
+    internal sealed class HiddenListDto(List<int> items) : ListDto(items);
+
+    public sealed class DottedDto(string message, int code) : FailureDto(message + ".", code);
+
+    public sealed class OptionalCountDto(int? count)
+    {
+        public int Count { get; } = count ?? 0;
+    }
+
+    [MessagePackObject(true)]
+    public class MapBaseDto(string kind, int[] items)
+    {
+        public string Kind { get; } = kind;
+
+        public int[] Items { get; } = items;
+    }
+
+    public sealed class FixedMapDto(int[] items) : MapBaseDto("fixed", items);
+
+    [MessagePackObject]
+    public sealed class ReportWithBagDto(List<int> source)
+    {
+        [Key(0)]
+        public List<int> Rows { get; } = source[0] < 0 ? [source[0] - 1] : source;
+
+        [Key(1)]
+        public System.Collections.Concurrent.ConcurrentBag<int> Items { get; set; } = [];
     }
 
     public sealed class NamedListDto(List<int> items, string name) : ListDto(items)

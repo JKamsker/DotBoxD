@@ -47,7 +47,7 @@ internal static class ConstructorReplayValues
 
     public static bool EqualList<T>(List<T>? left, List<T>? right) => EqualReadOnlyList(left, right);
 
-    // Enumerates like MessagePack does, because an indexer can be slow or disagree with the enumerator.
+    // MessagePack enumerates, so an indexer that is slow or disagrees with the enumerator must not decide.
     public static bool EqualReadOnlyList<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right)
     {
         if (left is null || right is null)
@@ -57,7 +57,21 @@ internal static class ConstructorReplayValues
 
         return left is T[] leftArray && right is T[] rightArray
             ? EqualSpans<T>(leftArray, rightArray)
-            : left.Count == right.Count && left.SequenceEqual(right, WireComparer<T>.Instance);
+            : left.Count == right.Count && EqualSequences(left, right);
+    }
+
+    private static bool EqualSequences<T>(IEnumerable<T> left, IEnumerable<T> right)
+    {
+        using var other = right.GetEnumerator();
+        foreach (var item in left)
+        {
+            if (!other.MoveNext() || !EqualScalar(item, other.Current))
+            {
+                return false;
+            }
+        }
+
+        return !other.MoveNext();
     }
 
     private static bool EqualSpans<T>(ReadOnlySpan<T> left, ReadOnlySpan<T> right)
@@ -86,13 +100,4 @@ internal static class ConstructorReplayValues
 
     private static ReadOnlySpan<byte> AsBytes<T>(ref T first, int count) =>
         MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref first), checked(count * Unsafe.SizeOf<T>()));
-
-    private sealed class WireComparer<T> : IEqualityComparer<T>
-    {
-        public static readonly WireComparer<T> Instance = new();
-
-        public bool Equals(T? x, T? y) => EqualScalar(x!, y!);
-
-        public int GetHashCode(T obj) => throw new NotSupportedException();
-    }
 }

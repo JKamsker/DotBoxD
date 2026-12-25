@@ -101,8 +101,10 @@ internal sealed class ConstructorReplayMembers
         var memberType = GetMemberType(member);
         return memberType == parameter.ParameterType ? new(member)
             : IsContract ? MemberBinding.Unknown
-            : parameter.ParameterType.IsAssignableFrom(memberType) ? new(member)
-            : MemberBinding.None;
+            : !parameter.ParameterType.IsAssignableFrom(memberType) ? MemberBinding.None
+            // MessagePack passes the value without the conversion or boxing that this needs.
+            : memberType.IsValueType ? MemberBinding.Unknown
+            : new(member);
     }
 
     private MemberInfo? Find(Func<Member, string?> getName, string? name)
@@ -176,6 +178,9 @@ internal sealed class ConstructorReplayMembers
         IsIgnored(member) ||
         member.IsDefined(typeof(DataMemberAttribute), false) ||
         member.IsDefined(typeof(MessagePackFormatterAttribute), false);
+
+    internal static bool HasKey(MemberInfo member) =>
+        member.IsDefined(typeof(KeyAttribute), false) || member.IsDefined(typeof(DataMemberAttribute), false);
 
     internal static bool IsIgnored(MemberInfo member) =>
         member.IsDefined(typeof(IgnoreMemberAttribute), false) ||

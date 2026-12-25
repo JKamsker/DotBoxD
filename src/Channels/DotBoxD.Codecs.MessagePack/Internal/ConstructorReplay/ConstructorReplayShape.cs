@@ -19,7 +19,7 @@ internal sealed class ConstructorReplayShape
         bool bindsByPosition,
         bool bindsEveryMember,
         bool hasPrivateState,
-        bool writesEveryMember,
+        bool writesPlainMap,
         Type lastMemberOwner,
         PropertyInfo[] collidingProperties)
     {
@@ -30,7 +30,7 @@ internal sealed class ConstructorReplayShape
         BindsByPosition = bindsByPosition;
         BindsEveryMember = bindsEveryMember;
         HasPrivateState = hasPrivateState;
-        WritesEveryMember = writesEveryMember;
+        WritesPlainMap = writesPlainMap;
         LastMemberOwner = lastMemberOwner;
         CollidingProperties = collidingProperties;
     }
@@ -55,8 +55,11 @@ internal sealed class ConstructorReplayShape
     /// <summary>True when a formatter with private access could see more than this prediction covers.</summary>
     public bool HasPrivateState { get; }
 
-    /// <summary>False when the formatter leaves a public member off the wire because nothing could restore it.</summary>
-    public bool WritesEveryMember { get; }
+    /// <summary>
+    /// True for unattributed types that write every public member. Contracts may order or omit members
+    /// differently in the formatters of a type and its base.
+    /// </summary>
+    public bool WritesPlainMap { get; }
 
     /// <summary>The most derived type that adds a serialized member.</summary>
     public Type LastMemberOwner { get; }
@@ -77,7 +80,8 @@ internal sealed class ConstructorReplayShape
         }
 
         var hasPrivateState = DetectPrivateState(type);
-        if (hasPrivateState && type.GetCustomAttributes<MessagePackObjectAttribute>().Any(static contract => contract.AllowPrivate) ||
+        if (hasPrivateState && (HasPrivateKey(type) ||
+                type.GetCustomAttributes<MessagePackObjectAttribute>().Any(static contract => contract.AllowPrivate)) ||
             ConstructorReplayMembers.TryCreate(type) is not { } members ||
             !TryPredictConstructor(type, members, out var constructor, out var bound) ||
             LosesKeyedMember(type, members, bound))
@@ -103,7 +107,7 @@ internal sealed class ConstructorReplayShape
             !bindsField && members.All.All(member =>
                 bound.Contains(member) || !members.IsContract && !IsWritable(member)),
             hasPrivateState,
-            members.IsContract || members.All.All(member => bound.Contains(member) || IsWritable(member)),
+            !members.IsContract && members.All.All(member => bound.Contains(member) || IsWritable(member)),
             members.All.Select(static member => member.DeclaringType!)
                 .Aggregate(typeof(object), static (last, owner) => last.IsAssignableFrom(owner) ? owner : last),
             []);
@@ -178,6 +182,22 @@ internal sealed class ConstructorReplayShape
                 level.GetProperties(NonPublic).Any(static property => property.Name != "EqualityContract") ||
                 level.GetProperties(NonPublic | BindingFlags.Public).Any(static property =>
                     property.SetMethod is { IsPublic: false }))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The source generator uses these members even when the contract does not allow private access.
+    private static bool HasPrivateKey(Type type)
+    {
+        const BindingFlags NonPublic = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var level = type; level is not null && level != typeof(object); level = level.BaseType)
+        {
+            if (level.GetFields(NonPublic).Any(ConstructorReplayMembers.HasKey) ||
+                level.GetProperties(NonPublic).Any(ConstructorReplayMembers.HasKey))
             {
                 return true;
             }

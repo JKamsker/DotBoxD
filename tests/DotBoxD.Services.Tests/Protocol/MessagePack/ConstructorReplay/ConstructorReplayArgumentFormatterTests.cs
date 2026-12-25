@@ -51,6 +51,18 @@ public sealed class ConstructorReplayArgumentFormatterTests
             new DatesDto([new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)])));
     }
 
+    [Fact]
+    public void Serializer_with_a_custom_element_formatter_keeps_the_round_trip()
+    {
+        Send(_serializer, new CappedListDto([1]), SerializedConstructorReplay.CompilationThreshold);
+        Assert.True(ConstructorReplayTestSupport.HasDirectCheck<CappedListDto>());
+        var custom = MessagePackRpcSerializer.CreateWithResolver(CompositeResolver.Create(new CappedFormatter()));
+
+        custom.Serialize(new ArrayBufferWriter<byte>(), new CappedListDto([1]));
+        Assert.Throws<MessagePackSerializationException>(
+            () => custom.Serialize(new ArrayBufferWriter<byte>(), new CappedListDto([200])));
+    }
+
     private static void Send<T>(MessagePackRpcSerializer serializer, T value, int count)
     {
         for (var i = 0; i < count; i++)
@@ -65,6 +77,12 @@ public sealed class ConstructorReplayArgumentFormatterTests
         // Rejects what the capped formatter makes of a large value.
         [Key(0)]
         public int? Value { get; } = value == 100 ? 99 : value;
+    }
+
+    public sealed class CappedListDto(IReadOnlyList<int> values)
+    {
+        // MessagePack writes List<int> without the element formatter, but not this interface.
+        public IReadOnlyList<int> Values { get; } = values.Contains(100) ? [99] : values;
     }
 
     private sealed class CappedFormatter : IMessagePackFormatter<int>

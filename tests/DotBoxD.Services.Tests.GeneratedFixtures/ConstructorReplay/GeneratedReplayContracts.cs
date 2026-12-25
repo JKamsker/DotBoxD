@@ -47,6 +47,32 @@ public sealed partial class GeneratedPrivateConstructorDto
     public int Extra { get; set; }
 }
 
+// The generator only warns that this contract should allow private access, and then uses the member anyway.
+#pragma warning disable MsgPack015
+[MessagePackObject]
+#pragma warning restore MsgPack015
+public sealed partial class GeneratedInternalKeyDto
+{
+    public GeneratedInternalKeyDto(int id)
+    {
+        Id = id;
+        Revision = 1;
+    }
+
+    // Only formatters that see the internal member can use this constructor.
+    public GeneratedInternalKeyDto(int id, int revision)
+    {
+        Id = id + revision;
+        Revision = revision;
+    }
+
+    [Key(0)]
+    public int Id { get; }
+
+    [Key(1)]
+    internal int Revision { get; }
+}
+
 [MessagePackObject(keyAsPropertyName: true)]
 public sealed class GeneratedMapDto(int[] values)
 {

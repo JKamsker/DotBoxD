@@ -34,6 +34,9 @@ internal sealed class ConstructorReplayDecision
         Dispatches = dispatches;
     }
 
+    /// <summary>False when the resolver has no formatter for the type.</summary>
+    public bool IsResolved => _resolver is not null;
+
     public bool InfersConstructor { get; }
 
     /// <summary>True when the formatter uses private members and constructors of any type.</summary>
@@ -81,7 +84,7 @@ internal sealed class ConstructorReplayDecision
     /// </summary>
     public bool PreservesArguments(PropertyInfo[] properties, MessagePackSerializerOptions options)
     {
-        if (_resolver is null)
+        if (!IsResolved)
         {
             // This instance is shared by every type, so it must not remember an answer.
             return false;

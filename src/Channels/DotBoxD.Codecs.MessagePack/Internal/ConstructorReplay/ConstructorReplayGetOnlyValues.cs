@@ -1,10 +1,12 @@
+using System.Buffers;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using MessagePack;
 
 namespace DotBoxD.Codecs.MessagePack;
 
 /// <summary>
-/// Compares the get-only values of a type directly, for when its wire bytes differ after a round trip.
+/// Compares the get-only values of a type one by one, for when its wire bytes differ after a round trip.
 /// </summary>
 internal sealed class ConstructorReplayGetOnlyValues
 {
@@ -15,7 +17,7 @@ internal sealed class ConstructorReplayGetOnlyValues
 
     private ConstructorReplayGetOnlyValues(PropertyInfo[]? properties) => _properties = properties;
 
-    /// <summary>Covers nothing when a value exists that cannot be read or compared here.</summary>
+    /// <summary>Covers nothing when a value exists that cannot be read here.</summary>
     public static ConstructorReplayGetOnlyValues Create(Type type)
     {
         var properties = new List<PropertyInfo>();
@@ -40,7 +42,7 @@ internal sealed class ConstructorReplayGetOnlyValues
                 }
 
                 if (property.GetGetMethod() is null ||
-                    !ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType))
+                    property.IsDefined(typeof(MessagePackFormatterAttribute), true))
                 {
                     return new(null);
                 }
@@ -52,16 +54,28 @@ internal sealed class ConstructorReplayGetOnlyValues
         return new([.. properties]);
     }
 
-    public bool AreUnchanged(object value, object replayed)
+    public bool AreUnchanged(object value, object replayed, MessagePackSerializerOptions options)
     {
         try
         {
-            return _properties is not null &&
-                _properties.All(property => Equals(property.GetValue(value), property.GetValue(replayed)));
+            return _properties is not null && _properties.All(property =>
+                AreEqual(property.PropertyType, property.GetValue(value), property.GetValue(replayed), options));
         }
-        catch (TargetInvocationException)
+        catch (Exception ex) when (!ConstructorReplayValidatorCompiler.IsFatal(ex))
         {
+            // Includes values that no formatter can write on their own.
             return false;
         }
+    }
+
+    private static bool AreEqual(Type type, object? left, object? right, MessagePackSerializerOptions options)
+    {
+        // Equality would ignore differences that the wire keeps, such as DateTime.Kind.
+        var codec = RuntimeTypeCodec.For(type);
+        var leftBytes = new ArrayBufferWriter<byte>();
+        var rightBytes = new ArrayBufferWriter<byte>();
+        codec.Serialize(leftBytes, left, options);
+        codec.Serialize(rightBytes, right, options);
+        return leftBytes.WrittenSpan.SequenceEqual(rightBytes.WrittenSpan);
     }
 }

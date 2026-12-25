@@ -1,6 +1,7 @@
 using System.Buffers;
 using DotBoxD.Codecs.MessagePack;
 using MessagePack;
+using MessagePack.Formatters;
 using Xunit;
 
 namespace DotBoxD.Services.Tests.Protocol.MessagePack.ConstructorReplay;
@@ -77,6 +78,14 @@ public sealed class ConstructorReplayDirectCheckTests
             500L * ConstructorReplayTestSupport.AllocationIterations);
     }
 
+    public sealed class MemberFormatterDto(int[] values, int count)
+    {
+        public int[] Values { get; } = values;
+
+        [MessagePackFormatter(typeof(ForceInt32BlockFormatter))]
+        public int Count { get; } = count;
+    }
+
     public sealed class AlternatingDto
     {
         public AlternatingDto(int[] values)
@@ -132,10 +141,12 @@ public sealed class ConstructorReplayDirectCheckTests
         _ = Warm(serializer, new SetterDto([1]) { Extra = 3 });
         _ = Warm(serializer, new CallbackDto([1]));
         _ = Warm(serializer, new MutableElementDto([[1]]));
+        _ = Warm(serializer, new MemberFormatterDto([1], 2));
 
         Assert.False(ConstructorReplayTestSupport.HasDirectCheck<SetterDto>());
         Assert.False(ConstructorReplayTestSupport.HasDirectCheck<CallbackDto>());
         Assert.False(ConstructorReplayTestSupport.HasDirectCheck<MutableElementDto>());
+        Assert.False(ConstructorReplayTestSupport.HasDirectCheck<MemberFormatterDto>());
     }
 
     [Theory]

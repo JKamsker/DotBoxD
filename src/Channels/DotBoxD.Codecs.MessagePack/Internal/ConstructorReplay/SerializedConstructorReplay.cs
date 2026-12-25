@@ -51,7 +51,7 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var serialized = new ArrayBufferWriter<byte>();
         MessagePackSerializer.Serialize(serialized, value, options);
-        ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType, isPredicted);
+        ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType);
         if (directCheck is not null)
         {
             CountDisagreement();
@@ -81,8 +81,7 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         object value,
         ArrayBufferWriter<byte> serialized,
         MessagePackSerializerOptions options,
-        bool dispatchesToRuntimeType,
-        bool isPredicted)
+        bool dispatchesToRuntimeType)
     {
         var codec = RuntimeTypeCodec.For(type);
         if (dispatchesToRuntimeType)
@@ -101,9 +100,8 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var replayedSerialized = new ArrayBufferWriter<byte>();
         codec.Serialize(replayedSerialized, replayed, options);
-        // A predicted type only round-trips when a bound value needs its wire bytes to be compared.
         if (!serialized.WrittenSpan.SequenceEqual(replayedSerialized.WrittenSpan) &&
-                (isPredicted || !KeepsGetOnlyValues(value, replayed)) ||
+                !KeepsGetOnlyValues(value, replayed, options) ||
             replayed is not null && shape.CollidingProperties.Length != 0 && LosesCollidingProperty(value, replayed))
         {
             ConstructorReplayGuard.ThrowChangingValues(type);
@@ -111,9 +109,9 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
     }
 
     // Settable members may legitimately come back in another form, such as a reordered set.
-    private bool KeepsGetOnlyValues(object value, object? replayed) =>
+    private bool KeepsGetOnlyValues(object value, object? replayed, MessagePackSerializerOptions options) =>
         replayed is not null &&
-        (_getOnlyValues ??= ConstructorReplayGetOnlyValues.Create(type)).AreUnchanged(value, replayed);
+        (_getOnlyValues ??= ConstructorReplayGetOnlyValues.Create(type)).AreUnchanged(value, replayed, options);
 
     private bool LosesCollidingProperty(object value, object replayed)
     {

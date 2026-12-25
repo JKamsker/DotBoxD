@@ -45,6 +45,10 @@ public sealed class ConstructorReplayGeneratedFormatterTests
         AssertFailsClosed(new GeneratedPrivateConstructorDto("a"));
 
     [Fact]
+    public void Constructor_that_binds_an_internal_key_is_validated() =>
+        AssertFailsClosed(new GeneratedInternalKeyDto(7, 3));
+
+    [Fact]
     public void Lost_computed_state_fails_closed_after_warmup()
     {
         var value = new GeneratedMapDto([1]);
