@@ -15,7 +15,7 @@ versioned separately from the packages, and from now on an existing version keep
 | Wire: frame layout, message types and envelopes | `RpcProtocolOffer.CurrentVersion` (1) | DotBoxD assigns wire versions. A change that peers of an earlier published release cannot read needs a new one. |
 | Optional protocol behavior | `SupportedFeatures` and `RequiredFeatures` | Applications assign the low 32 bits. The high 32 bits are reserved for DotBoxD, which uses none yet. Never reuse a bit for something else. |
 | Codec | `CodecId` (1 for DotBoxD MessagePack) | A different payload format needs a different ID. IDs below 1024 are reserved for DotBoxD; applications assign the others. |
-| RPC contracts | `RpcContractManifest` format 1 and its SHA-256 `Fingerprint` | Your contracts, your rule. [`Diff`](/reference/testing/) separates additions from breaking changes; a fingerprint only matches an identical contract. |
+| RPC contracts | `RpcContractManifest` format 1 and its SHA-256 `Fingerprint` | Your contracts, your rule. [`Diff`](/reference/testing/) separates additions from breaking changes; a fingerprint only matches an identical contract, described by a DotBoxD version that writes signatures the same way. The changelog says when that changes. |
 | Kernel language | `SandboxLanguage.CurrentVersion` | A host rejects modules that target another major version or a newer one. |
 | Compiled kernels | Compiler, type system, effect analysis, canonicalizer, verifier and runtime identities | Compiled artifacts are a cache, not a portable format. An identity change invalidates them, and the host recompiles from validated IR. |
 | Plugin and kernel JSON | [`schemas/v1`](/reference/schemas/) | Any change to the JSON contract needs a new schema version. Early `0.1.0-ci` packages still changed `v1` in place. Documents do not name their version, and a host rejects fields it does not know. |
@@ -58,6 +58,9 @@ The other endpoint does the same with its own offer. The highest common version,
 and the smaller frame limit win. The exchange throws `InvalidDataException` on both sides when there
 is no common version, the codecs differ, a required feature is missing, or the contract fingerprints
 differ. If one side sets a fingerprint, both must set the same one.
+
+Framework types used as payloads are described by their public members, and a few of those, such as
+`Matrix4x4`, differ between .NET versions. Leave the fingerprint out if such a contract spans versions.
 
 Only offer wire versions that your channel speaks. If you send `Stream` or `Pipe` values, keep the frame
 limit well above 64 KiB, because they travel in chunks of up to that size.

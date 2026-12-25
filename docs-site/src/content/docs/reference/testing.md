@@ -85,6 +85,9 @@ the method. Literal slashes and percent signs within either name appear as `%2F`
 
 When upgrading an older baseline, review any reported changes to `DateTime` or boxed defaults
 and to strings containing commas, starting with `~`, or equal to `"null"`. Older signatures could
-lose precision or combine distinct defaults. Methods that return a plain `Task` are also reported once: older
-signatures described the runtime's own `Task` type and differed between .NET versions. Regenerate the baseline from the approved contracts
-after review. Use `Fingerprint` when you need an exact snapshot match, including additions.
+lose precision or combine distinct defaults. Methods that return a plain `Task` are also reported
+once, because older signatures described the runtime's own `Task` type and differed between .NET
+versions. Regenerate the baseline from the approved contracts after review. Endpoints that compare
+fingerprints with each other must upgrade together when signatures change like this.
+
+Use `Fingerprint` when you need an exact snapshot match, including additions.

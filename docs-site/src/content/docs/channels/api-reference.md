@@ -558,7 +558,7 @@ This layout is wire version 1. See [Compatibility and support](/reference/compat
 ### Request Envelope
 
 ```csharp
-public class RpcRequest
+public struct RpcRequest
 {
     public int MessageId { get; set; }
     public string ServiceName { get; set; }
@@ -573,7 +573,7 @@ The serialized method arguments travel as the frame's trailing payload, not insi
 ### Response Envelope
 
 ```csharp
-public class RpcResponse
+public struct RpcResponse
 {
     public int MessageId { get; set; }
     public bool IsSuccess { get; set; }

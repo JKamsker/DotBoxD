@@ -22,8 +22,11 @@ Services, Kernels, and Pushdown.
   wire version 1, and CI runs calls between current code and a pinned published release in both
   directions. Two endpoints can opt in to `RpcProtocolNegotiation`, which agrees on the wire version,
   codec, features, frame limit and contract before the first frame. Peers that do not negotiate are
-  unaffected. Contract fingerprints no longer depend on the .NET version when a method returns a plain
-  `Task`, so saved contract baselines report those methods as changed once. See [Compatibility and support](https://dotboxd.kamsker.at/reference/compatibility/).
+  unaffected. See [Compatibility and support](https://dotboxd.kamsker.at/reference/compatibility/).
+- **Contract fingerprints:** a method that returns a plain `Task` no longer makes `RpcContractManifest`
+  signatures depend on the .NET version. This changes the fingerprint of every contract with such a method.
+  Saved baselines report those methods as changed once, and endpoints that compare fingerprints with each
+  other must upgrade together.
 - **Meta-packages:** `DotBoxD` (net10.0, full stack) and `DotBoxD.Services.All` (netstandard2.1,
   Unity/IL2CPP service bundle).
 - **Serializer-owned Services DTO materialization:** the Services source generator no longer rejects
