@@ -3,7 +3,6 @@ using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.PluginIpc.Server.Abstractions;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Plugins;
-using DotBoxD.Plugins.Inspection;
 using Grant = DotBoxD.Capabilities.CapabilityGrant;
 using Request = DotBoxD.Capabilities.CapabilityRequest;
 
