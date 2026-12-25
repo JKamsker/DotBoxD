@@ -4,7 +4,7 @@
     "Microsoft.NETCore.Platforms/1.1.0": {
       "license": "LicenseRef-Microsoft-DotNet-Library",
       "buildOnly": true,
-      "reason": "The package ships dotnet_library_license.txt (Microsoft .NET Library terms). Only NETStandard.Library pulls it in, to build netstandard2.0 analyzers."
+      "reason": "The package ships dotnet_library_license.txt (Microsoft .NET Library terms). Only NETStandard.Library pulls it in, to build the netstandard2.0 analyzers and the Fody weaver."
     },
     "NETStandard.Library/2.0.3": {
       "license": "MIT",

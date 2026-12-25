@@ -1,7 +1,8 @@
 # Release integrity
 
-Every package set passes the same gates twice: in the `pack-packages` job of `ci.yml`, which also runs
-on pull requests, and in the `pack` job of `release.yml` for tagged releases.
+Packages pass the same gates wherever they are packed: in the `pack-packages` job of `ci.yml`, which also
+runs on pull requests and builds the main prereleases, and in the `pack` job of `release.yml` for tagged
+releases.
 
 ## Vulnerabilities
 
@@ -63,7 +64,8 @@ dotnet pack DotBoxD.Packages.slnx -c Release -o artifacts/packages -p:DotBoxDVal
 - **Intended break:** add `-p:ApiCompatGenerateSuppressionFile=true` to the pack command and commit the
   `CompatibilitySuppressions.xml` it writes next to the project. Describe the break in `CHANGELOG.md`.
 - **Moving the baseline:** pin a version that is already on NuGet.org and delete the suppressions it
-  makes obsolete. No stable version exists yet, so the baseline is a main prerelease. Once a stable
+  makes obsolete. Pack does not notice a deleted suppression file on an incremental run, so check from a
+  clean `obj`. No stable version exists yet, so the baseline is a main prerelease. Once a stable
   version ships, pin that.
 - **New package:** set `<DotBoxDNewPackage>true</DotBoxDNewPackage>` in its project until its first
   version is on NuGet.org and the baseline has moved to that version or a later one.

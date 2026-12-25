@@ -1,8 +1,8 @@
-"""Check the licences of the shipping solution's NuGet closure and write its CycloneDX 1.6 SBOM.
+"""Check the licenses of the shipping solution's NuGet closure and write its CycloneDX 1.6 SBOM.
 
 Reads the restored assets graph of every project in DotBoxD.Packages.slnx and the packed .nupkg
-files. Fails when a dependency has no approved licence, or when the inputs do not describe one
-complete release, so that a package cannot ship with a partial inventory.
+files. Fails when a dependency has no approved license or when the inputs do not belong together.
+check-package-metadata.ps1 owns the list of packages a release must contain and what they may embed.
 """
 import argparse
 import hashlib
@@ -18,7 +18,7 @@ ROLE = 'dotboxd:inventory-role'
 
 
 class InventoryError(Exception):
-    """The release inputs break the policy or do not describe one complete release."""
+    """The release inputs break the license policy or do not belong together."""
 
 
 def approved_license(metadata, identity, policy, used_exceptions):
@@ -26,14 +26,14 @@ def approved_license(metadata, identity, policy, used_exceptions):
     if node is not None and node.get('type') == 'expression':
         expression = (node.text or '').strip()
         if expression not in policy['allowedExpressions']:
-            raise InventoryError(f'{identity}: unapproved licence expression {expression!r}')
+            raise InventoryError(f'{identity}: unapproved license expression {expression!r}')
         return expression
     exception = policy['exceptions'].get(identity)
     if not exception or not exception.get('reason', '').strip():
         raise InventoryError(
-            f'{identity}: no SPDX licence expression; review its licence and add an exception for this exact version')
+            f'{identity}: no SPDX license expression; review its license and add an exception for this exact version')
     if exception['license'] not in policy['allowedExpressions'] and exception.get('buildOnly') is not True:
-        raise InventoryError(f'{identity}: an exception for an unapproved licence must be buildOnly')
+        raise InventoryError(f'{identity}: an exception for an unapproved license must be buildOnly')
     used_exceptions.add(identity)
     return exception['license']
 
@@ -178,7 +178,7 @@ def inventory(root, package_directory, policy):
 
     unused = sorted(set(policy['exceptions']) - used_exceptions)
     if unused:
-        raise InventoryError(f'Remove licence exceptions that no longer apply: {", ".join(unused)}')
+        raise InventoryError(f'Remove license exceptions that no longer apply: {", ".join(unused)}')
 
     release_refs = set(released.values())
     runtime = reachable(release_refs, edges)
@@ -218,7 +218,7 @@ def main():
         sys.exit(f'error: {error}')
     output = args.output or args.packages / 'sbom.cdx.json'
     output.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
-    print(f'Licence policy passed. The SBOM lists {len(document["components"])} components: {output}')
+    print(f'License policy passed. The SBOM lists {len(document["components"])} components: {output}')
 
 
 if __name__ == '__main__':

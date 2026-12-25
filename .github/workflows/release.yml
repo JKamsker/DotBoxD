@@ -95,7 +95,7 @@ jobs:
           -p:Version=${{ steps.version.outputs.version }}
           -p:DotBoxDValidatePackages=true
 
-      - name: Check dependency licences and generate SBOM
+      - name: Check dependency licenses and generate SBOM
         run: python3 eng/supply-chain/release_inventory.py
 
       - name: Check package metadata
