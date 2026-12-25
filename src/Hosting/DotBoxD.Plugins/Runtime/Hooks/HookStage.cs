@@ -93,9 +93,10 @@ public class HookStage<TEvent, TCurrent, TContext>
     {
         ArgumentNullException.ThrowIfNull(handler);
         var project = _project;
-        return _root.RunLocal(async (e, ctx) =>
+        return _root.RunLocal(async (e, rawContext, ctx) =>
         {
             var (ok, value) = await project(e, ctx).ConfigureAwait(false);
+            rawContext.CancellationToken.ThrowIfCancellationRequested();
             if (ok)
             {
                 await handler(value, ctx).ConfigureAwait(false);

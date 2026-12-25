@@ -4,6 +4,13 @@ namespace DotBoxD.Plugins.Runtime;
 
 public partial class HookPipeline<TEvent, TContext>
 {
+    internal HookPipeline<TEvent, TContext> RunLocal(Func<TEvent, HookContext, TContext, ValueTask> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        _handlerSet.Add(handler);
+        return this;
+    }
+
     /// <summary>Native host terminal — runs in-process (NOT sandboxed). Use sparingly.</summary>
     public HookPipeline<TEvent, TContext> RunLocal(Func<TEvent, TContext, ValueTask> handler)
         => InvokeHostHandler(handler);
