@@ -564,6 +564,7 @@ public class RpcRequest
     public string ServiceName { get; set; }
     public string MethodName { get; set; }
     public string? InstanceId { get; set; }  // Target sub-service instance, null for singletons
+    public RpcStreamHandle[]? Streams { get; set; }  // Streams passed as arguments
 }
 ```
 
@@ -578,7 +579,11 @@ public class RpcResponse
     public bool IsSuccess { get; set; }
     public string? ErrorMessage { get; set; }
     public string? ErrorType { get; set; }
+    public RpcStreamHandle? Stream { get; set; }  // The stream returned by the call
 }
 ```
+
+An `RpcStreamHandle` holds the `StreamId` that the stream's frames use and its `Kind` (1 = binary
+chunks, 2 = serialized items).
 
 The serialized return value travels as the frame's trailing payload, not inside this envelope.

@@ -117,8 +117,8 @@ public static class RpcProtocolNegotiation
     /// The remote sent something other than a valid preamble, such as a legacy frame, or the offers are incompatible.
     /// </exception>
     /// <exception cref="IOException">
-    /// The stream failed. An <see cref="EndOfStreamException"/> means that the remote closed it early, which is
-    /// how a legacy peer reacts to the preamble.
+    /// The stream failed, or the remote closed it early, which is how a legacy peer reacts to the preamble.
+    /// Depending on the transport, that is an <see cref="EndOfStreamException"/> or a connection reset.
     /// </exception>
     /// <exception cref="TimeoutException">The exchange did not finish in time, for example because the remote sent nothing.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>

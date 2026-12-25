@@ -29,7 +29,8 @@ version; do not move the pinned version forward to make the tests pass.
 
 - Request 42: service `Calc`, method `Add`, instance `instance-7`, payload bytes 1, 2, 3.
 - Response 42: success, payload byte 42.
-- Error 42: message `Denied`, type `PolicyDenied`, no payload.
+- Error 42: message `Denied`, type `PolicyDenied`, no payload. A stream error differs only in its type byte.
+- Stream frames 42, from `MessageFramer.FrameToPayload`: item 1, 2, 3; complete; credit 4; cancel.
 
 `RpcProtocolNegotiationTests` pins the cancel frame and the negotiation preamble. Never regenerate any
 of these from the code under test. A new wire version keeps them and adds its own.

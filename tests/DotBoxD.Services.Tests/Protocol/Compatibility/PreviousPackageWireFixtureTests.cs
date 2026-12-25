@@ -19,6 +19,34 @@ public sealed class PreviousPackageWireFixtureTests
         "570000002A000000034A00000085A94D65737361676549642AA9497353756363657373C2AC4572726F724D657373616765A6" +
         "44656E696564A94572726F7254797065AC506F6C69637944656E696564A653747265616DC0";
 
+    [Theory]
+    [InlineData("0C0000002A00000005010203", MessageType.StreamItem)]
+    [InlineData("090000002A00000006", MessageType.StreamComplete)]
+    [InlineData("0D0000002A0000000804000000", MessageType.StreamCredit)]
+    [InlineData("090000002A00000009", MessageType.StreamCancel)]
+    public void Previous_stream_frames_keep_their_exact_bytes(string hex, MessageType expected)
+    {
+        var previous = Convert.FromHexString(hex);
+        Assert.True(MessageFramer.TryReadFrameHeader(previous, out var id, out var type));
+        Assert.Equal(42, id);
+        Assert.Equal(expected, type);
+        using var current = MessageFramer.FrameToPayload(id, type, previous.AsSpan(MessageFramer.HeaderSize));
+        Assert.Equal(previous, current.Memory.ToArray());
+    }
+
+    [Fact]
+    public void Previous_stream_error_is_an_error_frame_with_its_own_type()
+    {
+        var serializer = new MessagePackRpcSerializer();
+        var previous = Convert.FromHexString(ErrorHex);
+        previous[8] = 0x07;
+        Assert.True(MessageFramer.TryReadFrame(previous, out var id, out var type, out var envelope, out _));
+        Assert.Equal(MessageType.StreamError, type);
+        using var current = MessageFramer.FrameMessage(
+            serializer, id, type, serializer.Deserialize<RpcResponse>(envelope), []);
+        Assert.Equal(previous, current.Memory.ToArray());
+    }
+
     [Fact]
     public void Previous_request_is_readable_and_current_writer_preserves_its_exact_bytes()
     {

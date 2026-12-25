@@ -1,3 +1,4 @@
+using DotBoxD.Services.Tests.GeneratedFixtures.Compatibility;
 using Shared;
 using Xunit;
 
@@ -19,6 +20,19 @@ public sealed class RpcContractManifestTests
         Assert.Contains(
             first.Services.SelectMany(service => service.Methods),
             method => method.Signature.Contains("property:Health:System.Int32", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Signatures_do_not_describe_the_members_of_the_runtime_task_type()
+    {
+        // Task's own properties differ between .NET versions, so peers on two of them could never match.
+        var methods = RpcContractManifest.Create(typeof(IWirePeerService).Assembly)
+            .Services.Single(service => service.ContractType.Contains(nameof(IWirePeerService), StringComparison.Ordinal))
+            .Methods;
+        var signature = methods.Single(method => method.WireName == nameof(IWirePeerService.FailAsync)).Signature;
+
+        Assert.Contains("System.Threading.Tasks.Task", signature, StringComparison.Ordinal);
+        Assert.DoesNotContain("dto:", signature, StringComparison.Ordinal);
     }
 
     [Fact]

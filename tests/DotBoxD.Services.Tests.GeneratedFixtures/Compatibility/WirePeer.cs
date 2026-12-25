@@ -42,9 +42,21 @@ public static class WirePeer
     {
         var channel = new StreamConnection(stream, ownsStream: false);
         await using var peer = RpcPeer.Over(channel, new MessagePackRpcSerializer()).Start();
-        var service = peer.Get<IWirePeerService>();
         var lines = new List<string>();
+        try
+        {
+            await CallAllAsync(peer.Get<IWirePeerService>(), lines, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception)
+        {
+            throw new TimeoutException($"No progress after '{lines.LastOrDefault()}'.", exception);
+        }
 
+        return [.. lines];
+    }
+
+    private static async Task CallAllAsync(IWirePeerService service, List<string> lines, CancellationToken ct)
+    {
         var echo = await service.EchoAsync(
             new WirePeerValue { Number = -7, Text = "h\u00e9llo", Data = [0, 127, 255] }, ct).ConfigureAwait(false);
         lines.Add($"echo {echo.Number} {echo.Text} {Convert.ToHexString(echo.Data)}");
@@ -85,7 +97,6 @@ public static class WirePeer
 
         var session = await service.OpenSessionAsync("s1", ct).ConfigureAwait(false);
         lines.Add($"instance {await session.GetNameAsync(ct).ConfigureAwait(false)}");
-        return [.. lines];
     }
 
     private static async Task<string> CancelOneCallAsync(IWirePeerService service, CancellationToken ct)
