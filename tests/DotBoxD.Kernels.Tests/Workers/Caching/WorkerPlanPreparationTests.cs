@@ -70,6 +70,42 @@ public sealed class WorkerPlanPreparationTests
     }
 
     [Fact]
+    public async Task Requests_that_waited_together_do_not_run_one_after_another()
+    {
+        const int requests = 3;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var together = new Barrier(requests);
+        using var cancellation = new CancellationTokenSource();
+        var plan = await PlanAsync();
+        using var worker = new SandboxHostWorkerClient(() => Host((_, _) =>
+        {
+            entered.Set();
+            release.Wait(Patience);
+        }));
+        try
+        {
+            var running = Enumerable.Range(0, requests).Select(_ => RunAsync()).ToArray();
+            Assert.True(entered.Wait(Patience), "preparation did not start");
+            release.Set();
+
+            Assert.All(await Task.WhenAll(running), Assert.True);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        // Every request blocks its thread until all of them got their result, as a slow kernel would. The first await
+        // returns while the plan is prepared, so all requests wait for the same preparation.
+        async Task<bool> RunAsync()
+        {
+            var result = await Execute(worker, plan, cancellation.Token).ConfigureAwait(false);
+            return result.Succeeded && together.SignalAndWait(Patience);
+        }
+    }
+
+    [Fact]
     public async Task Disposing_the_client_ends_a_running_preparation_and_its_requests()
     {
         using var entered = new ManualResetEventSlim();
@@ -88,7 +124,9 @@ public sealed class WorkerPlanPreparationTests
             worker.Dispose();
             release.Set();
 
-            await Assert.ThrowsAsync<ObjectDisposedException>(() => request.WaitAsync(Patience));
+            // Without the inner exception, the preparation ran to its end and only then found its host disposed.
+            var ended = await Assert.ThrowsAsync<ObjectDisposedException>(() => request.WaitAsync(Patience));
+            Assert.IsAssignableFrom<OperationCanceledException>(ended.InnerException);
         }
         finally
         {

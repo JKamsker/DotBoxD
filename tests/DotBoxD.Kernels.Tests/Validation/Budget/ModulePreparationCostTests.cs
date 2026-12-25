@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
@@ -156,6 +157,83 @@ public sealed class ModulePreparationCostTests
             host, Module(new SandboxFunction("main", true, [parameter], SandboxType.I32, [Return(Int(0))]))));
 
         Assert.Equal(code, failure.Diagnostics[0].Code);
+    }
+
+    // Hashing the name again in each scope compared it with 90 others there, 500 scopes deep: over ten seconds.
+    [Fact]
+    public void Local_names_with_the_same_hash_are_looked_up_quickly()
+    {
+        const int levels = 500;
+        const int locals = 90;
+        var names = NamesWithOneHash((levels * locals) + 1);
+        var read = new VariableExpression(names[^1], Span);
+        IReadOnlyList<Statement> body = [new ExpressionStatement(
+            new CallExpression("list.of", [.. Enumerable.Repeat(read, 7_000)], null, Span), Span)];
+        for (var level = 0; level < levels; level++)
+        {
+            var first = level * locals;
+            body = [.. Enumerable.Range(first, locals).Select(i => new AssignmentStatement(names[i], read, Span)),
+                new WhileStatement(True(), body, Span)];
+        }
+
+        var parameter = new Parameter(names[^1], SandboxType.I32);
+        var elapsed = Prepared(new SandboxFunction("f", false, [parameter], SandboxType.I32, [.. body, Return(Int(0))]));
+
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+    }
+
+    // Every use walked all 1,000 fields again: over ten seconds.
+    [Fact]
+    public void An_unknown_generic_type_is_not_walked_on_every_use()
+    {
+        using var host = SandboxTestHost.Create();
+        var unknown = SandboxType.Record([.. Enumerable.Repeat(SandboxType.Scalar(new string('\u4e00', 64)), 1_000)]);
+        var empty = new AssignmentStatement("x", new CallExpression("list.empty", [], unknown, Span), Span);
+        Expression nested = new VariableExpression("x", Span);
+        for (var level = 0; level < 6; level++)
+        {
+            nested = new CallExpression("list.of", [nested], null, Span);
+        }
+
+        var uses = Enumerable.Repeat<Statement>(new ExpressionStatement(nested, Span), 12_000);
+        var elapsed = Stopwatch.StartNew();
+
+        var failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, Module(EntryPoint([empty, .. uses, Return(Int(0))]))));
+
+        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.Contains(failure.Diagnostics, static d => d.Code == "E-TYPE-UNKNOWN");
+    }
+
+    private static TimeSpan Prepared(SandboxFunction function)
+    {
+        using var host = SandboxTestHost.Create();
+        var elapsed = Stopwatch.StartNew();
+        Prepare(host, Module(EntryPoint([Return(Int(0))]), function));
+        return elapsed.Elapsed;
+    }
+
+    // Solves the hash .NET starts with, before a table with many collisions switches to a random one: characters 4 and 5
+    // cancel out what characters 0 and 1 contributed.
+    private static string[] NamesWithOneHash(int count)
+    {
+        const uint seed = (5381u << 16) + 5381u;
+        static uint Step(uint hash) => BitOperations.RotateLeft(hash, 5) + hash;
+        var names = new List<string>(count);
+        for (var first = 0x4e00; names.Count < count; first++)
+        {
+            for (var second = 0x4e00; second < 0x4f90 && names.Count < count; second++)
+            {
+                var hash = Step(seed) ^ ((uint)first | ((uint)second << 16));
+                var rest = 0x12345678u ^ Step(hash);
+                var (low, high) = ((char)rest, (char)(rest >> 16));
+                if (char.IsLetterOrDigit(low) && char.IsLetterOrDigit(high))
+                {
+                    names.Add(new string([(char)first, (char)second, 'a', 'a', low, high, 'a', 'a']));
+                }
+            }
+        }
+
+        return [.. names];
     }
 
     private static long Allocated(Action action)

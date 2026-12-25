@@ -55,7 +55,7 @@ public sealed class ModulePreparationCancellationTests
     [Fact]
     public async Task Preparation_stops_while_it_hashes()
     {
-        // Validating this takes no time, hashing its half a billion characters takes a second or more.
+        // Validating this takes no time, hashing its half a billion characters takes much longer than the delay.
         var text = new LiteralExpression(SandboxValue.FromString("\\"), Span);
         Expression value = new BinaryExpression(text, "==", text, Span);
         for (var level = 0; level < 24; level++)

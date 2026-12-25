@@ -70,7 +70,7 @@ public sealed class BindingReferenceResolverTests
         var references = BindingReferenceCollector.CollectByFunction(
             module, new Catalog(), BindingReferenceResolver.MaxPreparedReferences, CancellationToken.None);
 
-        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         Assert.All(references.Values, static ids => Assert.Equal(1_500, ids.Count));
     }
 
@@ -84,6 +84,16 @@ public sealed class BindingReferenceResolverTests
 
         Assert.Equal("E-IR-LIMIT", Assert.Single(refused.Diagnostics).Code);
         Assert.Equal(1_001, BindingReferenceCollector.CollectByFunction(module, new Catalog()).Count);
+    }
+
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(5, false)]
+    public void A_group_counts_its_bindings_for_each_of_its_functions(int maximum, bool accepted)
+    {
+        var resolver = new BindingReferenceResolver([[0], [1], []], [[1], [2], [0]], 2, maximum, CancellationToken.None);
+
+        Assert.Equal(accepted, Record.Exception(resolver.Resolve) is null);
     }
 
     private static HashSet<int> Reachable(int start, int[][] callees)

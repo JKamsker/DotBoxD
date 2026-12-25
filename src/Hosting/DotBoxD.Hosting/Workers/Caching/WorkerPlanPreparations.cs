@@ -36,8 +36,12 @@ internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
                 return Task.FromResult(plan);
             }
 
-            running = Task.Run(() => PrepareAndKeepAsync(host, source, key), CancellationToken.None);
+            // Waiting requests go on to run their kernel. Each must do that on a thread of its own, not one after the
+            // other on the thread that finished the preparation.
+            var completion = new TaskCompletionSource<ExecutionPlan>(TaskCreationOptions.RunContinuationsAsynchronously);
+            running = completion.Task;
             _running.Add(key, running);
+            _ = Task.Run(() => PrepareAndKeepAsync(host, source, key, completion), CancellationToken.None);
 
             // Nobody may be waiting any more when it fails.
             _ = running.ContinueWith(
@@ -49,28 +53,38 @@ internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
         }
     }
 
-    private async Task<ExecutionPlan> PrepareAndKeepAsync(
+    private async Task PrepareAndKeepAsync(
         SandboxHost host,
         ExecutionPlan source,
-        WorkerPreparedPlanCache.CacheKey key)
+        WorkerPreparedPlanCache.CacheKey key,
+        TaskCompletionSource<ExecutionPlan> completion)
     {
         try
         {
             var plan = await host.PrepareAsync(source.Module, source.Policy, _closed.Token).ConfigureAwait(false);
             prepared.TryAdd(source, plan);
-            return plan;
+            Remove(key);
+            completion.SetResult(plan);
         }
         catch (OperationCanceledException ex) when (_closed.IsCancellationRequested)
         {
-            throw new ObjectDisposedException("The worker client was disposed while it prepared a plan.", ex);
+            Remove(key);
+            completion.SetException(
+                new ObjectDisposedException("The worker client was disposed while it prepared a plan.", ex));
         }
-        finally
+        catch (Exception ex)
         {
-            // Waits for the lock that adds the task, so this cannot run first.
-            lock (_gate)
-            {
-                _running.Remove(key);
-            }
+            Remove(key);
+            completion.SetException(ex);
+        }
+    }
+
+    // Before the result is published: a request that comes after a failure must start again, not get the same failure.
+    private void Remove(WorkerPreparedPlanCache.CacheKey key)
+    {
+        lock (_gate)
+        {
+            _running.Remove(key);
         }
     }
 }

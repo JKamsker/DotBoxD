@@ -102,7 +102,19 @@ internal sealed partial class FunctionAnalyzer
         ref SandboxEffect effects,
         ref bool canReorder)
     {
-        ValidateGenericType(call);
+        // The call is refused if its generic type is unknown. Letting the type through would make every later use of the
+        // result walk it again.
+        var isKnown = ValidateGenericType(call);
+        var type = AnalyzeCallTarget(call, scope, ref effects, ref canReorder);
+        return isKnown ? type : SandboxType.Unit;
+    }
+
+    private SandboxType AnalyzeCallTarget(
+        CallExpression call,
+        FunctionScope scope,
+        ref SandboxEffect effects,
+        ref bool canReorder)
+    {
         if (_numericConversions.TryAnalyze(
                 call,
                 scope,
@@ -161,14 +173,16 @@ internal sealed partial class FunctionAnalyzer
         return SandboxType.Unit;
     }
 
-    private void ValidateGenericType(CallExpression call)
+    /// <summary>Returns false for an unknown generic type.</summary>
+    private bool ValidateGenericType(CallExpression call)
     {
         if (call.GenericType is null)
         {
-            return;
+            return true;
         }
 
-        if (!call.GenericType.IsKnown(_declaredOpaqueIdTypes))
+        var isKnown = call.GenericType.IsKnown(_declaredOpaqueIdTypes);
+        if (!isKnown)
         {
             _diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{call.GenericType.ToDisplayString()}'", Span: call.Span));
         }
@@ -177,6 +191,8 @@ internal sealed partial class FunctionAnalyzer
         {
             _diagnostics.Add(new SandboxDiagnostic("E-CALL-GENERIC", $"call '{call.Name}' does not accept genericType", Span: call.Span));
         }
+
+        return isKnown;
     }
 
     private void CheckArguments(

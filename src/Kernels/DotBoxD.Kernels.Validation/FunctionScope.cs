@@ -8,36 +8,41 @@ using DotBoxD.Kernels;
 
 internal sealed class FunctionScope
 {
-    private Dictionary<string, SandboxType>? _locals;
+    // Locals are looked up scope by scope, so names are hashed once, in the table that all scopes of a function share.
+    // Names chosen to have the same hash would otherwise be compared again in each scope.
+    private readonly LocalNames _names;
+    private Dictionary<int, SandboxType>? _locals;
     private readonly FunctionScope? _parent;
 
-    private FunctionScope(Dictionary<string, SandboxType>? locals, FunctionScope? parent)
+    private FunctionScope(LocalNames names, Dictionary<int, SandboxType>? locals, FunctionScope? parent)
     {
+        _names = names;
         _locals = locals;
         _parent = parent;
     }
 
     public static FunctionScope FromParameters(IReadOnlyList<Parameter> parameters)
     {
+        var names = new LocalNames();
         if (parameters.Count == 0)
         {
-            return new FunctionScope(locals: null, parent: null);
+            return new FunctionScope(names, locals: null, parent: null);
         }
 
-        var locals = new Dictionary<string, SandboxType>(parameters.Count, StringComparer.Ordinal);
+        var locals = new Dictionary<int, SandboxType>(parameters.Count);
         for (var i = 0; i < parameters.Count; i++)
         {
             var parameter = parameters[i];
-            locals.Add(parameter.Name, parameter.Type);
+            locals.Add(names.IdOf(parameter.Name), parameter.Type);
         }
 
-        return new FunctionScope(locals, parent: null);
+        return new FunctionScope(names, locals, parent: null);
     }
 
     // Copy-on-write child scope: writes land in this overlay only and lookups fall
     // back to the parent chain, so a block stores just the locals it introduces or
     // changes instead of copying every visible local.
-    public FunctionScope Clone() => new(locals: null, parent: this);
+    public FunctionScope Clone() => new(_names, locals: null, parent: this);
 
     public void MergeContinuingBranches(
         FunctionScope thenScope,
@@ -69,18 +74,18 @@ internal sealed class FunctionScope
             return;
         }
 
-        foreach (var (name, type) in thenScope._locals)
+        foreach (var (id, type) in thenScope._locals)
         {
-            if (elseScope._locals.TryGetValue(name, out var elseType) && elseType == type)
+            if (elseScope._locals.TryGetValue(id, out var elseType) && elseType == type)
             {
-                Set(name, type, diagnostics, span);
+                Set(id, type, diagnostics, span);
             }
         }
     }
 
     public SandboxType Get(string name, List<SandboxDiagnostic> diagnostics, SourceSpan span)
     {
-        if (TryResolve(name, out var type))
+        if (_names.TryGetId(name, out var id) && TryResolve(id, out var type))
         {
             return type;
         }
@@ -90,14 +95,17 @@ internal sealed class FunctionScope
     }
 
     public void Set(string name, SandboxType type, List<SandboxDiagnostic> diagnostics, SourceSpan span)
+        => Set(_names.IdOf(name), type, diagnostics, span);
+
+    private void Set(int id, SandboxType type, List<SandboxDiagnostic> diagnostics, SourceSpan span)
     {
-        if (TryResolve(name, out var existing) && existing != type)
+        if (TryResolve(id, out var existing) && existing != type)
         {
-            diagnostics.Add(new SandboxDiagnostic("E-LOCAL-TYPE", $"local '{name}' changes type from {existing.ToDisplayString()} to {type.ToDisplayString()}", Span: span));
+            diagnostics.Add(new SandboxDiagnostic("E-LOCAL-TYPE", $"local '{_names[id]}' changes type from {existing.ToDisplayString()} to {type.ToDisplayString()}", Span: span));
             return;
         }
 
-        (_locals ??= new Dictionary<string, SandboxType>(StringComparer.Ordinal))[name] = type;
+        (_locals ??= [])[id] = type;
     }
 
     // The branch is a finished child of this scope, and its Set already checked each type against this scope and its
@@ -121,17 +129,17 @@ internal sealed class FunctionScope
             return;
         }
 
-        foreach (var (name, type) in source)
+        foreach (var (id, type) in source)
         {
-            _locals[name] = type;
+            _locals[id] = type;
         }
     }
 
-    private bool TryResolve(string name, [MaybeNullWhen(false)] out SandboxType type)
+    private bool TryResolve(int id, [MaybeNullWhen(false)] out SandboxType type)
     {
         for (var scope = this; scope is not null; scope = scope._parent)
         {
-            if (scope._locals is not null && scope._locals.TryGetValue(name, out type))
+            if (scope._locals is not null && scope._locals.TryGetValue(id, out type))
             {
                 return true;
             }
@@ -139,5 +147,28 @@ internal sealed class FunctionScope
 
         type = null;
         return false;
+    }
+
+    /// <summary>Numbers the local names of one function.</summary>
+    private sealed class LocalNames
+    {
+        private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
+        private readonly List<string> _names = [];
+
+        public string this[int id] => _names[id];
+
+        public bool TryGetId(string name, out int id) => _ids.TryGetValue(name, out id);
+
+        public int IdOf(string name)
+        {
+            if (!_ids.TryGetValue(name, out var id))
+            {
+                id = _names.Count;
+                _ids.Add(name, id);
+                _names.Add(name);
+            }
+
+            return id;
+        }
     }
 }

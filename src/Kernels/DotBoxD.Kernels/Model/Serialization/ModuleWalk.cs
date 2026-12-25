@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace DotBoxD.Kernels.Model;
 
-/// <summary>Checks that every recursive walk over a module's IR makes on each level it enters.</summary>
+/// <summary>Checks that recursive walks over a module's IR make on each level they enter.</summary>
 internal static class ModuleWalk
 {
     /// <summary>
