@@ -136,8 +136,8 @@ public sealed partial class PluginServer
         return kernel;
     }
 
-    // Every check an install makes before it creates a kernel. ExplainInstallAsync runs the same method, so an
-    // explanation cannot disagree with the install.
+    // Every check of the package and policy. ExplainInstallAsync runs the same method, so the two cannot disagree
+    // about them. Registration can still reject the kernel, for example when another session owns its id.
     private async ValueTask<ExecutionPlan> PrepareInstallAsync(
         PluginPackage package,
         SandboxPolicy installPolicy,

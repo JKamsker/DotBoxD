@@ -15,13 +15,13 @@ namespace DotBoxD.Plugins.Inspection;
 /// </summary>
 public static class PluginInspection
 {
-    /// <summary>Most lowered operations one inspection reports.</summary>
-    public const int MaxOperations = 100_000;
+    // Bounds the report of a hostile or hand-built module; KernelInspection documents the number.
+    internal const int MaxOperations = 100_000;
 
     /// <summary>
     /// Validates <paramref name="module"/> and explains each capability it requests or requires. When
     /// <paramref name="policy"/> carries a shared capability policy, pass the host's <paramref name="session"/>
-    /// to have its grants explained too. To explain a plugin package exactly as an install would decide it, use
+    /// to have its grants explained too. To explain a plugin package with the checks of an install, use
     /// <see cref="PluginServer.ExplainInstallAsync"/>.
     /// </summary>
     public static KernelInspection Explain(
@@ -38,28 +38,41 @@ public static class PluginInspection
     }
 
     /// <summary>
-    /// Explains which backend a run of <paramref name="entrypoint"/> starts on. <paramref name="runCount"/> counts
+    /// Explains which backend an in-process run of <paramref name="entrypoint"/> starts on. <paramref name="runCount"/> counts
     /// this run and the runs of the same plan and entrypoint before it. For <see cref="ExecutionMode.Auto"/> it
     /// applies the built-in <see cref="HotnessExecutionModeSelector"/>; a custom selector makes its own decision.
     /// A compiled start is a prediction: compilation or verification can still reject the kernel.
     /// </summary>
+    /// <param name="plan">Prepared plan that would run.</param>
+    /// <param name="entrypoint">Entrypoint that would run.</param>
+    /// <param name="options">Options the run would use. Worker isolation is not explained: the worker decides.</param>
+    /// <param name="runCount">Number of this run, starting at one.</param>
+    /// <param name="compilerAvailable">
+    /// Whether the host has a compiler that works on this runtime. <see langword="null"/> assumes the host uses the
+    /// built-in compiler, which needs dynamic code. Pass <see langword="false"/> for a host without a compiler.
+    /// </param>
     public static ExecutionExplanation ExplainExecution(
         ExecutionPlan plan,
         string entrypoint,
         SandboxExecutionOptions options,
         int runCount = 1,
-        bool compilerConfigured = true)
+        bool? compilerAvailable = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(entrypoint);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThan(runCount, 1);
+        if (options.Isolation != SandboxIsolation.InProcess)
+        {
+            throw new ArgumentException("Only in-process runs can be explained.", nameof(options));
+        }
+
         if (!plan.FunctionLookup.TryGetValue(entrypoint, out var function) || !function.IsEntrypoint)
         {
             throw new ArgumentException($"'{entrypoint}' is not an entrypoint of this plan.", nameof(entrypoint));
         }
 
-        var blocked = CompilerBlockedReason(options, compilerConfigured);
+        var blocked = CompilerBlockedReason(options, compilerAvailable);
         return options.Mode switch
         {
             ExecutionMode.Interpreted => new(ExecutionMode.Interpreted, "The caller selected the interpreter."),
@@ -102,11 +115,11 @@ public static class PluginInspection
     {
         var ids = validation.BindingReferences.Count > 0
             ? module.Functions
-                .Where(function => function.IsEntrypoint)
+                .Where(function => function is { IsEntrypoint: true })
                 .SelectMany(function => validation.BindingReferences.GetValueOrDefault(function.Id) ?? Enumerable.Empty<string>())
             : operations.Where(operation => operation.Kind == LoweredOperationCollector.CallKind).Select(operation => operation.Name);
         var reachable = new List<BindingSignature>();
-        foreach (var id in ids.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        foreach (var id in ids.OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             if (bindings.TryGet(id, out var binding))
             {
@@ -154,16 +167,11 @@ public static class PluginInspection
             : $"Auto uses the compiled backend because run {runCount} reached the compile threshold.");
     }
 
-    private static string? CompilerBlockedReason(SandboxExecutionOptions options, bool compilerConfigured)
+    private static string? CompilerBlockedReason(SandboxExecutionOptions options, bool? compilerAvailable)
     {
-        if (!compilerConfigured)
+        if (!(compilerAvailable ?? RuntimeFeature.IsDynamicCodeSupported))
         {
-            return "the host has no compiler configured";
-        }
-
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-        {
-            return "this runtime does not support dynamic code";
+            return "no compiler is available";
         }
 
         return options.EnableDebugTrace ? "debug tracing is enabled" : null;

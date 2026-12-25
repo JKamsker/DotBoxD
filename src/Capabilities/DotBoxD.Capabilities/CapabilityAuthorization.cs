@@ -141,7 +141,8 @@ public static class CapabilityAuthorizer
     /// <summary>
     /// Explains the decision <see cref="Authorize"/> makes for the same arguments: which check denied it and
     /// what the policy grants instead. Pass <see langword="null"/> for both <paramref name="resource"/> and
-    /// <paramref name="action"/> to explain operation admission (<see cref="AllowsOperation"/>) only.
+    /// <paramref name="action"/> to explain operation admission (<see cref="AllowsOperation"/>) only; a scoped
+    /// grant passes that and still denies an operation that needs <see cref="AllowsUnscopedOperation"/>.
     /// The result describes the host's policy, so it is for the host's operator and is not an authorization
     /// token. File and HTTP bindings match resources with their own rules; explain their admission only.
     /// </summary>

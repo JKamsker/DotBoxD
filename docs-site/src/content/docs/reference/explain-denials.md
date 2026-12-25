@@ -9,7 +9,7 @@ anything.
 
 ## In your host
 
-`PluginServer.ExplainInstallAsync` runs the same checks as an install, with your host's bindings and policy:
+`PluginServer.ExplainInstallAsync` runs an install's package and policy checks with your host's bindings and policy:
 
 ```csharp
 using DotBoxD.Plugins.Inspection;
@@ -17,6 +17,11 @@ using DotBoxD.Plugins.Inspection;
 var inspection = await server.ExplainInstallAsync(package, policy);
 if (!inspection.Accepted)
 {
+    foreach (var diagnostic in inspection.Diagnostics)
+    {
+        logger.LogWarning("{Code}: {Message}", diagnostic.Code, diagnostic.Message);
+    }
+
     foreach (var capability in inspection.Capabilities.Where(c => !c.Decision.Allowed))
     {
         logger.LogWarning("{Id}: {Reason} {Detail}",
@@ -27,23 +32,30 @@ if (!inspection.Accepted)
 
 | Property | What it tells you |
 | --- | --- |
-| `Accepted`, `Diagnostics` | The install decision and the diagnostics an install would throw. |
+| `Accepted`, `Diagnostics` | The outcome of these checks, and the diagnostics an install would throw for them. |
 | `Capabilities` | Every requested or required capability, the bindings that need it, and why it is granted or denied. |
+| `InstallPermissions` | With a shared capability policy: the permissions the install itself needs, such as `kernel.install` and `event.subscribe`. |
 | `Bindings` | Host bindings an entrypoint can reach, with their cost model. |
 | `Limits` | The policy's resource limits. |
 | `Operations` | The lowered kernel, one entry per statement and expression. Positions refer to the module's own JSON, not to the C# source. |
 | `Plan` | The prepared plan when the package is accepted. |
 
 If your host uses a shared capability policy, call `ExplainInstallAsync` on the `PluginSession` instead, so
-its session is checked too. The result then also lists the install permissions, such as `kernel.install` and
-`event.subscribe`.
+its session is checked too.
+
+Three things only show up in a real install: compiler failures, a session's install limits, and a plugin id that
+another session already owns. The report also does not include capabilities you withdraw later with
+`SandboxHost.RevokeCapability`. Each call costs about as much as preparing the package, so do not offer it to
+plugins.
 
 For a module without a package, use `PluginInspection.Explain(module, bindings, policy)`.
 
 ### Why was one call denied?
 
 A shared policy can deny a single call because of its resource or action. `CapabilityAuthorizer.Explain`
-takes the same arguments as `Authorize` and names the check that failed:
+takes the same arguments as `Authorize` and names the check that failed. A binding that checks no resource of
+its own is authorized with its binding id as the resource and `invoke` as the action, so pass those two values
+for it.
 
 | `Reason` | Meaning |
 | --- | --- |
@@ -63,7 +75,8 @@ error a plugin sees stays generic. An explanation is a report, so never use it t
 
 `PluginInspection.ExplainExecution(plan, entrypoint, options, runCount)` says whether a run starts
 interpreted or compiled, and why: a warm-up threshold, an asynchronous binding, debug tracing, or a missing
-compiler. It describes the built-in selector, and a compiled start can still fall back if compilation fails.
+compiler. Pass `compilerAvailable: false` if your host has no compiler. It describes in-process runs with the
+built-in selector, and a compiled start can still fall back if compilation fails.
 
 ## On the command line
 
@@ -71,12 +84,13 @@ From a clone of the repository:
 
 ```sh
 dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json
-dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --grant host.message.write --json
+dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --grant host.message.write --grant dotboxd.runtime.async
 ```
 
 Create `package.json` in the plugin with `PluginPackageJsonSerializer.Export(package)`. The tool never loads
 plugin assemblies. It starts with every capability denied, and each `--grant <capability>` adds one, without
-parameters. Grants that need parameters, such as `file.read`, can only be explained in a host.
+parameters. Sending messages needs both grants above, because that binding is asynchronous. Grants that need
+parameters, such as `file.read`, can only be explained in a host.
 
 The tool knows only the built-in bindings. If the package calls bindings of your own host, it reports
 `E-CALL-UNKNOWN`; use `ExplainInstallAsync` in that host instead.
@@ -85,10 +99,13 @@ The tool knows only the built-in bindings. If the package calls bindings of your
 | --- | --- |
 | `0` | Accepted. |
 | `1` | Rejected. The report says why. |
-| `2` | Wrong arguments, or a file that is not a readable package or module. |
+| `2` | Wrong arguments, or a file that is not a valid package or module. This includes a package with an inconsistent manifest. |
 
-`--json` writes one object with `schemaVersion: 1`. A failure with exit code `2` has `error` instead of the
-report fields.
+Positions such as `(44:22)` are the line and column in the file you passed.
+
+`--json` writes one object with `schemaVersion: 1`, `moduleId`, `accepted`, `diagnostics`, `capabilities`,
+`bindings`, `execution`, `functions` (the lowered operations of each function) and `operationsTruncated`. A
+failure with exit code `2` has only `schemaVersion` and `error`.
 
 ## Where each part belongs
 

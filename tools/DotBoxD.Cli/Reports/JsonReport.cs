@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DotBoxD.Kernels.Model;
+using DotBoxD.Plugins.Inspection;
 
 namespace DotBoxD.Cli.Reports;
 
@@ -59,17 +60,35 @@ internal static class JsonReport
                     FirstRun = new { Mode = execution.FirstRun.SelectedMode, execution.FirstRun.Reason },
                     WarmRun = new { Mode = execution.WarmRun.SelectedMode, execution.WarmRun.Reason }
                 }),
-                Operations = inspection.Operations.Select(operation => new
+                Functions = Functions(inspection.Operations),
+                inspection.OperationsTruncated
+            },
+            Options);
+    }
+
+    // The function id is written once per function: a hostile module can combine a long id with many operations.
+    private static List<object> Functions(IReadOnlyList<LoweredOperation> operations)
+    {
+        var functions = new List<object>();
+        for (var start = 0; start < operations.Count;)
+        {
+            var id = operations[start].Function;
+            var body = operations.Skip(start).TakeWhile(operation => operation.Function == id).ToArray();
+            start += body.Length;
+            functions.Add(new
+            {
+                Id = id,
+                Operations = body.Select(operation => new
                 {
-                    operation.Function,
                     operation.Kind,
                     operation.Name,
                     operation.Depth,
                     Position = Position(operation.Span)
-                }),
-                inspection.OperationsTruncated
-            },
-            Options);
+                })
+            });
+        }
+
+        return functions;
     }
 
     private static object? Position(SourceSpan? span) => span is null ? null : new { span.Line, span.Column };

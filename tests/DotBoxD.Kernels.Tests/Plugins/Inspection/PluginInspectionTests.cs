@@ -121,8 +121,8 @@ public sealed class PluginInspectionTests
     {
         using var host = SandboxHost.Create();
         var plan = await host.PrepareAsync(PureModule(), SandboxPolicyBuilder.Create().Build());
-        ExecutionExplanation Explain(SandboxExecutionOptions options, bool compiler = true)
-            => PluginInspection.ExplainExecution(plan, "main", options, runCount: 100, compilerConfigured: compiler);
+        ExecutionExplanation Explain(SandboxExecutionOptions options, bool? compiler = null)
+            => PluginInspection.ExplainExecution(plan, "main", options, runCount: 100, compilerAvailable: compiler);
 
         var compiled = new SandboxExecutionOptions { Mode = ExecutionMode.Compiled };
         Assert.Equal(ExecutionMode.Compiled, Explain(compiled).SelectedMode);
@@ -130,6 +130,7 @@ public sealed class PluginInspectionTests
         Assert.Contains("will fail", Explain(compiled with { AllowFallbackToInterpreter = false }, compiler: false).Reason, StringComparison.Ordinal);
         Assert.Contains("debug tracing", Explain(new() { EnableDebugTrace = true }).Reason, StringComparison.Ordinal);
         Assert.Equal(ExecutionMode.Interpreted, Explain(new() { Mode = ExecutionMode.Interpreted }).SelectedMode);
+        Assert.Throws<ArgumentException>(() => Explain(new() { Isolation = SandboxIsolation.WorkerProcess }));
         Assert.Throws<ArgumentException>(() => PluginInspection.ExplainExecution(plan, "missing", compiled));
     }
 

@@ -1,6 +1,6 @@
 namespace DotBoxD.Capabilities;
 
-/// <summary>Why a capability check was denied. Ordered from session problems to grant problems.</summary>
+/// <summary>Why a capability check was denied. New reasons may be added, and the numeric order has no meaning.</summary>
 public enum CapabilityDenialReason
 {
     /// <summary>The check was allowed.</summary>

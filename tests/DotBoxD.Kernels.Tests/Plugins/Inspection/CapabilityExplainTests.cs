@@ -29,7 +29,10 @@ public sealed class CapabilityExplainTests
     [InlineData("mail.send", "team", "send", CapabilityDenialReason.GrantExpired, "2019-12-31T")]
     [InlineData("ungranted", "x", "y", CapabilityDenialReason.NotGranted, "policy version 3")]
     [InlineData("unrequested", "x", "y", CapabilityDenialReason.NotRequested, "did not request")]
-    [InlineData("files.read", null, null, CapabilityDenialReason.None, "each call still checks")]
+    [InlineData("files.read", null, null, CapabilityDenialReason.None, "'/data/*' only")]
+    [InlineData("clock", null, null, CapabilityDenialReason.None, "every resource and action")]
+    [InlineData("clock", " ", "y", CapabilityDenialReason.ResourceNotGranted, "blank")]
+    [InlineData("clock", "x", " ", CapabilityDenialReason.ActionNotGranted, "blank")]
     [InlineData("mail.send", null, null, CapabilityDenialReason.GrantExpired, "expired")]
     public void Names_the_check_that_denied(
         string capability, string? resource, string? action, CapabilityDenialReason reason, string detail)

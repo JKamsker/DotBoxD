@@ -35,20 +35,30 @@ internal static class TextReport
         return text.ToString().TrimEnd();
     }
 
+    public static string WriteError(Exception exception)
+        => exception is SandboxValidationException { Diagnostics: var diagnostics }
+            ? string.Join(
+                Environment.NewLine,
+                diagnostics.Select(diagnostic => $"{Clean(diagnostic.Code)}: {Clean(diagnostic.Message)}"))
+            : Clean(exception.Message);
+
     /// <summary>Escapes characters that could forge report lines or drive the terminal.</summary>
     public static string Clean(string value)
     {
         var text = new StringBuilder(value.Length);
-        foreach (var character in value)
+        foreach (var rune in value.EnumerateRunes())
         {
-            if (char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
                 or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
             {
-                text.Append("\\u").Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
+                foreach (var unit in rune.ToString())
+                {
+                    text.Append("\\u").Append(((int)unit).ToString("x4", CultureInfo.InvariantCulture));
+                }
             }
             else
             {
-                text.Append(character);
+                text.Append(rune.ToString());
             }
         }
 

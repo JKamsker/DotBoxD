@@ -27,33 +27,37 @@ internal static class ExplainCommand
     // The importers accept at most 1 MiB, so a larger file is refused before it is read.
     private const long MaxFileBytes = 1_048_576 + 3;
 
+    // PluginServer registers the pure, log and message bindings itself, so these are the only ones to add to it.
+    private static readonly BindingDescriptor[] ExtraBindings =
+    [
+        SafeFileBindings.ReadText, SafeFileBindings.WriteText, SafeTimeBindings.NowUnixMillis, SafeRandomBindings.NextI32
+    ];
+
     public static async Task<ExplainReport> RunAsync(ExplainOptions options, CancellationToken cancellationToken)
     {
         var text = await ReadAsync(options.Path, cancellationToken).ConfigureAwait(false);
         var bindings = new BindingRegistryBuilder()
             .AddDefaultPureBindings()
-            .AddFileBindings()
-            .AddTimeBindings()
-            .AddRandomBindings()
             .AddLogBindings()
+            .AddRange(ExtraBindings)
             .Add(PluginMessageBindings.CreateSend(new InMemoryPluginMessageSink()))
             .Build();
         var policy = Policy(options.Grants, bindings);
         var inspection = IsPackage(text)
-            ? await ExplainPackageAsync(PluginPackageJsonSerializer.Import(text), policy, cancellationToken).ConfigureAwait(false)
+            ? await ExplainPackageAsync(text, policy, cancellationToken).ConfigureAwait(false)
             : await ExplainModuleAsync(JsonImporter.Import(text), bindings, policy, cancellationToken).ConfigureAwait(false);
         return new ExplainReport(inspection, Execution(inspection.Plan));
     }
 
     private static async ValueTask<KernelInspection> ExplainPackageAsync(
-        PluginPackage package,
+        string json,
         SandboxPolicy policy,
         CancellationToken cancellationToken)
     {
-        // PluginServer already registers the pure, log and message bindings.
-        using var server = PluginServer.Create(
-            configureHost: builder => builder.AddFileBindings().AddTimeBindings().AddRandomBindings());
-        return await server.ExplainInstallAsync(package, policy, cancellationToken).ConfigureAwait(false);
+        var package = PluginPackageJsonSerializer.Import(json);
+        using var server = PluginServer.Create(configureHost: builder => AddBindings(builder, ExtraBindings));
+        var inspection = await server.ExplainInstallAsync(package, policy, cancellationToken).ConfigureAwait(false);
+        return PackagePositions.ToFile(inspection, json);
     }
 
     private static async ValueTask<KernelInspection> ExplainModuleAsync(
@@ -68,14 +72,17 @@ internal static class ExplainCommand
             return inspection;
         }
 
-        using var host = SandboxHost.Create(builder =>
-        {
-            foreach (var signature in bindings.Signatures)
-            {
-                builder.AddBinding(bindings.GetDescriptor(signature.Id));
-            }
-        });
+        using var host = SandboxHost.Create(builder => AddBindings(
+            builder, bindings.Signatures.Select(signature => bindings.GetDescriptor(signature.Id))));
         return inspection with { Plan = await host.PrepareAsync(module, policy, cancellationToken).ConfigureAwait(false) };
+    }
+
+    private static void AddBindings(SandboxHostBuilder builder, IEnumerable<BindingDescriptor> bindings)
+    {
+        foreach (var binding in bindings)
+        {
+            builder.AddBinding(binding);
+        }
     }
 
     // Like the SandboxPolicyBuilder grant helpers, a grant also allows the effects of the bindings it opens.
@@ -92,7 +99,9 @@ internal static class ExplainCommand
 
             var effects = bindings.Signatures
                 .Where(binding => binding.RequiredCapability is { } required && CapabilityPattern.Matches(grant, required))
-                .Aggregate(SandboxEffect.None, (all, binding) => all | binding.Effects);
+                .Aggregate(
+                    CapabilityPattern.Matches(grant, RuntimeCapabilityIds.Async) ? SandboxEffect.Concurrency : SandboxEffect.None,
+                    (all, binding) => all | binding.Effects);
             builder.Grant(grant, new { }, effects);
         }
 
@@ -119,9 +128,20 @@ internal static class ExplainCommand
     private static bool IsPackage(string text)
     {
         using var document = JsonDocument.Parse(text);
-        return document.RootElement.ValueKind == JsonValueKind.Object
-            ? document.RootElement.TryGetProperty("manifest", out _)
-            : throw new JsonException("Expected a plugin package or kernel module JSON object.");
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("Expected a plugin package or kernel module JSON object.");
+        }
+
+        try
+        {
+            return document.RootElement.TryGetProperty("manifest", out _);
+        }
+        catch (InvalidOperationException exception)
+        {
+            // An escaped property name that is not valid text, such as a lone surrogate.
+            throw new JsonException("The input contains an invalid property name.", exception);
+        }
     }
 
     private static async Task<string> ReadAsync(string path, CancellationToken cancellationToken)

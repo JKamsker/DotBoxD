@@ -30,7 +30,7 @@ public sealed record LoweredOperation(string Function, string Kind, string Name,
 /// <param name="Capabilities">Requested and required capabilities, ordered by id.</param>
 /// <param name="Bindings">Host bindings reachable from an entrypoint, with their cost model, ordered by id.</param>
 /// <param name="Limits">Resource limits of the policy.</param>
-/// <param name="Operations">Lowered operations, at most <see cref="PluginInspection.MaxOperations"/>.</param>
+/// <param name="Operations">Lowered operations, at most 100,000.</param>
 /// <param name="OperationsTruncated">Whether operations beyond the limit were left out.</param>
 public sealed record KernelInspection(
     string ModuleId,
@@ -44,9 +44,15 @@ public sealed record KernelInspection(
 {
     /// <summary>
     /// The prepared plan when a <see cref="PluginServer"/> accepted the package; otherwise <see langword="null"/>.
-    /// Pass it to <see cref="PluginInspection.ExplainExecution"/>.
+    /// It is for <see cref="PluginInspection.ExplainExecution"/> and does not represent an install.
     /// </summary>
     public ExecutionPlan? Plan { get; init; }
+
+    /// <summary>
+    /// Permissions the install itself needs from a shared capability policy, such as <c>kernel.install</c> or
+    /// <c>event.subscribe</c> for each subscribed event. Empty when the policy has no shared capability policy.
+    /// </summary>
+    public IReadOnlyList<CapabilityExplanation> InstallPermissions { get; init; } = [];
 }
 
 /// <summary>The backend a run starts on, and why.</summary>

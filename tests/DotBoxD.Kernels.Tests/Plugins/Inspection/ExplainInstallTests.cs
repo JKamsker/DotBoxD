@@ -1,5 +1,8 @@
 using DotBoxD.Capabilities;
 using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.PluginIpc.Server.Abstractions;
+using DotBoxD.Kernels.Policies;
+using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Tests._TestSupport;
 using DotBoxD.Kernels.Tests.Plugins.Rpc;
 using DotBoxD.Plugins;
@@ -12,6 +15,11 @@ namespace DotBoxD.Kernels.Tests.Plugins.Inspection;
 
 public sealed class ExplainInstallTests
 {
+    private static readonly PluginIdentity Identity = new("projected", SemVersion.One.ToString());
+    private static readonly SourceSpan Span = new(1, 1);
+    private static readonly string[] Permissions =
+        ["kernel.install", "kernel.execute", "event.subscribe", "event.project", "event.callback"];
+
     [Fact]
     public async Task An_accepted_package_is_explained_without_installing_it()
     {
@@ -58,45 +66,122 @@ public sealed class ExplainInstallTests
         Assert.True(inspection.Accepted, string.Join("; ", inspection.Diagnostics));
     }
 
-    [Theory]
-    [InlineData("kernel.install", CapabilityDenialReason.NotRequested)]
-    [InlineData("kernel.execute", CapabilityDenialReason.NotRequested)]
-    [InlineData(null, CapabilityDenialReason.None)]
-    public async Task A_shared_policy_denial_names_the_missing_install_permission(string? missing, CapabilityDenialReason reason)
+    [Fact]
+    public async Task An_accepted_shared_policy_install_lists_every_permission_as_granted()
     {
-        var package = RpcKernelTestPackages.MonsterKiller();
-        var identity = new PluginIdentity(package.Manifest.PluginId, package.Module.Version.ToString());
-        Grant[] grants =
-        [
-            .. new[] { "kernel.install", "kernel.execute" }
-                .Concat(package.Manifest.RequiredCapabilities)
-                .Where(id => id != missing)
-                .Select(id => new Grant(id))
-        ];
+        var inspection = await ExplainSharedAsync(missing: null);
+
+        Assert.True(inspection.Accepted, string.Join("; ", inspection.Diagnostics));
+        Assert.All(inspection.InstallPermissions, permission => Assert.True(permission.Allowed, permission.Detail));
+        Assert.Equal(Permissions, inspection.InstallPermissions.Select(permission => permission.CapabilityId));
+    }
+
+    [Theory]
+    [InlineData("kernel.install")]
+    [InlineData("kernel.execute")]
+    [InlineData("event.subscribe")]
+    [InlineData("event.project")]
+    [InlineData("event.callback")]
+    public async Task A_shared_policy_denial_names_the_missing_install_permission(string missing)
+    {
+        var inspection = await ExplainSharedAsync(missing);
+
+        Assert.False(inspection.Accepted);
+        var denied = Assert.Single(inspection.InstallPermissions, permission => !permission.Allowed);
+        Assert.Equal(missing, denied.CapabilityId);
+        Assert.Equal(CapabilityDenialReason.NotRequested, denied.Reason);
+    }
+
+    [Fact]
+    public async Task A_shared_policy_without_a_session_is_named()
+    {
         using var store = new CapabilityPolicyStore();
-        var shared = store.Publish(identity, grants.Select(grant => new Request(grant.Id)), grants);
-        var policy = RpcKernelTestPackages.KillPolicy() with
-        {
-            PluginIdentity = identity,
-            PolicyVersion = shared.Version,
-            CapabilityPolicy = shared
-        };
-        using var server = PluginServer.Create(configureHost: RpcKernelTestPackages.AddKillBinding, defaultPolicy: policy);
-        using var lease = store.OpenSession(identity);
+        using var server = PluginServer.Create(defaultPolicy: SharedPolicy(store, missing: null));
+
+        var inspection = await server.ExplainInstallAsync(ProjectingPackage());
+
+        Assert.False(inspection.Accepted);
+        Assert.All(
+            inspection.InstallPermissions,
+            permission => Assert.Equal(CapabilityDenialReason.SessionMissing, permission.Reason));
+    }
+
+    [Theory]
+    [InlineData("function")]
+    [InlineData("call")]
+    [InlineData("subscription")]
+    [InlineData("event")]
+    [InlineData("plugin id")]
+    public async Task A_malformed_package_reports_the_install_diagnostics(string defect)
+    {
+        var package = Break(ProjectingPackage(), defect);
+        using var store = new CapabilityPolicyStore();
+        using var server = PluginServer.Create(defaultPolicy: SharedPolicy(store, missing: null));
+        using var lease = store.OpenSession(Identity);
         using var session = server.CreateSession(lease.Session);
+        var failure = await Assert.ThrowsAsync<SandboxValidationException>(() => session.InstallAsync(package).AsTask());
 
         var inspection = await session.ExplainInstallAsync(package);
 
-        Assert.True(inspection.Accepted == missing is null, string.Join("; ", inspection.Diagnostics));
-        Assert.Equal(
-            missing is null ? [] : [missing],
-            inspection.Capabilities.Where(capability => !capability.Decision.Allowed).Select(capability => capability.Decision.CapabilityId));
-        Assert.All(
-            inspection.Capabilities.Where(capability => !capability.Decision.Allowed),
-            capability => Assert.Equal(reason, capability.Decision.Reason));
+        Assert.False(inspection.Accepted);
+        Assert.Equal(failure.Diagnostics, inspection.Diagnostics);
+    }
 
-        var unbound = await server.ExplainInstallAsync(package);
-        Assert.False(unbound.Accepted);
-        Assert.Contains(unbound.Capabilities, capability => capability.Decision.Reason == CapabilityDenialReason.SessionMissing);
+    private static async Task<KernelInspection> ExplainSharedAsync(string? missing)
+    {
+        using var store = new CapabilityPolicyStore();
+        using var server = PluginServer.Create(defaultPolicy: SharedPolicy(store, missing));
+        using var lease = store.OpenSession(Identity);
+        using var session = server.CreateSession(lease.Session);
+        return await session.ExplainInstallAsync(ProjectingPackage());
+    }
+
+    private static SandboxPolicy SharedPolicy(CapabilityPolicyStore store, string? missing)
+    {
+        Grant[] grants = [.. Permissions.Where(id => id != missing).Select(id => new Grant(id))];
+        var shared = store.Publish(Identity, grants.Select(grant => new Request(grant.Id)), grants);
+        return SandboxPolicyBuilder.Create().WithCapabilityPolicy(shared).WithFuel(100_000).Build();
+    }
+
+    private static PluginPackage Break(PluginPackage package, string defect)
+    {
+        var (manifest, module) = (package.Manifest, package.Module);
+        var call = new ExpressionStatement(new CallExpression(null!, [], null, Span), Span);
+        return defect switch
+        {
+            "function" => package with { Module = module with { Functions = [.. module.Functions, null!] } },
+            "call" => package with
+            {
+                Module = module with { Functions = [.. module.Functions.Select(function => function with { Body = [call, .. function.Body] })] }
+            },
+            "subscription" => package with { Manifest = manifest with { Subscriptions = [null!] } },
+            "event" => package with
+            {
+                Manifest = manifest with { Subscriptions = [manifest.Subscriptions[0] with { Event = null! }] }
+            },
+            _ => package with { Manifest = manifest with { PluginId = null! } }
+        };
+    }
+
+    // A local-terminal subscription needs every install permission there is.
+    private static PluginPackage ProjectingPackage()
+    {
+        var adapter = DamageEventAdapter.Instance;
+        var manifest = new PluginManifest(Identity.Id, $"IEventKernel<{adapter.EventName}>", ExecutionMode.Interpreted,
+            ["Cpu"], [], [new HookSubscriptionManifest(adapter.EventName, "Projected") { LocalTerminal = true, ProjectedType = "int" }]);
+        var module = new SandboxModule(Identity.Id, SemVersion.One, SemVersion.One, [],
+            [
+                new SandboxFunction("ShouldHandle", true, adapter.Parameters, SandboxType.Bool,
+                    [new ReturnStatement(new LiteralExpression(SandboxValue.FromBool(true), Span), Span)]),
+                new SandboxFunction("Handle", true, adapter.Parameters, SandboxType.I32,
+                    [new ReturnStatement(new VariableExpression("e_Amount", Span), Span)])
+            ],
+            new Dictionary<string, string>
+            {
+                ["callbackSubscriptionId"] = "callback",
+                ["kernel"] = "Projected",
+                ["pluginId"] = Identity.Id
+            });
+        return PluginPackage.Create(manifest, module, new KernelEntrypoints("ShouldHandle", "Handle"));
     }
 }

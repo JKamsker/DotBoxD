@@ -21,13 +21,15 @@ public static class CommandLine
         needs is denied, and which lowered operations it runs. Nothing is executed or installed.
 
         --grant  Grants a capability id without parameters, such as log.write or host.message.*.
-                 Repeat it for several. Without it every capability is denied.
+                 Repeat it for several. Without it every capability is denied. A bare module
+                 is rejected when a wildcard matches none of its capabilities.
         --json   Writes one JSON object instead of text, for failures too.
 
         Only the built-in host bindings are known here. For a package that calls bindings of your own
         host, call PluginServer.ExplainInstallAsync in that host.
 
-        Exit codes: 0 accepted, 1 rejected, 2 wrong arguments or unreadable input.
+        Exit codes: 0 accepted, 1 rejected, 2 wrong arguments, or a file that is not a valid
+        package or module.
         """;
 
     public static async Task<int> RunAsync(
@@ -58,7 +60,7 @@ public static class CommandLine
         {
             await (json
                     ? output.WriteLineAsync(JsonReport.WriteError(exception.Message))
-                    : error.WriteLineAsync(TextReport.Clean(exception.Message)))
+                    : error.WriteLineAsync(TextReport.WriteError(exception)))
                 .ConfigureAwait(false);
             return InvalidInput;
         }

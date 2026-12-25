@@ -41,7 +41,6 @@ public class ServerExtensionProxy : DispatchProxy
 public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEvent>
 public class SubscriptionStage<TEvent, TCurrent, TContext>
 public const int MaxKernelIdNamespaceLength = 256
-public const int MaxOperations = 100_000
 public const string CapabilityId = "host.message.write"
 public const string SendAction = "send"
 public const string SendBindingId = "host.message.send"
@@ -189,6 +188,7 @@ public interface ILiveSetting
 public interface IServerExtensionClientRegistry :
 public interface IServerExtensionWireClient : DotBoxD.Abstractions.IServerExtensionWireClient
 public IPluginEventAdapter<TEvent> Resolve<TEvent>()
+public IReadOnlyList<CapabilityExplanation> InstallPermissions { get; init; } = []
 public IReadOnlyList<HookSubscriptionManifest> Subscriptions { get => _subscriptions; init => _subscriptions = PluginModelCopy.List(value, nameof(Subscriptions)); }
 public IReadOnlyList<IndexedPredicate> HonoredPredicates { get; }
 public IReadOnlyList<IndexedPredicate> IndexedPredicates { get; init; }
@@ -591,7 +591,7 @@ public static class PluginPackageJsonSchemas
 public static class PluginPackageJsonSerializer
 public static class PluginServerJsonExtensions
 public static EventIndexMatcher<TEvent> Create(IReadOnlyList<IndexedPredicate> predicates)
-public static ExecutionExplanation ExplainExecution( ExecutionPlan plan, string entrypoint, SandboxExecutionOptions options, int runCount = 1, bool compilerConfigured = true)
+public static ExecutionExplanation ExplainExecution( ExecutionPlan plan, string entrypoint, SandboxExecutionOptions options, int runCount = 1, bool? compilerAvailable = null)
 public static int Unregister(Type kernelType)
 public static int UnregisterLoadContext(AssemblyLoadContext context)
 public static IRBuilder<TInput> For<TInput>()

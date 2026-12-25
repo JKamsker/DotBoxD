@@ -9,7 +9,7 @@ internal static class LoweredOperationCollector
     {
         var operations = new List<LoweredOperation>();
         var pending = new Stack<(object? Node, int Depth)>();
-        foreach (var function in module.Functions)
+        foreach (var function in module.Functions.OfType<SandboxFunction>())
         {
             PushAll(pending, function.Body, 0);
             while (pending.TryPop(out var next))

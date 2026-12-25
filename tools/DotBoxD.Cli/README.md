@@ -3,7 +3,7 @@
 Local command that explains a plugin package or kernel module without running or installing it.
 
 ```sh
-dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --grant host.message.write
+dotnet run --project tools/DotBoxD.Cli -c Release -- explain package.json --grant host.message.write --grant dotboxd.runtime.async
 ```
 
 Run it with `--help` for the options and exit codes. See

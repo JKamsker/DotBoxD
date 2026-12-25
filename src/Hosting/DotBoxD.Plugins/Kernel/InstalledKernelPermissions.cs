@@ -16,7 +16,7 @@ internal static class InstalledKernelPermissions
     {
         yield return ("kernel.install", manifest.PluginId, "install");
         yield return ("kernel.execute", manifest.PluginId, "execute");
-        foreach (var subscription in manifest.Subscriptions)
+        foreach (var subscription in manifest.Subscriptions.OfType<HookSubscriptionManifest>())
         {
             yield return ("event.subscribe", subscription.Event, "subscribe");
             if (subscription.LocalTerminal || subscription.ResultLocalTerminal)

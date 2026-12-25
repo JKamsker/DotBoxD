@@ -10,13 +10,19 @@ namespace DotBoxD.Plugins;
 public sealed partial class PluginServer
 {
     /// <summary>
-    /// Explains how this server would decide an install of <paramref name="package"/>, without installing it:
-    /// the diagnostics an install would throw, each capability with the reason it is denied, the host bindings
+    /// Runs the package and policy checks of an install of <paramref name="package"/> without installing it, and
+    /// explains them: the diagnostics those checks throw, each capability with the reason it is denied, the host bindings
     /// it reaches and its lowered operations. Uses this server's bindings and, when <paramref name="policy"/> is
     /// <see langword="null"/>, its default policy. A package with an RPC entrypoint is
-    /// explained as <see cref="InstallServerExtensionAsync"/>, any other as <see cref="InstallAsync"/>. An accepted
-    /// package is not compiled, so a compiler failure is
-    /// not reported. The result names host policy details; do not send it to the plugin.
+    /// explained as <see cref="InstallServerExtensionAsync"/>, any other as <see cref="InstallAsync"/>.
+    /// <para>
+    /// Not covered, because only a real install can decide them: compilation, session install limits, and whether
+    /// another session already owns the plugin id.
+    /// </para>
+    /// <para>
+    /// Each call costs about as much as preparing the package, and the result names host policy details. Offer it
+    /// to the host's operator, not to plugins.
+    /// </para>
     /// </summary>
     public ValueTask<KernelInspection> ExplainInstallAsync(
         PluginPackage package,
@@ -59,27 +65,27 @@ public sealed partial class PluginServer
         {
             Accepted = plan is not null,
             Diagnostics = diagnostics,
-            Capabilities = installPolicy.CapabilityPolicy is { } shared
-                ? [.. inspection.Capabilities, .. SharedInstallPermissions(shared, session, package.Manifest)]
-                : inspection.Capabilities,
+            InstallPermissions = installPolicy.CapabilityPolicy is { } shared
+                ? SharedInstallPermissions(shared, session, package.Manifest)
+                : [],
             Plan = plan
         };
     }
 
     // The install itself needs shared permissions that no module lists; without them the only diagnostic is
     // "shared policy denies installation or execution".
-    private static IEnumerable<InspectedCapability> SharedInstallPermissions(
+    private static IReadOnlyList<CapabilityExplanation> SharedInstallPermissions(
         CapabilityPolicy shared,
         CapabilitySession? session,
         PluginManifest manifest)
     {
         var now = DateTimeOffset.UtcNow;
         return InstalledKernelPermissions.InstallPermissions(manifest)
+            .Where(permission => permission.Resource is not null)
             .Distinct()
-            .Select(permission => new InspectedCapability(
-                CapabilityAuthorizer.Explain(shared, session, permission.Id, permission.Resource, permission.Action, now),
-                Requested: shared.Requested.Any(request => string.Equals(request.Id, permission.Id, StringComparison.Ordinal)),
-                Required: true,
-                Bindings: []));
+            .Select(permission => CapabilityAuthorizer.Explain(
+                shared, session, permission.Id, permission.Resource, permission.Action, now))
+            .ToArray()
+            .AsReadOnly();
     }
 }

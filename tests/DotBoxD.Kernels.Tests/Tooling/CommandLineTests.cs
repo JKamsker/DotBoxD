@@ -41,7 +41,7 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal(1, json.RootElement.GetProperty("schemaVersion").GetInt32());
         Assert.Equal("example", json.RootElement.GetProperty("moduleId").GetString());
         Assert.True(json.RootElement.GetProperty("accepted").GetBoolean());
-        Assert.Equal("return", json.RootElement.GetProperty("operations")[0].GetProperty("kind").GetString());
+        Assert.Equal("return", json.RootElement.GetProperty("functions")[0].GetProperty("operations")[0].GetProperty("kind").GetString());
         var execution = json.RootElement.GetProperty("execution")[0];
         Assert.Equal("interpreted", execution.GetProperty("firstRun").GetProperty("mode").GetString());
         Assert.Equal("compiled", execution.GetProperty("warmRun").GetProperty("mode").GetString());
@@ -61,9 +61,9 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task Text_output_escapes_control_and_direction_characters()
     {
-        var result = await ExplainAsync(PureModule.Replace("example", @"\u001b[31mx\nResult: accepted\u202e", StringComparison.Ordinal));
+        var result = await ExplainAsync(PureModule.Replace("example", @"\u001b[31mx\nResult: accepted\u202e\udb40\udc41", StringComparison.Ordinal));
 
-        Assert.Contains(@"Module: \u001b[31mx\u000aResult: accepted\u202e", result.Output, StringComparison.Ordinal);
+        Assert.Contains(@"Module: \u001b[31mx\u000aResult: accepted\u202e\udb40\udc41", result.Output, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -71,6 +71,7 @@ public sealed class CommandLineTests : IDisposable
     [InlineData("null")]
     [InlineData("{")]
     [InlineData("{}")]
+    [InlineData("{\"\\ud800anifest\":1}")]
     [InlineData("""{"manifest":1}""")]
     public async Task Unreadable_input_is_one_json_error(string input)
     {
@@ -86,13 +87,66 @@ public sealed class CommandLineTests : IDisposable
     [InlineData]
     [InlineData("replay", "x")]
     [InlineData("explain")]
-    [InlineData("explain", "a", "b")]
-    [InlineData("explain", "a", "--grant")]
-    [InlineData("explain", "a", "--grant", "--json")]
-    [InlineData("explain", "a", "--unknown")]
     [InlineData("explain", "/missing/package.json")]
     public async Task Wrong_arguments_exit_with_two(params string[] args)
         => Assert.Equal(CommandLine.InvalidInput, (await RunAsync(args)).Exit);
+
+    [Theory]
+    [InlineData("exactly one input file", "other.json")]
+    [InlineData("needs a capability id", "--grant")]
+    [InlineData("needs a capability id", "--grant", "--json")]
+    [InlineData("Unknown option", "--unknown")]
+    public async Task Wrong_options_are_refused_for_a_valid_file(string message, params string[] options)
+    {
+        var result = await ExplainAsync(PureModule, options);
+
+        Assert.Equal(CommandLine.InvalidInput, result.Exit);
+        Assert.Contains(message, result.Output + result.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("*")]
+    [InlineData("host.message.*", "dotboxd.*")]
+    public async Task Wildcard_grants_allow_the_effects_they_cover(params string[] grants)
+    {
+        var result = await ExplainAsync(
+            PluginPackageJsonSerializer.Export(FireDamagePluginPackage.Create()),
+            [.. grants.SelectMany(grant => new[] { "--grant", grant })]);
+
+        Assert.True(result.Exit == CommandLine.Accepted, result.Output);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Package_positions_refer_to_the_file(bool indented)
+    {
+        var package = PluginPackageJsonSerializer.Export(FireDamagePluginPackage.Create(), indented);
+        var result = await ExplainAsync(package, "--json");
+
+        using var json = JsonDocument.Parse(result.Output);
+        var position = json.RootElement.GetProperty("functions").EnumerateArray()
+            .SelectMany(function => function.GetProperty("operations").EnumerateArray())
+            .First(operation => operation.GetProperty("name").GetString() == "host.message.send")
+            .GetProperty("position");
+        var lines = package.ReplaceLineEndings("\n").Split('\n');
+        var line = position.GetProperty("line").GetInt32() - 1;
+        var node = string.Concat(lines[line..])[(position.GetProperty("column").GetInt32() - 1)..].Replace(" ", "", StringComparison.Ordinal);
+        Assert.StartsWith("{\"call\":\"host.message.send\"", node, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_long_function_id_is_not_repeated_for_every_operation()
+    {
+        var body = string.Join(',', Enumerable.Repeat("{\"op\":\"break\"}", 2_000));
+        var input = PureModule.Replace("main", new string('f', 8_000), StringComparison.Ordinal)
+            .Replace("{\"op\":\"return\",\"value\":{\"i32\":42}}", body, StringComparison.Ordinal);
+
+        var result = await ExplainAsync(input, "--json");
+
+        Assert.Equal(CommandLine.Rejected, result.Exit);
+        Assert.InRange(result.Output.Length, 100_000, 1_000_000);
+    }
 
     [Fact]
     public async Task Help_succeeds()
