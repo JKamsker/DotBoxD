@@ -65,7 +65,7 @@ public sealed partial class RpcHost
             if (ReferenceEquals(_cts, cts) && _stopTask is null)
             {
                 _cts = null;
-                cts.Dispose();
+                RpcHostCancellation.DisposeAfterCancellation(cts, Task.CompletedTask);
             }
 
             _starting = false;

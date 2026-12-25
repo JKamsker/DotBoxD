@@ -58,6 +58,20 @@ public sealed class RpcHostRestartAfterCancellationTests
         Assert.True(enteredLock);
     }
 
+    [Fact]
+    public async Task StopAsync_WhenStartTokenCallbackJoinsStop_Completes()
+    {
+        var transport = new SynchronousStopTransport { StopResult = static () => Task.Delay(20) };
+        var host = RpcHost.Listen(transport, new MessagePackRpcSerializer());
+        transport.OnLifetimeCanceled = () => host.StopAsync().GetAwaiter().GetResult();
+
+        // Cancelling runs the callback while this thread is still inside the start token's Cancel.
+        await StartThenCancelAsync(host, transport).WaitAsync(Timeout);
+
+        Assert.Equal(1, transport.StopCalls);
+        await host.DisposeAsync().AsTask().WaitAsync(Timeout);
+    }
+
     private static async Task StartThenCancelAsync(RpcHost host, SynchronousStopTransport transport)
     {
         using var cts = new CancellationTokenSource();
@@ -79,11 +93,19 @@ public sealed class RpcHostRestartAfterCancellationTests
 
         public Action? OnStop { get; set; }
 
+        public Action? OnLifetimeCanceled { get; set; }
+
+        public Func<Task> StopResult { get; set; } = static () => Task.CompletedTask;
+
         public int StopCalls => Volatile.Read(ref _stopCalls);
 
         public async Task WaitForAcceptAsync() => Assert.True(await _accepts.WaitAsync(Timeout));
 
-        public Task StartAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task StartAsync(CancellationToken ct = default)
+        {
+            ct.Register(() => OnLifetimeCanceled?.Invoke());
+            return Task.CompletedTask;
+        }
 
         public Task<IRpcChannel> AcceptAsync(CancellationToken ct = default)
         {
@@ -98,7 +120,7 @@ public sealed class RpcHostRestartAfterCancellationTests
         {
             Interlocked.Increment(ref _stopCalls);
             OnStop?.Invoke();
-            return Task.CompletedTask;
+            return StopResult();
         }
 
         public ValueTask DisposeAsync() => default;
