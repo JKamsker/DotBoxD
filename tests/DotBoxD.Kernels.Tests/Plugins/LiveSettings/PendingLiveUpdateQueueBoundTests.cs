@@ -28,7 +28,7 @@ public sealed class PendingLiveUpdateQueueBoundTests
             if (run == 1)
             {
                 started.SetResult();
-                Assert.True(release.Wait(Timeout));
+                Assert.True(release.Wait(TimeSpan.FromSeconds(30)));
             }
 
             Volatile.Write(ref committed, observed);

@@ -398,8 +398,8 @@ Services, Kernels, and Pushdown.
   another commit came in between, an update no longer writes unchanged values back to the settings object they came
   from, which could undo a newer assignment.
 - **Interpreter and worker results:** a call that recorded its success and then failed, for example because its return
-  value had the wrong type, now keeps its error code and audit trail. Before, the run reported `HostFailure` without
-  either.
+  value had the wrong type, now keeps its error code and audit trail. Before, only quota, timeout and cancellation
+  errors did, and the run reported `HostFailure` without either for the others.
 
 ---
 
