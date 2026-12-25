@@ -322,6 +322,12 @@ Services, Kernels, and Pushdown.
   thread with a small stack. Module, function, parameter, local and call names are limited to 256 characters
   (`E-IR-ID`): they are copied into every path, message and key built from them, so one 64 KB name made the work
   after validation grow with name length times module size.
+- **Compiled kernels match the interpreter in three edge cases:** a module function that reuses the id of a host
+  binding (for example `math.sqrt`) is now called by every compiled fast path, as validation already specified; before,
+  the compiled run failed with a `ValidationError`. A `forRange` over F64 values no longer marks its target as
+  non-negative when the range may be empty, so a later `math.sqrt` of a negative value charges the same host calls in
+  both modes. The verifier now follows an uncharged literal through copies and branches and rejects generated code that
+  lets it escape before it is charged. Compiler and verifier identities advance to versions 18 and 16.
 - **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
   loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
   host's own loop) before the first deadline check.
