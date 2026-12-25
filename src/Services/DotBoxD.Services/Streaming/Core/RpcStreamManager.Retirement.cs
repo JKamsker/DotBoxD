@@ -44,6 +44,21 @@ internal sealed partial class RpcStreamManager
         return canceled is null ? Task.CompletedTask : SendCancelsAsync(canceled, ct);
     }
 
+    /// <summary>
+    /// Tombstones the stream of a response whose call was already given up: never credited, so only its terminal frame
+    /// may still arrive. The call's cancel frame is what stops its sender.
+    /// </summary>
+    internal void IgnoreInbound(int streamId)
+    {
+        lock (InboundGate)
+        {
+            if (!_receivers.ContainsKey(streamId))
+            {
+                _canceledInbound.TryAddSoft(streamId, credited: false);
+            }
+        }
+    }
+
     /// <summary>Sends StreamCancel for each stream in order; best effort, as a lost cancel only leaves a soft tombstone.</summary>
     internal async Task SendCancelsAsync(List<int> streamIds, CancellationToken ct)
     {

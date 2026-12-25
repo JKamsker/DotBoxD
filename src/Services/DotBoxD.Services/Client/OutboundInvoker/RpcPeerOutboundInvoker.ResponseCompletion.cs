@@ -8,8 +8,16 @@ namespace DotBoxD.Services.Client;
 
 internal sealed partial class RpcPeerOutboundInvoker
 {
-    public bool TryCompleteResponse(int messageId, RpcFrame frame)
+    public bool TryCompleteResponse(int messageId, RpcFrame frame) =>
+        TryCompleteResponse(messageId, frame, out _);
+
+    /// <summary>
+    /// Completes the call a response answers. When it answers none, <paramref name="late"/> tells whether the
+    /// response may have crossed this side giving up on the call.
+    /// </summary>
+    public bool TryCompleteResponse(int messageId, RpcFrame frame, out bool late)
     {
+        late = false;
         if (!MessageFramer.TryReadFrame(frame.Memory, out _, out var messageType, out var envelope, out var payload))
         {
             FailPending(messageId, "Malformed response frame.");
@@ -36,6 +44,7 @@ internal sealed partial class RpcPeerOutboundInvoker
 
         if (!_pending.TryTake(messageId, out var completion))
         {
+            late = TryForgiveLateResponse(response);
             return false;
         }
 
@@ -56,6 +65,21 @@ internal sealed partial class RpcPeerOutboundInvoker
             completion.SetError(ex);
             return false;
         }
+    }
+
+    private bool TryForgiveLateResponse(RpcResponse response)
+    {
+        if (!_pending.LateResponses.TryConsume())
+        {
+            return false;
+        }
+
+        if (response.Stream is { } unread)
+        {
+            _streams.IgnoreInbound(unread.StreamId);
+        }
+
+        return true;
     }
 
     private bool SetResponse(

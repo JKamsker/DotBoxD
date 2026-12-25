@@ -72,13 +72,17 @@ internal sealed class RpcPeerFrameProcessor
 
     private ValueTask<bool> HandleResponse(RpcFrame frame, int messageId)
     {
-        if (_outbound.TryCompleteResponse(messageId, frame))
+        if (_outbound.TryCompleteResponse(messageId, frame, out var late))
         {
             return new ValueTask<bool>(false);
         }
 
-        // A late response to a timed-out call is normal; a stream of unsolicited ones is not.
-        _violations.Count();
+        // A late response to a canceled or timed-out call is normal; an unsolicited one is not.
+        if (!late)
+        {
+            _violations.Count();
+        }
+
         return new ValueTask<bool>(true);
     }
 
@@ -101,7 +105,7 @@ internal sealed class RpcPeerFrameProcessor
 
         if (!_inbound.Cancel(messageId))
         {
-            // Usually a cancel racing completion; a flood of them is a violation.
+            // Cancels that crossed a request's end are taken as late, so this one names no request that ever ran.
             _violations.Count();
         }
 
