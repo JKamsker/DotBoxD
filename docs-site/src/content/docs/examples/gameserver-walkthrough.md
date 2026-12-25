@@ -135,7 +135,7 @@ Two `[RpcService]` implementations are provided per connection (the control plan
 `[HostBinding]` capabilities and `ServerPolicy` gate the *kernels* a plugin installs, not these RPC calls. The
 sample can afford that because it launches its own plugin over a same-user pipe. For a plugin you do not trust,
 provide only narrow services that check each call, and install its kernels under a fixed policy that you choose:
-`ServerPolicy.ForKernel` grants whatever a kernel asks for, including killing monsters. Before moving this host to TCP, read
+`ServerPolicy.ForKernel` grants every world capability a kernel asks for, including killing monsters. Before moving this host to TCP, read
 [transport security](/security/transport/): whoever connects first gets the plugin session.
 :::
 

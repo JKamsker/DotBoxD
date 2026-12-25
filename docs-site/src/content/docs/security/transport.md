@@ -104,7 +104,8 @@ await using var connection = await TlsClient.ConnectAsync(
     {
         TargetHost = "host.example.com", // must match the server certificate
         ClientCertificates = [clientCertificate],
-        CertificateChainPolicy = serverTrust, // leave unset if a public CA issued the server certificate
+        // Built like clientTrust above, but with the CA of the server certificate. Leave unset for a public CA.
+        CertificateChainPolicy = serverTrust,
     },
     timeout: TimeSpan.FromSeconds(10));
 
