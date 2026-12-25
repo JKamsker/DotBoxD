@@ -67,7 +67,14 @@ internal static class AdversarialInput
         => new Thread(() =>
         {
             Thread.Sleep(20);
-            cancellation.Cancel();
+            try
+            {
+                cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The test already failed; an exception here would end the test process and hide why.
+            }
         })
         { IsBackground = true }.Start();
 

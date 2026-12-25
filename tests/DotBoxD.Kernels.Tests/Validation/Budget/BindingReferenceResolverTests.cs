@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
@@ -47,12 +46,12 @@ public sealed class BindingReferenceResolverTests
         }
 
         functions.AddRange(Enumerable.Range(0, callers).Select(static i => Function("c" + i, ["f0"])));
-        var elapsed = Stopwatch.StartNew();
+        IReadOnlyDictionary<string, IReadOnlySet<string>> references = null!;
 
-        var references = BindingReferenceCollector.CollectByFunction(
-            Module(functions), new Catalog(), BindingReferenceResolver.MaxPreparedReferences, CancellationToken.None);
+        var elapsed = AdversarialInput.ProcessorTime(() => references = BindingReferenceCollector.CollectByFunction(
+            Module(functions), new Catalog(), BindingReferenceResolver.MaxPreparedReferences, CancellationToken.None));
 
-        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
         Assert.Equal(bindings, references["c0"].Count);
         Assert.Single(references["f" + (bindings - 1)]);
     }
@@ -65,12 +64,12 @@ public sealed class BindingReferenceResolverTests
         var all = Function("all", [.. Enumerable.Range(0, 1_500).Select(static i => "b" + i)]);
         var module = Module([all, .. Enumerable.Range(0, functions)
             .Select(static i => Function("f" + i, ["all", .. Enumerable.Range(0, i).Select(static j => "f" + j)]))]);
-        var elapsed = Stopwatch.StartNew();
+        IReadOnlyDictionary<string, IReadOnlySet<string>> references = null!;
 
-        var references = BindingReferenceCollector.CollectByFunction(
-            module, new Catalog(), BindingReferenceResolver.MaxPreparedReferences, CancellationToken.None);
+        var elapsed = AdversarialInput.ProcessorTime(() => references = BindingReferenceCollector.CollectByFunction(
+            module, new Catalog(), BindingReferenceResolver.MaxPreparedReferences, CancellationToken.None));
 
-        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         Assert.All(references.Values, static ids => Assert.Equal(1_500, ids.Count));
     }
 

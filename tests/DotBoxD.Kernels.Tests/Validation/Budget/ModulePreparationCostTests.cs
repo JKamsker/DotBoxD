@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
@@ -62,12 +61,12 @@ public sealed class ModulePreparationCostTests
 
         using var host = SandboxTestHost.Create();
         var sum = new BinaryExpression(new VariableExpression("v24999", Span), "+", new VariableExpression("l0", Span), Span);
-        var elapsed = Stopwatch.StartNew();
+        var module = Module(EntryPoint([.. body, Return(sum)]));
 
-        Prepare(host, Module(EntryPoint([.. body, Return(sum)])));
+        var elapsed = AdversarialInput.ProcessorTime(() => Prepare(host, module));
 
         // Under a second here; it took half a minute when every level looked up every local in every outer scope.
-        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -211,6 +210,28 @@ public sealed class ModulePreparationCostTests
 
         Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         Assert.Contains(failure!.Diagnostics, static d => d.Code == "E-TYPE-UNKNOWN");
+    }
+
+    // The result of each call was checked field by field, although it is the same type: about four seconds.
+    [Fact]
+    public void The_type_a_function_returns_is_checked_once()
+    {
+        var name = new string('T', 64);
+        var policy = SandboxPolicyBuilder.Create().DeclareOpaqueIdType(name).Build();
+        var type = SandboxType.Record([.. Enumerable.Repeat(SandboxType.Scalar(name), 1_020)]);
+        var parameter = new Parameter("value", type);
+        var function = new SandboxFunction("same", false, [parameter], type, [Return(new VariableExpression("value", Span))]);
+        var value = new VariableExpression("value", Span);
+        var calls = Enumerable.Repeat<Statement>(
+            new ExpressionStatement(new CallExpression("same", [value], null, Span), Span), 30_000);
+        var caller = new SandboxFunction("caller", false, [parameter], SandboxType.I32, [.. calls, Return(Int(0))]);
+        var module = Module(EntryPoint([Return(Int(0))]), function, caller);
+        using var host = SandboxTestHost.Create();
+
+        var elapsed = AdversarialInput.ProcessorTime(
+            () => host.PrepareAsync(module, policy).AsTask().GetAwaiter().GetResult());
+
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1.5));
     }
 
     // The set of required capabilities took 15 seconds to build, and no token could stop it.

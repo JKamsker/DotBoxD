@@ -5,6 +5,8 @@ namespace DotBoxD.Kernels.Validation;
 
 internal sealed partial class FunctionAnalyzer
 {
+    private readonly HashSet<SandboxType> _checkedTypes = new(ReferenceEqualityComparer.Instance);
+
     private SandboxType AnalyzeExpression(
         Expression expression,
         FunctionScope scope,
@@ -32,9 +34,15 @@ internal sealed partial class FunctionAnalyzer
     // one level per statement without limit, and every later comparison and message would walk all of it.
     private SandboxType Bounded(SandboxType type, CallExpression call)
     {
+        if (_checkedTypes.Contains(type))
+        {
+            return type;
+        }
+
         type = Sized(type, call.Span);
         if (!type.IsForbidden())
         {
+            _checkedTypes.Add(type);
             return type;
         }
 
