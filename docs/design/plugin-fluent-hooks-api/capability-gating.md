@@ -130,7 +130,8 @@ The host does not trust the declared set. Before the first dispatch it checks ag
 - **Members below an event property:** the host applies the rule above to the verified IR. For these members the
   analyzer may declare more than the host requires, never less.
 - **Gated properties of the event itself:** the host requires the capability of every one the event adapter
-  supplies, whether or not the IR reads it.
+  supplies, whether or not the IR reads it. A generated package declares only what it reads, so the id of an unread
+  one has to be added by hand.
 - **Custom event adapters:** when the adapter gives a parameter a different record shape than the property's type
   marshals to, the host cannot tell which field holds what. Any use of that parameter then needs every capability
   below the property's declared type, including a gate that an override replaces or that an implemented interface
@@ -143,7 +144,7 @@ The host does not trust the declared set. Before the first dispatch it checks ag
 An override of a gated property keeps the gate unless it declares its own. A gate on an interface property does not
 apply to the class that implements it, so put the attribute on the class or record. The custom event adapters above
 are the exception to both. If the event type is an interface, the gates of the properties it inherits apply, unless
-it redeclares the property. If two base interfaces declare the same property with different gates, only one of them
+it redeclares the property. An event class that hides a property with `new` keeps the hidden gate. If two base interfaces declare the same property with different gates, only one of them
 counts, so redeclare it with the gate you want.
 
 Use ids that start with `event.read.` on event members. The host accepts another id only if a host binding that the

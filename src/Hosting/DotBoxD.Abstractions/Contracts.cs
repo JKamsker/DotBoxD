@@ -20,6 +20,8 @@ public sealed class LiveSettingAttribute : Attribute;
 /// only installs under a policy granting it. Unannotated properties stay ungated (default-allow).
 /// </summary>
 /// <remarks>
+/// The host requires the capability of every gated property of the event itself, also when the kernel does not read
+/// it. A generated package declares only what it reads, so add the id of an unread one by hand.
 /// It also gates properties of the records an event property holds, directly or in a list or map. Reading one
 /// member (<c>e.Monster.Name</c>) needs only the capabilities on that path. Using the record, list or map as a
 /// value (copying, returning, comparing, or passing it on) needs every capability inside it. An override of a gated

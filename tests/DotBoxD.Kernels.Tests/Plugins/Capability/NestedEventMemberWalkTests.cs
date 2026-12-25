@@ -98,6 +98,13 @@ public sealed class NestedEventMemberWalkTests
         Assert.Empty(GatedParameters<IRedeclaringEvent>("e_Subject"));
     }
 
+    [Fact]
+    public void Event_interface_property_keeps_its_gate_beside_another_of_the_same_name()
+    {
+        Assert.Equal(["event.read.other"], GatedParameters<IRegatingEvent>("e_Subject")["e_Subject"].Capabilities);
+        Assert.Equal([Health], GatedParameters<ISiblingsEvent>("e_Subject")["e_Subject"].Capabilities);
+    }
+
     private static IReadOnlyDictionary<string, GatedEventParameter> GatedParameters<TEvent>(string parameter)
         => PluginEventMemberCapabilities.GatedParameters(typeof(TEvent), [new Parameter(parameter, NameAndHealth)]);
 
@@ -185,4 +192,18 @@ public sealed class NestedEventMemberWalkTests
     {
         new Open Subject { get; }
     }
+
+    private sealed record Regated(string Name, [property: Capability("event.read.other")] int Health);
+
+    private interface IRegatingEvent : IBaseEvent
+    {
+        new Regated Subject { get; }
+    }
+
+    private interface IOpenEvent
+    {
+        Open Subject { get; }
+    }
+
+    private interface ISiblingsEvent : IOpenEvent, IBaseEvent;
 }
