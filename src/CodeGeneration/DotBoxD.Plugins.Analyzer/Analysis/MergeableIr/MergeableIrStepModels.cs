@@ -34,7 +34,9 @@ internal sealed record MergeableIrStepInterception(
     string StepFullName,
     MergeableIrInterceptionKind Kind,
     string SourceParameterName,
+    string SourceParameterRefKind,
     string? IRParameterName,
+    string? IRParameterRefKind,
     string? IRFuncType);
 
 internal sealed record MergeableIrMarkedLoweringCall(

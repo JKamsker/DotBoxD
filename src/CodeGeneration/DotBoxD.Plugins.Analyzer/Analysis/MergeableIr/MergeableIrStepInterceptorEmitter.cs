@@ -64,7 +64,8 @@ internal static class MergeableIrStepInterceptorEmitter
             .Append(index.ToString(CultureInfo.InvariantCulture))
             .AppendLine("(");
         builder.Append("            this ").Append(interception.ReceiverType).AppendLine(" receiver,");
-        builder.Append("            ").Append(interception.DelegateType).AppendLine(" lowered)");
+        builder.Append("            ").Append(interception.SourceParameterRefKind)
+            .Append(interception.DelegateType).AppendLine(" lowered)");
         builder.Append("            => receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
             .Append('(').Append(interception.StepFullName).AppendLine(".Create());");
     }
@@ -85,26 +86,31 @@ internal static class MergeableIrStepInterceptorEmitter
             .Append(index.ToString(CultureInfo.InvariantCulture))
             .AppendLine("(");
         builder.Append("            this ").Append(interception.ReceiverType).AppendLine(" receiver,");
-        builder.Append("            ").Append(interception.DelegateType).Append(' ')
+        builder.Append("            ").Append(interception.SourceParameterRefKind)
+            .Append(interception.DelegateType).Append(' ')
             .Append(Identifier(interception.SourceParameterName)).AppendLine(",");
-        builder.Append("            ").Append(interception.IRFuncType).Append("? ")
+        builder.Append("            ").Append(interception.IRParameterRefKind)
+            .Append(interception.IRFuncType).Append("? ")
             .Append(Identifier(interception.IRParameterName)).AppendLine(" = null)");
 
         builder.Append("            => receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
             .Append('(')
             .Append(ArgumentName(interception.SourceParameterName))
             .Append(": ")
-            .Append(Identifier(interception.SourceParameterName))
+            .Append(ArgumentValue(interception.SourceParameterRefKind, interception.SourceParameterName))
             .Append(", ")
             .Append(ArgumentName(interception.IRParameterName))
             .Append(": ")
-            .Append(interception.StepFullName)
-            .AppendLine(".CreateIRFunc());");
+            .Append(ArgumentValue(interception.IRParameterRefKind!, interception.StepFullName + ".CreateIRFunc()"))
+            .AppendLine(");");
     }
 
     private static string ArgumentName(string parameterName) => "@" + parameterName;
 
     private static string Identifier(string parameterName) => "@" + parameterName;
+
+    private static string ArgumentValue(string refKind, string value)
+        => refKind + (value.StartsWith("global::", StringComparison.Ordinal) ? value : Identifier(value));
 
     private static void AppendGeneratedAttributes(StringBuilder builder, string attributeSource)
     {
