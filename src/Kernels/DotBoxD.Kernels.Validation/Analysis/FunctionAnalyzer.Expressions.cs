@@ -17,7 +17,8 @@ internal sealed partial class FunctionAnalyzer
         effects |= SandboxEffect.Cpu;
         return expression switch
         {
-            LiteralExpression literal => LiteralExpressionAnalyzer.Analyze(literal, ref effects, _declaredOpaqueIdTypes),
+            LiteralExpression literal => Sized(
+                LiteralExpressionAnalyzer.Analyze(literal, ref effects, _declaredOpaqueIdTypes), literal.Span),
             VariableExpression variable => scope.Get(variable.Name, _diagnostics, variable.Span),
             UnaryExpression unary => AnalyzeUnary(unary, scope, ref effects, ref canReorder),
             BinaryExpression binary => AnalyzeBinary(binary, scope, ref effects, ref canReorder),
@@ -31,6 +32,7 @@ internal sealed partial class FunctionAnalyzer
     // one level per statement without limit, and every later comparison and message would walk all of it.
     private SandboxType Bounded(SandboxType type, CallExpression call)
     {
+        type = Sized(type, call.Span);
         if (!type.IsForbidden())
         {
             return type;
@@ -38,6 +40,18 @@ internal sealed partial class FunctionAnalyzer
 
         _diagnostics.Add(new SandboxDiagnostic(
             "E-TYPE-UNKNOWN", $"call '{call.Name}' produces a forbidden type or one that is nested too deeply", Span: call.Span));
+        return SandboxType.Unit;
+    }
+
+    // Every use of a value compares its whole type.
+    private SandboxType Sized(SandboxType type, SourceSpan span)
+    {
+        if (!TypeSize.IsTooLarge(type))
+        {
+            return type;
+        }
+
+        _diagnostics.Add(TypeSize.TooLarge(span));
         return SandboxType.Unit;
     }
 

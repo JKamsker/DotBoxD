@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Policies;
+using DotBoxD.Kernels.Sandbox;
+using DotBoxD.Kernels.Serialization.Json.Hosting;
+using DotBoxD.Kernels.Tests._TestSupport;
+
+namespace DotBoxD.Kernels.Tests.Validation.Budget;
+
+// Modules inside the size limits whose shape used to multiply the cost of preparing them.
+public sealed class ModulePreparationCostTests
+{
+    private const long ModestAllocation = 64L * 1024 * 1024;
+    private static readonly SourceSpan Span = new(0, 0);
+
+    [Fact]
+    public async Task Hashing_escaped_text_does_not_build_it_in_memory()
+    {
+        // About 270 million characters of canonical form from less than 1 KB of JSON.
+        var value = """{ "op": "eq", "left": { "string": "\\" }, "right": { "string": "\n" } }""";
+        for (var level = 0; level < 23; level++)
+        {
+            value = $$"""{ "unary": "not", "operand": {{value}} }""";
+        }
+
+        using var host = SandboxTestHost.Create();
+        var module = await host.ImportJsonAsync(
+            $$"""{ "id": "escapes", "version": "1.0.0", "functions": [{ "id": "main", "visibility": "entrypoint", "parameters": [], "returnType": "Bool", "body": [{ "op": "return", "value": {{value}} }] }] }""");
+
+        Assert.InRange(Allocated(() => Prepare(host, module)), 0, ModestAllocation);
+    }
+
+    [Fact]
+    public void An_over_long_function_name_is_not_copied_for_every_parameter()
+    {
+        using var host = SandboxTestHost.Create();
+        var parameters = Enumerable.Range(0, 5_000).Select(static i => new Parameter("p" + (i / 2), SandboxType.I32)).ToArray();
+        var module = Module(new SandboxFunction(new string('n', 60_000), true, parameters, SandboxType.I32, [Return(Int(0))]));
+
+        var allocated = Allocated(() =>
+        {
+            var failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, module));
+            Assert.Contains(failure.Diagnostics, static d => d.Code == "E-IR-ID");
+        });
+
+        Assert.InRange(allocated, 0, ModestAllocation);
+    }
+
+    [Fact]
+    public void Locals_that_leave_many_nested_branches_are_merged_quickly()
+    {
+        IReadOnlyList<Statement> body = [.. Enumerable.Range(0, 25_000).Select(static i => (Statement)new AssignmentStatement("v" + i, Int(i), Span))];
+        for (var level = 0; level < 490; level++)
+        {
+            body = [new IfStatement(True(), [Return(Int(0))], [new AssignmentStatement("l" + level, Int(1), Span), .. body], Span)];
+        }
+
+        using var host = SandboxTestHost.Create();
+        var sum = new BinaryExpression(new VariableExpression("v24999", Span), "+", new VariableExpression("l0", Span), Span);
+        var elapsed = Stopwatch.StartNew();
+
+        Prepare(host, Module(EntryPoint([.. body, Return(sum)])));
+
+        // Under a second here; it took half a minute when every level looked up every local in every outer scope.
+        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void A_local_from_a_branch_keeps_its_type_after_the_branch()
+    {
+        using var host = SandboxTestHost.Create();
+        var branch = new IfStatement(True(), [Return(Int(0))], [new AssignmentStatement("text", new LiteralExpression(SandboxValue.FromString("a"), Span), Span)], Span);
+
+        var failure = Assert.Throws<SandboxValidationException>(() => Prepare(
+            host, Module(EntryPoint([branch, new AssignmentStatement("text", Int(1), Span), Return(Int(0))]))));
+
+        Assert.Contains(failure.Diagnostics, static d => d.Code == "E-LOCAL-TYPE");
+    }
+
+    [Theory]
+    [InlineData(1_023, true)]
+    [InlineData(1_024, false)]
+    public void The_size_of_a_type_is_limited(int fields, bool accepted)
+    {
+        using var host = SandboxTestHost.Create();
+        var values = Enumerable.Repeat(SandboxValue.FromInt32(1), fields).ToArray();
+        var declared = SandboxType.Record([.. Enumerable.Repeat(SandboxType.I32, fields)]);
+        var inferred = Module(EntryPoint([new AssignmentStatement("r", new LiteralExpression(new RecordValue(values), Span), Span), Return(Int(0))]));
+        var parameter = Module(
+            EntryPoint([Return(Int(0))]),
+            new SandboxFunction("f", false, [new Parameter("p", declared)], SandboxType.I32, [Return(Int(0))]));
+
+        foreach (var module in new[] { inferred, parameter })
+        {
+            if (accepted)
+            {
+                Prepare(host, module);
+                continue;
+            }
+
+            var failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, module));
+            Assert.Equal("E-IR-LIMIT", Assert.Single(failure.Diagnostics).Code);
+        }
+    }
+
+    private static long Allocated(Action action)
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        action();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    private static void Prepare(SandboxHost host, SandboxModule module)
+        => host.PrepareAsync(module, SandboxPolicyBuilder.Create().Build()).AsTask().GetAwaiter().GetResult();
+
+    private static LiteralExpression Int(int value) => new(SandboxValue.FromInt32(value), Span);
+
+    private static LiteralExpression True() => new(SandboxValue.FromBool(true), Span);
+
+    private static ReturnStatement Return(Expression value) => new(value, Span);
+
+    private static SandboxFunction EntryPoint(IReadOnlyList<Statement> body) => new("main", true, [], SandboxType.I32, body);
+
+    private static SandboxModule Module(params SandboxFunction[] functions)
+        => new("preparation-cost", SemVersion.One, SandboxLanguage.CurrentVersion, [], functions, new Dictionary<string, string>());
+}

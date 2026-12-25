@@ -78,6 +78,12 @@ internal static class StructuralValidator
     {
         cancellationToken.ThrowIfCancellationRequested();
         CheckIdentifier(function.Id, "function id", diagnostics);
+        if (function.Id?.Length > DangerousReferenceDetector.MaxIdentifierLength)
+        {
+            // Every message below contains the id, so an over-long one would be copied once per parameter.
+            return;
+        }
+
         CheckType(function.ReturnType, $"function '{function.Id}' return type", diagnostics, declaredOpaqueIdTypes);
         CheckDeclaredEffects(function, diagnostics);
         var hasNullParameters = CheckNullEntries(function.Parameters, "parameters", function.Id, diagnostics);
@@ -88,6 +94,7 @@ internal static class StructuralValidator
             StructuralDuplicateValidator.CheckParameters(function, diagnostics);
             foreach (var parameter in function.Parameters)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 CheckIdentifier(parameter.Name, "parameter name", diagnostics);
                 CheckType(
                     parameter.Type,

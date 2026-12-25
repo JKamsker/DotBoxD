@@ -35,6 +35,7 @@ public sealed partial class PluginServer
         Capabilities.CapabilitySession? capabilitySession,
         CancellationToken cancellationToken)
     {
+        Hosting.Execution.ModuleLimits.ThrowIfExceeded(package.Module, cancellationToken);
         PluginInstallIdentityValidator.Validate(package, installPolicy, capabilitySession);
         var includeNonBindingCapabilities = package.Manifest.RpcEntrypoint is null;
         ValidatePluginCapabilityRequests(package.Module, installPolicy, includeNonBindingCapabilities);

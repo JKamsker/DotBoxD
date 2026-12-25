@@ -8,29 +8,34 @@ public static class CanonicalModuleHasher
         => Hash(module, CancellationToken.None);
 
     internal static string Hash(SandboxModule module, CancellationToken cancellationToken)
-        => CanonicalEncoding.HashRecord(Serialize(module, cancellationToken));
+    {
+        using var writer = CanonicalTextWriter.ForHash(cancellationToken);
+        Write(module, writer, cancellationToken);
+        return writer.FinishHash();
+    }
 
     public static string Serialize(SandboxModule module)
-        => Serialize(module, CancellationToken.None);
+    {
+        using var writer = CanonicalTextWriter.ForText(CancellationToken.None);
+        Write(module, writer, CancellationToken.None);
+        return writer.FinishText();
+    }
 
-    private static string Serialize(SandboxModule module, CancellationToken cancellationToken)
+    private static void Write(SandboxModule module, CanonicalTextWriter writer, CancellationToken cancellationToken)
     {
         ModuleSerializationGuard.ThrowIfMalformed(module, cancellationToken);
 
-        var writer = new CanonicalWriter();
         var nodes = new CanonicalNodeEncoder(cancellationToken);
-        writer.Write("canonicalizer", CanonicalizerVersion);
-        writer.Write("module", module.Id, module.Version.ToString(), module.TargetSandboxVersion.ToString());
+        writer.WriteLine("canonicalizer", CanonicalizerVersion);
+        writer.WriteLine("module", module.Id, module.Version.ToString(), module.TargetSandboxVersion.ToString());
 
         WriteCapabilityRequests(writer, module.CapabilityRequests);
         WriteMetadata(writer, module.Metadata);
         WriteFunctions(writer, nodes, module.Functions);
-
-        return writer.ToString();
     }
 
     private static void WriteCapabilityRequests(
-        CanonicalWriter writer,
+        CanonicalTextWriter writer,
         IReadOnlyList<CapabilityRequest> requests)
     {
         if (requests.Count == 0)
@@ -48,12 +53,12 @@ public static class CanonicalModuleHasher
         });
         for (var i = 0; i < ordered.Length; i++)
         {
-            writer.Write("requires", ordered[i].Id, ordered[i].Reason ?? "");
+            writer.WriteLine("requires", ordered[i].Id, ordered[i].Reason ?? "");
         }
     }
 
     private static void WriteMetadata(
-        CanonicalWriter writer,
+        CanonicalTextWriter writer,
         IReadOnlyDictionary<string, string> metadata)
     {
         if (metadata.Count == 0)
@@ -71,12 +76,12 @@ public static class CanonicalModuleHasher
         Array.Sort(ordered, static (left, right) => string.Compare(left.Key, right.Key, StringComparison.Ordinal));
         for (var i = 0; i < ordered.Length; i++)
         {
-            writer.Write("metadata", ordered[i].Key, ordered[i].Value);
+            writer.WriteLine("metadata", ordered[i].Key, ordered[i].Value);
         }
     }
 
     private static void WriteFunctions(
-        CanonicalWriter writer,
+        CanonicalTextWriter writer,
         CanonicalNodeEncoder nodes,
         IReadOnlyList<SandboxFunction> functions)
     {
@@ -93,19 +98,19 @@ public static class CanonicalModuleHasher
         }
     }
 
-    private static void WriteFunction(CanonicalWriter writer, CanonicalNodeEncoder nodes, SandboxFunction function)
+    private static void WriteFunction(CanonicalTextWriter writer, CanonicalNodeEncoder nodes, SandboxFunction function)
     {
-        writer.Write("fn", function.IsEntrypoint ? "entry" : "private", function.Id, nodes.Type(function.ReturnType));
+        writer.WriteLine("fn", function.IsEntrypoint ? "entry" : "private", function.Id, nodes.Type(function.ReturnType));
         // Declared effects change the validation outcome, so they are part of module identity. The
         // record is emitted only when present, keeping hashes of modules without them unchanged.
         if (function.DeclaredEffects is { } declaredEffects)
         {
-            writer.Write("effects", ((long)declaredEffects).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            writer.WriteLine("effects", ((long)declaredEffects).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         foreach (var parameter in function.Parameters)
         {
-            writer.Write("param", parameter.Name, nodes.Type(parameter.Type));
+            writer.WriteLine("param", parameter.Name, nodes.Type(parameter.Type));
         }
 
         foreach (var statement in function.Body)
@@ -114,42 +119,42 @@ public static class CanonicalModuleHasher
         }
     }
 
-    private static void WriteStatement(CanonicalWriter writer, CanonicalNodeEncoder nodes, Statement statement)
+    private static void WriteStatement(CanonicalTextWriter writer, CanonicalNodeEncoder nodes, Statement statement)
     {
         nodes.EnterWalk();
         switch (statement)
         {
             case AssignmentStatement assignment:
-                writer.Write("set", assignment.Name, nodes.Expression(assignment.Value));
+                writer.WriteLine("set", assignment.Name, nodes.Expression(assignment.Value));
                 break;
             case ReturnStatement ret:
-                writer.Write("return", nodes.Expression(ret.Value));
+                writer.WriteLine("return", nodes.Expression(ret.Value));
                 break;
             case ExpressionStatement expr:
-                writer.Write("expr", nodes.Expression(expr.Value));
+                writer.WriteLine("expr", nodes.Expression(expr.Value));
                 break;
             case IfStatement branch:
-                writer.Write("if", nodes.Expression(branch.Condition));
+                writer.WriteLine("if", nodes.Expression(branch.Condition));
                 WriteStatements(writer, nodes, branch.Then);
-                writer.Write("else");
+                writer.WriteLine("else");
                 WriteStatements(writer, nodes, branch.Else);
-                writer.Write("endif");
+                writer.WriteLine("endif");
                 break;
             case WhileStatement loop:
-                writer.Write("while", nodes.Expression(loop.Condition));
+                writer.WriteLine("while", nodes.Expression(loop.Condition));
                 WriteStatements(writer, nodes, loop.Body);
-                writer.Write("endwhile");
+                writer.WriteLine("endwhile");
                 break;
             case ForRangeStatement range:
-                writer.Write("for", range.LocalName, nodes.Expression(range.Start), nodes.Expression(range.End));
+                writer.WriteLine("for", range.LocalName, nodes.Expression(range.Start), nodes.Expression(range.End));
                 WriteStatements(writer, nodes, range.Body);
-                writer.Write("endfor");
+                writer.WriteLine("endfor");
                 break;
             case ContinueStatement:
-                writer.Write("continue");
+                writer.WriteLine("continue");
                 break;
             case BreakStatement:
-                writer.Write("break");
+                writer.WriteLine("break");
                 break;
             default:
                 throw new NotSupportedException(statement.GetType().Name);
@@ -157,7 +162,7 @@ public static class CanonicalModuleHasher
     }
 
     private static void WriteStatements(
-        CanonicalWriter writer,
+        CanonicalTextWriter writer,
         CanonicalNodeEncoder nodes,
         IReadOnlyList<Statement> statements)
     {
@@ -165,18 +170,5 @@ public static class CanonicalModuleHasher
         {
             WriteStatement(writer, nodes, statements[i]);
         }
-    }
-
-    private sealed class CanonicalWriter
-    {
-        private readonly System.Text.StringBuilder _builder = new();
-
-        public void Write(params string[] fields)
-        {
-            CanonicalEncoding.AppendRecord(_builder, fields);
-            _builder.Append('\n');
-        }
-
-        public override string ToString() => _builder.ToString();
     }
 }

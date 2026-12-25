@@ -29,9 +29,6 @@ internal static class CanonicalEncoding
         return HashText(text);
     }
 
-    public static string HashRecord(string record)
-        => HashText(record);
-
     private static string HashText(string text)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 

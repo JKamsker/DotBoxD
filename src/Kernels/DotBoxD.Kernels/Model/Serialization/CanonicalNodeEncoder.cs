@@ -3,26 +3,19 @@ using DotBoxD.Kernels.Sandbox.Values;
 
 namespace DotBoxD.Kernels.Model;
 
-/// <summary>
-/// Encodes the expressions, literals and types of one module for <see cref="CanonicalModuleHasher"/>. A node's
-/// encoding contains the encodings of its children, escaped once more, so text is copied once per level above it and
-/// each backslash in it doubles per level. The total is therefore limited, and checked before each copy is made.
-/// </summary>
+/// <summary>Encodes the expressions, literals and types of one module for <see cref="CanonicalModuleHasher"/>.</summary>
 internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
 {
-    /// <summary>
-    /// Most characters copied while encoding one module. Module text without backslashes that JSON import accepts
-    /// (524,288 bytes, 64 levels) stays below it.
-    /// </summary>
-    public const long MaxEncodedLength = 134_217_728;
+    // Map entries are ordered by their text, so unlike everything else they have to be built as strings.
+    private const long MaxMapEntryLength = 16_777_216;
 
     private readonly CancellationToken _cancellationToken = cancellationToken;
-    private long _encoded;
+    private long _mapEntryLength;
 
     /// <summary>To be called on each level of a recursive walk; see <see cref="ModuleWalk.Enter"/>.</summary>
     public void EnterWalk() => ModuleWalk.Enter(_cancellationToken);
 
-    public string Expression(Expression expression)
+    public CanonicalRecord Expression(Expression expression)
     {
         EnterWalk();
         return expression switch
@@ -36,7 +29,7 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
         };
     }
 
-    private string Value(SandboxValue value)
+    private CanonicalRecord Value(SandboxValue value)
     {
         EnterWalk();
         return PrimitiveValue(value) ??
@@ -45,7 +38,7 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
             throw new NotSupportedException(value.GetType().Name);
     }
 
-    private string? PrimitiveValue(SandboxValue value)
+    private CanonicalRecord? PrimitiveValue(SandboxValue value)
         => value switch
         {
             UnitValue => Node("unit"),
@@ -57,7 +50,7 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
             _ => null
         };
 
-    private string? FrameworkValue(SandboxValue value)
+    private CanonicalRecord? FrameworkValue(SandboxValue value)
         => value switch
         {
             GuidValue guid => Node("guid", guid.Value.ToString("N", System.Globalization.CultureInfo.InvariantCulture)),
@@ -67,7 +60,7 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
             _ => null
         };
 
-    private string? CompositeValue(SandboxValue value)
+    private CanonicalRecord? CompositeValue(SandboxValue value)
         => value switch
         {
             ListValue list => ListLiteral(list),
@@ -76,10 +69,10 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
             _ => null
         };
 
-    public string Type(SandboxType type)
+    public CanonicalRecord Type(SandboxType type)
     {
         EnterWalk();
-        var fields = new string?[2 + type.Arguments.Count];
+        var fields = new CanonicalField[2 + type.Arguments.Count];
         fields[0] = "type";
         fields[1] = type.Name;
         for (var i = 0; i < type.Arguments.Count; i++)
@@ -90,12 +83,12 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
         return Node(fields);
     }
 
-    private string Call(CallExpression call)
+    private CanonicalRecord Call(CallExpression call)
     {
-        var fields = new string?[3 + call.Arguments.Count];
+        var fields = new CanonicalField[3 + call.Arguments.Count];
         fields[0] = "call";
         fields[1] = call.Name;
-        fields[2] = call.GenericType is null ? null : Type(call.GenericType);
+        fields[2] = call.GenericType is null ? (string?)null : Type(call.GenericType);
         for (var i = 0; i < call.Arguments.Count; i++)
         {
             fields[3 + i] = Expression(call.Arguments[i]);
@@ -104,9 +97,9 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
         return Node(fields);
     }
 
-    private string ListLiteral(ListValue list)
+    private CanonicalRecord ListLiteral(ListValue list)
     {
-        var fields = new string?[2 + list.Values.Count];
+        var fields = new CanonicalField[2 + list.Values.Count];
         fields[0] = "list";
         fields[1] = Type(list.ItemType);
         for (var i = 0; i < list.Values.Count; i++)
@@ -117,9 +110,9 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
         return Node(fields);
     }
 
-    private string RecordLiteral(RecordValue record)
+    private CanonicalRecord RecordLiteral(RecordValue record)
     {
-        var fields = new string?[1 + record.Fields.Count];
+        var fields = new CanonicalField[1 + record.Fields.Count];
         fields[0] = "record";
         for (var i = 0; i < record.Fields.Count; i++)
         {
@@ -129,17 +122,17 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
         return Node(fields);
     }
 
-    private string MapLiteral(MapValue map)
+    private CanonicalRecord MapLiteral(MapValue map)
     {
         var entries = map.Values.Count == 0 ? Array.Empty<string>() : new string[map.Values.Count];
         var index = 0;
         foreach (var item in map.Values)
         {
-            entries[index++] = Node("entry", Value(item.Key), Value(item.Value));
+            entries[index++] = MapEntry(Node("entry", Value(item.Key), Value(item.Value)));
         }
 
         Array.Sort(entries, StringComparer.Ordinal);
-        var fields = new string?[3 + entries.Length];
+        var fields = new CanonicalField[3 + entries.Length];
         fields[0] = "map";
         fields[1] = Type(map.KeyType);
         fields[2] = Type(map.ValueType);
@@ -151,20 +144,19 @@ internal sealed class CanonicalNodeEncoder(CancellationToken cancellationToken)
         return Node(fields);
     }
 
-    private string Node(params string?[] fields)
+    private string MapEntry(CanonicalRecord entry)
     {
-        _cancellationToken.ThrowIfCancellationRequested();
-        foreach (var field in fields)
-        {
-            _encoded += field?.Length ?? 0;
-        }
-
-        if (_encoded > MaxEncodedLength)
+        _mapEntryLength += entry.Length;
+        if (_mapEntryLength > MaxMapEntryLength)
         {
             throw new SandboxValidationException([new SandboxDiagnostic(
-                "E-IR-LIMIT", $"canonical form of the module's expressions needs more than {MaxEncodedLength} characters")]);
+                "E-IR-LIMIT", $"canonical form of the module's map literals has more than {MaxMapEntryLength} characters")]);
         }
 
-        return CanonicalEncoding.Record(fields);
+        using var writer = CanonicalTextWriter.ForText(_cancellationToken);
+        writer.Write(entry);
+        return writer.FinishText();
     }
+
+    private static CanonicalRecord Node(params CanonicalField[] fields) => new(fields);
 }

@@ -14,27 +14,13 @@ namespace DotBoxD.Kernels.Validation;
 /// <remarks>This walk is iterative and tolerates nulls, which later validators report.</remarks>
 internal sealed class ModuleBudgetValidator
 {
-    /// <summary>Deepest allowed nesting of statements, expressions, literal values and types in one function.</summary>
-    public const int MaxNesting = 512;
-
-    /// <summary>
-    /// Most nodes a module may have. Equals the JSON import's token limit; each imported node takes at least one
-    /// token, so this never refuses a module that JSON import accepts.
-    /// </summary>
-    public const int MaxNodes = 100_000;
-
-    /// <summary>Most characters of names and text a module may have, twice what JSON import accepts.</summary>
-    public const int MaxTextLength = 1_048_576;
-
-    private const int CancellationInterval = 1024;
-
     private readonly Stack<(object Node, int Depth)> _pending = new();
-    private readonly CancellationToken _cancellationToken;
-    private int _nodes;
-    private long _text;
+    private readonly Stack<(SandboxType Type, int Depth)> _pendingTypes = new();
+    private readonly PreparationBudget _budget;
 
-    private ModuleBudgetValidator(CancellationToken cancellationToken) => _cancellationToken = cancellationToken;
+    private ModuleBudgetValidator(CancellationToken cancellationToken) => _budget = new PreparationBudget(cancellationToken);
 
+    /// <summary>Adds at most one diagnostic; a module without one is safe to walk recursively.</summary>
     public static void Validate(
         SandboxModule module,
         List<SandboxDiagnostic> diagnostics,
@@ -48,77 +34,59 @@ internal sealed class ModuleBudgetValidator
 
     private SandboxDiagnostic? Check(SandboxModule module)
     {
-        AddText(module.Id);
+        _budget.AddText(module.Id);
         foreach (var request in module.CapabilityRequests)
         {
-            AddNode();
-            AddText(request?.Id);
-            AddText(request?.Reason);
+            _budget.AddNode();
+            _budget.AddText(request?.Id);
+            _budget.AddText(request?.Reason);
         }
 
         foreach (var item in module.Metadata)
         {
-            AddNode();
-            AddText(item.Key);
-            AddText(item.Value);
+            _budget.AddNode();
+            _budget.AddText(item.Key);
+            _budget.AddText(item.Value);
         }
 
         foreach (var function in module.Functions)
         {
-            if (Exceeded() is { } exceeded)
+            if (_budget.Violation is { } exceeded)
             {
                 return exceeded;
             }
 
-            AddNode();
+            _budget.AddNode();
             if (function is not null && CheckFunction(function) is { } violation)
             {
                 return violation;
             }
         }
 
-        return Exceeded();
+        return _budget.Violation;
     }
 
     private SandboxDiagnostic? CheckFunction(SandboxFunction function)
     {
-        AddText(function.Id);
+        _budget.AddText(function.Id);
         Push(function.ReturnType, depth: 1);
         foreach (var parameter in function.Parameters)
         {
-            AddNode();
-            AddText(parameter?.Name);
+            _budget.AddNode();
+            _budget.AddText(parameter?.Name);
             Push(parameter?.Type, depth: 1);
         }
 
         PushAll(function.Body, depth: 1);
-        while (Exceeded() is null && _pending.TryPop(out var current))
+        while (_budget.Violation is null && _pending.TryPop(out var current))
         {
-            if (current.Depth > MaxNesting)
+            if (!_budget.IsExceededAt(current.Depth))
             {
-                return new SandboxDiagnostic(
-                    "E-IR-DEPTH", $"function nests statements, expressions, literals or types deeper than {MaxNesting} levels");
+                Expand(current.Node, current.Depth + 1);
             }
-
-            Expand(current.Node, current.Depth + 1);
         }
 
-        return Exceeded();
-    }
-
-    private SandboxDiagnostic? Exceeded()
-    {
-        if (_nodes > MaxNodes)
-        {
-            return new SandboxDiagnostic(
-                "E-IR-LIMIT", $"module has more than {MaxNodes} nodes, counting a shared node each time it is used");
-        }
-
-        return _text > MaxTextLength
-            ? new SandboxDiagnostic(
-                "E-IR-LIMIT",
-                $"module has more than {MaxTextLength} characters of names and text, counting shared text each time it is used")
-            : null;
+        return _budget.Violation;
     }
 
     private void Expand(object node, int depth)
@@ -135,9 +103,31 @@ internal sealed class ModuleBudgetValidator
                 ExpandValue(value, depth);
                 break;
             case SandboxType type:
-                AddText(type.Name);
-                PushAll(type.Arguments, depth);
+                ExpandType(type, depth);
                 break;
+        }
+    }
+
+    private void ExpandType(SandboxType root, int depth)
+    {
+        var size = 1;
+        _pendingTypes.Clear();
+        _pendingTypes.Push((root, depth));
+        while (_pendingTypes.TryPop(out var current) && !_budget.IsExceededAt(current.Depth))
+        {
+            size += current.Type.Arguments.Count;
+            if (size > TypeSize.MaxNodes)
+            {
+                _budget.Violation = TypeSize.TooLarge();
+                return;
+            }
+
+            _budget.AddText(current.Type.Name);
+            foreach (var argument in current.Type.Arguments)
+            {
+                _budget.AddNode();
+                _pendingTypes.Push((argument, current.Depth + 1));
+            }
         }
     }
 
@@ -146,7 +136,7 @@ internal sealed class ModuleBudgetValidator
         switch (statement)
         {
             case AssignmentStatement assignment:
-                AddText(assignment.Name);
+                _budget.AddText(assignment.Name);
                 Push(assignment.Value, depth);
                 break;
             case ReturnStatement ret:
@@ -165,7 +155,7 @@ internal sealed class ModuleBudgetValidator
                 PushAll(loop.Body, depth);
                 break;
             case ForRangeStatement range:
-                AddText(range.LocalName);
+                _budget.AddText(range.LocalName);
                 Push(range.Start, depth);
                 Push(range.End, depth);
                 PushAll(range.Body, depth);
@@ -181,19 +171,19 @@ internal sealed class ModuleBudgetValidator
                 Push(literal.Value, depth);
                 break;
             case VariableExpression variable:
-                AddText(variable.Name);
+                _budget.AddText(variable.Name);
                 break;
             case UnaryExpression unary:
-                AddText(unary.Operator);
+                _budget.AddText(unary.Operator);
                 Push(unary.Operand, depth);
                 break;
             case BinaryExpression binary:
-                AddText(binary.Operator);
+                _budget.AddText(binary.Operator);
                 Push(binary.Left, depth);
                 Push(binary.Right, depth);
                 break;
             case CallExpression call:
-                AddText(call.Name);
+                _budget.AddText(call.Name);
                 if (call.GenericType is { } genericType)
                 {
                     Push(genericType, depth);
@@ -209,17 +199,17 @@ internal sealed class ModuleBudgetValidator
         switch (value)
         {
             case StringValue text:
-                AddText(text.Value);
+                _budget.AddText(text.Value);
                 break;
             case OpaqueIdValue id:
-                AddText(id.TypeName);
-                AddText(id.Value);
+                _budget.AddText(id.TypeName);
+                _budget.AddText(id.Value);
                 break;
             case SandboxPathValue path:
-                AddText(path.Value?.RelativePath);
+                _budget.AddText(path.Value?.RelativePath);
                 break;
             case SandboxUriValue uri:
-                AddText(uri.Value?.Value);
+                _budget.AddText(uri.Value?.Value);
                 break;
             case ListValue list:
                 Push(list.ItemType, depth);
@@ -233,7 +223,7 @@ internal sealed class ModuleBudgetValidator
                 Push(map.ValueType, depth);
                 foreach (var entry in map.Values)
                 {
-                    if (_nodes > MaxNodes)
+                    if (_budget.Violation is not null)
                     {
                         break;
                     }
@@ -250,7 +240,7 @@ internal sealed class ModuleBudgetValidator
     private void PushAll<T>(IReadOnlyList<T> nodes, int depth)
         where T : class
     {
-        for (var i = 0; i < nodes.Count && _nodes <= MaxNodes; i++)
+        for (var i = 0; i < nodes.Count && _budget.Violation is null; i++)
         {
             Push(nodes[i], depth);
         }
@@ -258,20 +248,10 @@ internal sealed class ModuleBudgetValidator
 
     private void Push(object? node, int depth)
     {
-        AddNode();
+        _budget.AddNode();
         if (node is not null)
         {
             _pending.Push((node, depth));
         }
     }
-
-    private void AddNode()
-    {
-        if (++_nodes % CancellationInterval == 0)
-        {
-            _cancellationToken.ThrowIfCancellationRequested();
-        }
-    }
-
-    private void AddText(string? text) => _text += text?.Length ?? 0;
 }

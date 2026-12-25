@@ -54,13 +54,13 @@ internal sealed class FunctionScope
 
         if (thenReturns)
         {
-            MergeAll(elseScope, diagnostics, span);
+            MergeAll(elseScope);
             return;
         }
 
         if (elseReturns)
         {
-            MergeAll(thenScope, diagnostics, span);
+            MergeAll(thenScope);
             return;
         }
 
@@ -100,16 +100,30 @@ internal sealed class FunctionScope
         (_locals ??= new Dictionary<string, SandboxType>(StringComparer.Ordinal))[name] = type;
     }
 
-    private void MergeAll(FunctionScope branchScope, List<SandboxDiagnostic> diagnostics, SourceSpan span)
+    // The branch is a finished child of this scope, and its Set already checked each type against this scope and its
+    // ancestors, which do not change while a branch is analyzed. Looking the names up again would walk every ancestor
+    // for every local at every level. Moving the smaller set keeps deep nesting from copying all locals per level.
+    private void MergeAll(FunctionScope branchScope)
     {
-        if (branchScope._locals is null)
+        var source = branchScope._locals;
+        if (source is null)
         {
             return;
         }
 
-        foreach (var (name, type) in branchScope._locals)
+        if (_locals is null || _locals.Count < source.Count)
         {
-            Set(name, type, diagnostics, span);
+            (_locals, source) = (source, _locals);
+        }
+
+        if (source is null)
+        {
+            return;
+        }
+
+        foreach (var (name, type) in source)
+        {
+            _locals[name] = type;
         }
     }
 

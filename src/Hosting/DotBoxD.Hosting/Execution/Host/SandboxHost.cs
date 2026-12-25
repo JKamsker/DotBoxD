@@ -86,10 +86,7 @@ public sealed partial class SandboxHost : IDisposable
 
         var declaredOpaqueIdTypes = policy?.DeclaredOpaqueIdTypes ?? new HashSet<string>(StringComparer.Ordinal);
         var validation = new ModuleValidator().ValidateForCapabilityDiscovery(
-            module,
-            _bindings,
-            declaredOpaqueIdTypes,
-            cancellationToken);
+            module, _bindings, declaredOpaqueIdTypes, cancellationToken);
         if (!validation.Succeeded)
         {
             throw new SandboxValidationException(validation.Diagnostics);

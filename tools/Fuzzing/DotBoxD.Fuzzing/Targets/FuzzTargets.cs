@@ -56,7 +56,18 @@ internal static class FuzzTargets
 
         var exported = JsonExporter.Export(module);
         var reparsed = JsonImporter.Import(exported);
-        if (CanonicalModuleHasher.Hash(module) != CanonicalModuleHasher.Hash(reparsed)
+        string moduleHash;
+        try
+        {
+            moduleHash = CanonicalModuleHasher.Hash(module);
+        }
+        catch (SandboxValidationException exception) when (exception.Diagnostics is [{ Code: "E-IR-LIMIT" }])
+        {
+            // Import allows escaped text whose canonical form is over the hashing limit.
+            return;
+        }
+
+        if (moduleHash != CanonicalModuleHasher.Hash(reparsed)
             || exported != JsonExporter.Export(reparsed))
         {
             throw new InvalidOperationException("JSON export changed the module's canonical identity.");

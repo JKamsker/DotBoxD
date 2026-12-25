@@ -115,8 +115,11 @@ public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
             return cached;
         }
 
+        // The request's token expires with the plan's wall time. Preparation is bounded and its result is kept for later
+        // requests, so cancelling it would make every request of a plan that is slow to prepare start over and time out.
+        cancellationToken.ThrowIfCancellationRequested();
         var prepared = await workerHost
-            .PrepareAsync(plan.Module, plan.Policy, cancellationToken)
+            .PrepareAsync(plan.Module, plan.Policy, CancellationToken.None)
             .ConfigureAwait(false);
         _preparedPlans.TryAdd(plan, prepared);
         return prepared;

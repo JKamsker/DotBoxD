@@ -110,6 +110,20 @@ public sealed class ModulePreparationBudgetTests
         Assert.NotEmpty(plan.ModuleHash);
     }
 
+    // A return statement is level 1 and the innermost literal's value is one level below the literal.
+    [Theory]
+    [InlineData(509, true)]
+    [InlineData(510, false)]
+    public async Task The_nesting_limit_is_512_levels(int operators, bool accepted)
+    {
+        using var host = SandboxTestHost.Create();
+        var module = Deep("unary", operators);
+
+        var failure = await Record.ExceptionAsync(async () => await host.PrepareAsync(module, SandboxPolicyBuilder.Create().Build()));
+
+        Assert.Equal(accepted, failure is null);
+    }
+
     [Fact]
     public async Task Large_modules_below_the_limit_are_prepared()
     {
