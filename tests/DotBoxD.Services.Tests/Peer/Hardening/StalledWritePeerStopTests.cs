@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using DotBoxD.Capabilities;
 using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
@@ -61,6 +62,19 @@ public sealed class StalledWritePeerStopTests
         await stream.WriteStalled.Task.WaitAsync(TestTimeout);
 
         await peer.DisposeAsync().AsTask().WaitAsync(TestTimeout);
+    }
+
+    [Fact]
+    public async Task Dispose_fails_an_outbound_call_whose_request_write_stays_stalled()
+    {
+        var stream = new StalledWriteStream("Run", MessageType.Request);
+        var peer = CreatePeer(stream, policyBound: false).Start();
+        var call = peer.InvokeAsync("Remote", "Run");
+        await stream.WriteStalled.Task.WaitAsync(TestTimeout);
+
+        await peer.DisposeAsync().AsTask().WaitAsync(TestTimeout);
+
+        await Assert.ThrowsAsync<ServiceConnectionException>(() => call.WaitAsync(TestTimeout));
     }
 
     private static RpcPeer CreatePeer(Stream stream, bool policyBound)

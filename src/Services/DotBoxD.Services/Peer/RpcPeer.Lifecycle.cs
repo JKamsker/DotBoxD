@@ -11,7 +11,7 @@ namespace DotBoxD.Services.Peer;
 public sealed partial class RpcPeer
 {
     [ThreadStatic]
-    private static RpcPeer? s_disconnectedEventPeer;
+    private static RpcPeer? s_readLoopEventPeer;
 
     /// <summary>Begins the read loop. Idempotent; safe to call from a fluent chain.</summary>
     public RpcPeer Start()
@@ -101,7 +101,7 @@ public sealed partial class RpcPeer
             Interlocked.Exchange(ref _closed, 1);
             _proxyCache = null;
             cts = _cts;
-            readLoop = ReferenceEquals(s_disconnectedEventPeer, this) ? null : _readLoop;
+            readLoop = ReferenceEquals(s_readLoopEventPeer, this) ? null : _readLoop;
             disposeCompletion = new TaskCompletionSource<object?>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
             disposeTask = disposeCompletion.Task;
@@ -251,9 +251,8 @@ public sealed partial class RpcPeer
         Exception? error)
     {
         RpcTelemetry.ProtocolFrameRejected(messageType, serializationFailure: error is not null);
-        RpcEventHandlerInvoker.Raise(
+        RaiseOnReadLoop(
             ProtocolError,
-            this,
             new RpcProtocolErrorEventArgs(_channel.RemoteEndpoint, messageId, messageType, message, error));
     }
 
@@ -269,28 +268,31 @@ public sealed partial class RpcPeer
                 inbound.Request.InstanceId,
                 error));
 
-    private void MarkClosed() => Volatile.Write(ref _closed, 1);
-
-    private void RaiseReadError(Exception error) =>
-        RpcEventHandlerInvoker.Raise(
-            ReadError,
-            this,
-            new RpcReadErrorEventArgs(_channel.RemoteEndpoint, error));
-
-    private void RaiseDisconnected(Exception? error)
+    /// <summary>Raises an event on the read loop, so that a handler blocking on dispose does not wait for itself.</summary>
+    private void RaiseOnReadLoop<TArgs>(EventHandler<TArgs>? handlers, TArgs args)
+        where TArgs : EventArgs
     {
-        var previousPeer = s_disconnectedEventPeer;
-        s_disconnectedEventPeer = this;
+        var previousPeer = s_readLoopEventPeer;
+        s_readLoopEventPeer = this;
         try
         {
-            RpcEventHandlerInvoker.Raise(
-                Disconnected,
-                this,
-                new RpcDisconnectedEventArgs(_channel.RemoteEndpoint, error));
+            RpcEventHandlerInvoker.Raise(handlers, this, args);
         }
         finally
         {
-            s_disconnectedEventPeer = previousPeer;
+            s_readLoopEventPeer = previousPeer;
         }
     }
+
+    private void MarkClosed() => Volatile.Write(ref _closed, 1);
+
+    private void RaiseReadError(Exception error) =>
+        RaiseOnReadLoop(
+            ReadError,
+            new RpcReadErrorEventArgs(_channel.RemoteEndpoint, error));
+
+    private void RaiseDisconnected(Exception? error) =>
+        RaiseOnReadLoop(
+            Disconnected,
+            new RpcDisconnectedEventArgs(_channel.RemoteEndpoint, error));
 }
