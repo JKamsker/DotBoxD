@@ -33,11 +33,11 @@ internal static class ConstructorReplayDirectCheckCompiler
     }
 
     [RequiresUnreferencedCode("Only reached when the runtime compiles dynamic code.")]
-    private static MethodInfo Bind(string operation, Type type)
+    internal static MethodInfo Bind(string operation, Type type)
     {
         var (shape, element) = Describe(type);
-        return typeof(ConstructorReplayValues).GetMethod(operation + shape, BindingFlags.Public | BindingFlags.Static)!
-            .MakeGenericMethod(element);
+        var values = shape == "Nullable" ? typeof(ConstructorReplayNullableValues<>) : typeof(ConstructorReplayValues<>);
+        return values.MakeGenericType(element).GetMethod(operation + shape, BindingFlags.Public | BindingFlags.Static)!;
     }
 
     private static (string? Shape, Type Element) Describe(Type type)

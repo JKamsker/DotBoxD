@@ -120,3 +120,20 @@ public sealed class GeneratedNestedFormatterDto(int id)
             new(reader.ReadInt32());
     }
 }
+
+public enum GeneratedPluginStatus
+{
+    Ready,
+    Done,
+}
+
+// Loaded into a collectible context, where the enum is as unloadable as the contract.
+[MessagePackObject]
+public sealed class GeneratedPluginDto(GeneratedPluginStatus status, int[] values)
+{
+    [Key(0)]
+    public GeneratedPluginStatus Status { get; } = status;
+
+    [Key(1)]
+    public int[] Values { get; } = values;
+}

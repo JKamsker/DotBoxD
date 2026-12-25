@@ -154,22 +154,22 @@ public sealed class ConstructorReplayDirectCheckTests
     [InlineData(double.NaN, double.NaN, true)]
     public void Equality_compares_floating_point_bits(double left, double right, bool expected)
     {
-        Assert.Equal(expected, ConstructorReplayValues.EqualScalar(left, right));
-        Assert.Equal(expected, ConstructorReplayValues.EqualArray([left], [right]));
+        Assert.Equal(expected, ConstructorReplayValues<double>.EqualScalar(left, right));
+        Assert.Equal(expected, ConstructorReplayValues<double>.EqualArray([left], [right]));
     }
 
     [Fact]
     public void Equality_separates_values_with_different_wire_bytes()
     {
         var offset = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        Assert.False(ConstructorReplayValues.EqualScalar(1.0m, 1.00m));
-        Assert.True(ConstructorReplayValues.EqualScalar(offset, offset));
-        Assert.False(ConstructorReplayValues.EqualArray([offset], [offset.ToOffset(TimeSpan.FromHours(1))]));
-        Assert.False(ConstructorReplayValues.EqualNullable<int>(null, 0));
-        Assert.False(ConstructorReplayValues.EqualList([1], [1, 2]));
-        Assert.False(ConstructorReplayValues.EqualList([1], [2]));
-        Assert.False(ConstructorReplayValues.EqualArray([1], [1, 2]));
-        Assert.False(ConstructorReplayValues.EqualArray(null, Array.Empty<int>()));
+        Assert.False(ConstructorReplayValues<decimal>.EqualScalar(1.0m, 1.00m));
+        Assert.True(ConstructorReplayValues<DateTimeOffset>.EqualScalar(offset, offset));
+        Assert.False(ConstructorReplayValues<DateTimeOffset>.EqualArray([offset], [offset.ToOffset(TimeSpan.FromHours(1))]));
+        Assert.False(ConstructorReplayNullableValues<int>.EqualNullable(null, 0));
+        Assert.False(ConstructorReplayValues<int>.EqualList([1], [1, 2]));
+        Assert.False(ConstructorReplayValues<int>.EqualList([1], [2]));
+        Assert.False(ConstructorReplayValues<int>.EqualArray([1], [1, 2]));
+        Assert.False(ConstructorReplayValues<int>.EqualArray(null, Array.Empty<int>()));
     }
 
     private static ArrayBufferWriter<byte> Warm<T>(MessagePackRpcSerializer serializer, T value)

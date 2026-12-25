@@ -6,22 +6,21 @@ namespace DotBoxD.Codecs.MessagePack;
 /// <summary>
 /// Copies and compares the values used by the compiled direct check. Copies have the runtime type that
 /// MessagePack would hand to the constructor. Equality is at least as strict as comparing wire bytes.
+/// The class is generic instead of its methods, because expression trees cache the methods they call unless the
+/// declaring type is collectible. A generic method would keep the enums of an unloaded plugin in memory.
 /// </summary>
-internal static class ConstructorReplayValues
+internal static class ConstructorReplayValues<T>
 {
-    public static T CopyScalar<T>(T value) => value;
+    public static T CopyScalar(T value) => value;
 
-    public static T? CopyNullable<T>(T? value)
-        where T : struct => value;
+    public static T[]? CopyArray(T[]? value) => value is null ? null : value.AsSpan().ToArray();
 
-    public static T[]? CopyArray<T>(T[]? value) => value is null ? null : value.AsSpan().ToArray();
+    public static List<T>? CopyList(List<T>? value) => value is null ? null : new List<T>(value);
 
-    public static List<T>? CopyList<T>(List<T>? value) => value is null ? null : new List<T>(value);
-
-    public static IReadOnlyList<T>? CopyReadOnlyList<T>(IReadOnlyList<T>? value) =>
+    public static IReadOnlyList<T>? CopyReadOnlyList(IReadOnlyList<T>? value) =>
         value?.ToArray();
 
-    public static bool EqualScalar<T>(T left, T right)
+    public static bool EqualScalar(T left, T right)
     {
         if (typeof(T) == typeof(string))
         {
@@ -38,17 +37,12 @@ internal static class ConstructorReplayValues
         return AsBytes(ref left, 1).SequenceEqual(AsBytes(ref right, 1));
     }
 
-    public static bool EqualNullable<T>(T? left, T? right)
-        where T : struct =>
-        left.HasValue == right.HasValue &&
-        (!left.HasValue || EqualScalar(left.GetValueOrDefault(), right.GetValueOrDefault()));
+    public static bool EqualArray(T[]? left, T[]? right) => EqualReadOnlyList(left, right);
 
-    public static bool EqualArray<T>(T[]? left, T[]? right) => EqualReadOnlyList(left, right);
-
-    public static bool EqualList<T>(List<T>? left, List<T>? right) => EqualReadOnlyList(left, right);
+    public static bool EqualList(List<T>? left, List<T>? right) => EqualReadOnlyList(left, right);
 
     // MessagePack enumerates, so an indexer that is slow or disagrees with the enumerator must not decide.
-    public static bool EqualReadOnlyList<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right)
+    public static bool EqualReadOnlyList(IReadOnlyList<T>? left, IReadOnlyList<T>? right)
     {
         if (left is null || right is null)
         {
@@ -56,11 +50,11 @@ internal static class ConstructorReplayValues
         }
 
         return left is T[] leftArray && right is T[] rightArray
-            ? EqualSpans<T>(leftArray, rightArray)
+            ? EqualSpans(leftArray, rightArray)
             : left.Count == right.Count && EqualSequences(left, right);
     }
 
-    private static bool EqualSequences<T>(IEnumerable<T> left, IEnumerable<T> right)
+    private static bool EqualSequences(IEnumerable<T> left, IEnumerable<T> right)
     {
         using var other = right.GetEnumerator();
         foreach (var item in left)
@@ -74,7 +68,7 @@ internal static class ConstructorReplayValues
         return !other.MoveNext();
     }
 
-    private static bool EqualSpans<T>(ReadOnlySpan<T> left, ReadOnlySpan<T> right)
+    private static bool EqualSpans(ReadOnlySpan<T> left, ReadOnlySpan<T> right)
     {
         if (left.Length != right.Length)
         {
@@ -98,6 +92,17 @@ internal static class ConstructorReplayValues
         return true;
     }
 
-    private static ReadOnlySpan<byte> AsBytes<T>(ref T first, int count) =>
+    private static ReadOnlySpan<byte> AsBytes(ref T first, int count) =>
         MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref first), checked(count * Unsafe.SizeOf<T>()));
+}
+
+/// <summary>The same for <see cref="Nullable{T}"/> values.</summary>
+internal static class ConstructorReplayNullableValues<T>
+    where T : struct
+{
+    public static T? CopyNullable(T? value) => value;
+
+    public static bool EqualNullable(T? left, T? right) =>
+        left.HasValue == right.HasValue &&
+        (!left.HasValue || ConstructorReplayValues<T>.EqualScalar(left.GetValueOrDefault(), right.GetValueOrDefault()));
 }
