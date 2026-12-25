@@ -106,7 +106,7 @@ public sealed class RpcProtocolNegotiationTests
         await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
         var (server, client) = (pipes.Server, pipes.Client);
         var offer = new RpcProtocolOffer { MaximumFrameSize = 1024 };
-        var automated = RpcProtocolNegotiation.ExchangeAsync(server, offer, cancellationToken: deadline.Token);
+        var automated = RpcProtocolNegotiation.ExchangeAsync(server, offer, ct: deadline.Token);
         await client.WriteAsync(RpcProtocolNegotiation.Encode(offer), deadline.Token);
         var bytes = new byte[RpcProtocolNegotiation.PreambleSize];
         await client.ReadExactlyAsync(bytes, deadline.Token);
@@ -138,7 +138,7 @@ public sealed class RpcProtocolNegotiationTests
 
         using var caller = new CancellationTokenSource();
         var exchange = RpcProtocolNegotiation.ExchangeAsync(
-            pipes.Client, new RpcProtocolOffer(), cancellationToken: caller.Token);
+            pipes.Client, new RpcProtocolOffer(), ct: caller.Token);
         await caller.CancelAsync();
         var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exchange);
         Assert.Equal(caller.Token, canceled.CancellationToken);
@@ -152,7 +152,7 @@ public sealed class RpcProtocolNegotiationTests
         using var frame = MessageFramer.FrameToPayload(1, MessageType.Cancel, []);
         byte[] both = [.. RpcProtocolNegotiation.Encode(new RpcProtocolOffer()), .. frame.Memory.Span];
         var sending = pipes.Client.WriteAsync(both, deadline.Token);
-        await RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), cancellationToken: deadline.Token);
+        await RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), ct: deadline.Token);
         await sending;
         await pipes.Client.ReadExactlyAsync(new byte[RpcProtocolNegotiation.PreambleSize], deadline.Token);
         await using var receiver = new StreamConnection(pipes.Server, ownsStream: false);

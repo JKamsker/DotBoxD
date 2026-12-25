@@ -25,8 +25,17 @@ internal sealed class DuplexPipePair : IAsyncDisposable
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
             BufferSize, BufferSize);
         var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await Task.WhenAll(server.WaitForConnectionAsync(ct), client.ConnectAsync(ct));
-        return new DuplexPipePair(server, client);
+        var pair = new DuplexPipePair(server, client);
+        try
+        {
+            await Task.WhenAll(server.WaitForConnectionAsync(ct), client.ConnectAsync(ct));
+            return pair;
+        }
+        catch
+        {
+            await pair.DisposeAsync();
+            throw;
+        }
     }
 
     public async ValueTask DisposeAsync()

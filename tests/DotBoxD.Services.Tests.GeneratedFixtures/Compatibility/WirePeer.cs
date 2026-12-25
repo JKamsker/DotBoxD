@@ -56,7 +56,8 @@ public static class WirePeer
         lines.Add($"error {failure.Message}");
 
         lines.Add($"cancel {await CancelOneCallAsync(service, ct).ConfigureAwait(false)}");
-        lines.Add($"download {string.Join(',', await ReadAsync(service.CountAsync(300, ct)).ConfigureAwait(false)).Length}");
+        var download = await ReadAsync(service.CountAsync(300, ct)).ConfigureAwait(false);
+        lines.Add($"download {download.Count} in order: {download.SequenceEqual(Enumerable.Range(0, 300))}");
 
         var received = new List<int>();
         var streamFailure = await CatchAsync(() => ReadAsync(service.CountThenFailAsync(3, ct), received)).ConfigureAwait(false);

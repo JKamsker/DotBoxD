@@ -63,7 +63,7 @@ public static class RpcProtocolNegotiation
     }
 
     /// <summary>Pure negotiation primitive, also usable with an application-owned handshake transport.</summary>
-    /// <exception cref="ArgumentException">The local offer is not valid.</exception>
+    /// <exception cref="ArgumentException">The local offer is not valid, or an argument is null.</exception>
     /// <exception cref="InvalidDataException">The remote offer is not valid, or the offers are incompatible.</exception>
     public static RpcProtocolAgreement Negotiate(RpcProtocolOffer local, RpcProtocolOffer remote)
     {
@@ -111,7 +111,7 @@ public static class RpcProtocolNegotiation
     /// Limit for the whole exchange; ten seconds when null. It must be positive and finite, and relies on the
     /// stream to honour cancellation.
     /// </param>
-    /// <param name="cancellationToken">Cancels the exchange.</param>
+    /// <param name="ct">Cancels the exchange.</param>
     /// <exception cref="ArgumentException"><paramref name="offer"/> or <paramref name="timeout"/> is not valid.</exception>
     /// <exception cref="InvalidDataException">
     /// The remote sent something other than a valid preamble, such as a legacy frame, or the offers are incompatible.
@@ -121,9 +121,9 @@ public static class RpcProtocolNegotiation
     /// how a legacy peer reacts to the preamble.
     /// </exception>
     /// <exception cref="TimeoutException">The exchange did not finish in time, for example because the remote sent nothing.</exception>
-    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
     public static async Task<RpcProtocolAgreement> ExchangeAsync(
-        Stream stream, RpcProtocolOffer offer, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        Stream stream, RpcProtocolOffer offer, TimeSpan? timeout = null, CancellationToken ct = default)
     {
         if (stream is null)
         {
@@ -135,8 +135,8 @@ public static class RpcProtocolNegotiation
         {
             throw new ArgumentOutOfRangeException(nameof(timeout));
         }
-        cancellationToken.ThrowIfCancellationRequested();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ct.ThrowIfCancellationRequested();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(duration);
         var reading = ReadOfferAsync(stream, deadline.Token);
         try
@@ -149,9 +149,9 @@ public static class RpcProtocolNegotiation
         }
         catch (OperationCanceledException exception)
         {
-            if (cancellationToken.IsCancellationRequested)
+            if (ct.IsCancellationRequested)
             {
-                throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+                throw new OperationCanceledException(exception.Message, exception, ct);
             }
             throw new TimeoutException("The remote endpoint did not complete DotBoxD protocol negotiation in time.", exception);
         }
@@ -172,19 +172,19 @@ public static class RpcProtocolNegotiation
         }
     }
 
-    private static async Task WriteOfferAsync(Stream stream, byte[] bytes, CancellationToken cancellationToken)
+    private static async Task WriteOfferAsync(Stream stream, byte[] bytes, CancellationToken ct)
     {
-        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+        await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    private static async Task<RpcProtocolOffer> ReadOfferAsync(Stream stream, CancellationToken cancellationToken)
+    private static async Task<RpcProtocolOffer> ReadOfferAsync(Stream stream, CancellationToken ct)
     {
         var bytes = new byte[PreambleSize];
         var offset = 0;
         while (offset < bytes.Length)
         {
-            var count = await stream.ReadAsync(bytes.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+            var count = await stream.ReadAsync(bytes.AsMemory(offset), ct).ConfigureAwait(false);
             if (count == 0)
             {
                 throw new EndOfStreamException("Incomplete DotBoxD connection preamble.");

@@ -15,7 +15,7 @@ public sealed class PreviousReleasePeerTests
         "large 200000 null",
         "error denied",
         "cancel observed by both sides",
-        $"download {string.Join(',', Enumerable.Range(0, 300)).Length}",
+        "download 300 in order: True",
         "stream-error 0,1,2 stream failed",
         "stream-cancel 0",
         "upload 44850",
@@ -84,7 +84,9 @@ public sealed class PreviousReleasePeerTests
         var calling = PreviousReleasePeer.CallAsync(pipes.Client, deadline.Token);
         await pipes.Server.WriteAsync(RpcProtocolNegotiation.Encode(new RpcProtocolOffer()), deadline.Token);
 
-        await Assert.ThrowsAnyAsync<Exception>(() => calling);
+        // The outer type belongs to the previous release; the frame error inside is a framework type.
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => calling);
+        Assert.IsType<InvalidDataException>(failure.InnerException);
         Assert.False(deadline.IsCancellationRequested);
     }
 
@@ -94,8 +96,8 @@ public sealed class PreviousReleasePeerTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var pipes = await DuplexPipePair.ConnectAsync(deadline.Token);
         await Task.WhenAll(
-            RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), cancellationToken: deadline.Token),
-            RpcProtocolNegotiation.ExchangeAsync(pipes.Client, new RpcProtocolOffer(), cancellationToken: deadline.Token));
+            RpcProtocolNegotiation.ExchangeAsync(pipes.Server, new RpcProtocolOffer(), ct: deadline.Token),
+            RpcProtocolNegotiation.ExchangeAsync(pipes.Client, new RpcProtocolOffer(), ct: deadline.Token));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
         // After the preamble a version 1 connection is byte-for-byte the legacy one, so N-1 can take over the stream.
         var serving = PreviousReleasePeer.ServeAsync(pipes.Server, stop.Token);

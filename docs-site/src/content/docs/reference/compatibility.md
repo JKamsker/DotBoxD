@@ -6,7 +6,7 @@ description: What each DotBoxD version number covers, how peers negotiate the wi
 DotBoxD is pre-1.0. Package versions follow SemVer, and `0.x` releases may still change the public
 API. A change to the reviewed [API baselines](https://github.com/JKamsker/DotBoxD/tree/main/docs/api-baselines)
 is deliberate and belongs in the changelog. The wire and the persisted formats are
-versioned separately from the packages, and an existing version never changes its meaning.
+versioned separately from the packages, and from now on an existing version keeps its meaning.
 
 ## What each version covers
 
@@ -18,7 +18,7 @@ versioned separately from the packages, and an existing version never changes it
 | RPC contracts | `RpcContractManifest` format 1 and its SHA-256 `Fingerprint` | Your contracts, your rule. [`Diff`](/reference/testing/) separates additions from breaking changes; a fingerprint only matches an identical contract. |
 | Kernel language | `SandboxLanguage.CurrentVersion` | A host rejects modules that target another major version or a newer one. |
 | Compiled kernels | Compiler, type system, effect analysis, canonicalizer, verifier and runtime identities | Compiled artifacts are a cache, not a portable format. An identity change invalidates them, and the host recompiles from validated IR. |
-| Plugin and kernel JSON | [`schemas/v1`](/reference/schemas/) | Any change to the JSON contract needs a new schema version. Documents do not name their version, and a host rejects fields it does not know. |
+| Plugin and kernel JSON | [`schemas/v1`](/reference/schemas/) | Any change to the JSON contract needs a new schema version. Early `0.1.0-ci` packages still changed `v1` in place. Documents do not name their version, and a host rejects fields it does not know. |
 
 After 1.0, a breaking change to the public API, the wire or a package format also needs a new major
 package version.
@@ -43,21 +43,24 @@ Both endpoints can opt in to `RpcProtocolNegotiation.ExchangeAsync`. It runs on 
 ```csharp
 var offer = new RpcProtocolOffer
 {
+    MaximumVersion = 1, // What StreamConnection below speaks.
     MaximumFrameSize = 1024 * 1024,
     ContractFingerprint = RpcContractManifest.Create(typeof(IGameService).Assembly).Fingerprint,
 };
 
-var agreement = await RpcProtocolNegotiation.ExchangeAsync(stream, offer, cancellationToken: ct);
+var agreement = await RpcProtocolNegotiation.ExchangeAsync(stream, offer, ct: ct);
 
 var channel = new StreamConnection(stream, maxMessageSize: agreement.MaximumFrameSize);
 await using var peer = RpcPeer.Over(channel, new MessagePackRpcSerializer()).Start();
 ```
 
-The other endpoint does the same with its own offer. `StreamConnection` speaks wire version 1, which is
-the only one a default offer accepts today. The highest common version, the shared features
+The other endpoint does the same with its own offer. The highest common version, the shared features
 and the smaller frame limit win. The exchange throws `InvalidDataException` on both sides when there
 is no common version, the codecs differ, a required feature is missing, or the contract fingerprints
 differ. If one side sets a fingerprint, both must set the same one.
+
+Only offer wire versions that your channel speaks. If you send `Stream` or `Pipe` values, keep the frame
+limit well above 64 KiB, because they travel in chunks of up to that size.
 
 Close the stream after any failure, including a timeout. **Do not retry without negotiation**, because
 that would let anyone on the path force a downgrade. The preamble is not authenticated either, so use
@@ -92,7 +95,8 @@ Each side sends 68 bytes, all integers little-endian:
 
 ## Supported configurations
 
-- Services, codecs and transports target `netstandard2.1`. Kernels, Hosting and Pushdown need .NET 10.
+- Services, Capabilities, codecs and transports target `netstandard2.1`. All other runtime packages,
+  including Kernels, Plugins, Pushdown and UI, need .NET 10.
 - CI builds and tests on Linux and Windows, and publishes and runs a NativeAOT sample on Linux.
 - macOS, Mono and Unity/IL2CPP are not part of CI. They are best effort. See the
   [Unity guide](/channels/unity-integration/) for what an IL2CPP build has to supply.

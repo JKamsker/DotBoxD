@@ -518,7 +518,7 @@ See [Generated Service Registry](https://github.com/JKamsker/DotBoxD/blob/main/d
 |-------|------|-------------|
 | Total Length | 4 bytes (int32 LE) | Full message size including header |
 | Message ID | 4 bytes (int32 LE) | Request/response correlation ID |
-| Message Type | 1 byte | 0x01=Request, 0x02=Response, 0x03=Error, 0x04=Cancel |
+| Message Type | 1 byte | See [Message Types](#message-types) |
 | Envelope Length | 4 bytes (int32 LE) | Size of the serialized envelope |
 | Envelope | Variable | Serialized `RpcRequest`/`RpcResponse` metadata |
 | Payload | Variable | Raw serialized arguments/return value |
@@ -535,6 +535,12 @@ locate the payload without the serializer reporting how many bytes it consumed.
 Cancel frames use only the 9-byte frame header and the message id of the request being
 cancelled; they do not include an RPC envelope.
 
+Stream frames carry the stream id in place of the message id. `StreamItem` and `StreamCredit` put their
+body right after the 9-byte header, and `StreamComplete` and `StreamCancel` have no body. `StreamError`
+uses the full layout, with an `RpcResponse` as its envelope.
+
+This layout is wire version 1. See [Compatibility and support](/reference/compatibility/) for what may change.
+
 ### Message Types
 
 | Value | Type | Description |
@@ -543,6 +549,11 @@ cancelled; they do not include an RPC envelope.
 | `0x02` | Response | Successful response from server |
 | `0x03` | Error | Error response from server |
 | `0x04` | Cancel | Envelope-less cancellation frame for an in-flight request id |
+| `0x05` | StreamItem | One item or chunk of a stream |
+| `0x06` | StreamComplete | End of a stream |
+| `0x07` | StreamError | The sender of a stream failed |
+| `0x08` | StreamCredit | The receiver allows more items (4-byte count) |
+| `0x09` | StreamCancel | The receiver stops reading a stream |
 
 ### Request Envelope
 
