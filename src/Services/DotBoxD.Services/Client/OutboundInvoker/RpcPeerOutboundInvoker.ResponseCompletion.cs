@@ -12,12 +12,13 @@ internal sealed partial class RpcPeerOutboundInvoker
         TryCompleteResponse(messageId, frame, out _);
 
     /// <summary>
-    /// Completes the call a response answers. When it answers none, <paramref name="late"/> tells whether the
-    /// response may have crossed this side giving up on the call.
+    /// Completes the call a response answers. When it returns false, <paramref name="excused"/> tells whether that is
+    /// no fault of the remote: the response may have crossed this side giving up on the call, or this side has no room
+    /// for its stream.
     /// </summary>
-    public bool TryCompleteResponse(int messageId, RpcFrame frame, out bool late)
+    public bool TryCompleteResponse(int messageId, RpcFrame frame, out bool excused)
     {
-        late = false;
+        excused = false;
         if (!MessageFramer.TryReadFrame(frame.Memory, out _, out var messageType, out var envelope, out var payload))
         {
             FailPending(messageId, "Malformed response frame.");
@@ -44,19 +45,14 @@ internal sealed partial class RpcPeerOutboundInvoker
 
         if (!_pending.TryTake(messageId, out var completion))
         {
-            late = TryForgiveLateResponse(response);
+            excused = TryForgiveLateResponse(response);
             return false;
         }
 
         RpcStreamReceiver? stream = null;
         try
         {
-            if (response.Stream is { } handle &&
-                completion.RegistersStreamingResponse)
-            {
-                stream = _streams.RegisterInboundResponse(handle, CancellationToken.None);
-            }
-
+            stream = RegisterResponseStream(completion, response, ref excused);
             return SetResponse(completion, response, payload, frame, stream);
         }
         catch (Exception ex)
@@ -64,6 +60,27 @@ internal sealed partial class RpcPeerOutboundInvoker
             stream?.Cancel();
             completion.SetError(ex);
             return false;
+        }
+    }
+
+    private RpcStreamReceiver? RegisterResponseStream(
+        IPendingResponse completion,
+        RpcResponse response,
+        ref bool excused)
+    {
+        if (response.Stream is not { } handle || !completion.RegistersStreamingResponse)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _streams.RegisterInboundResponse(handle, CancellationToken.None);
+        }
+        catch (ServiceProtocolException)
+        {
+            excused = _streams.RefuseInbound(handle);
+            throw;
         }
     }
 
@@ -76,7 +93,7 @@ internal sealed partial class RpcPeerOutboundInvoker
 
         if (response.Stream is { } unread)
         {
-            _streams.IgnoreInbound(unread.StreamId);
+            _streams.RefuseInbound(unread);
         }
 
         return true;

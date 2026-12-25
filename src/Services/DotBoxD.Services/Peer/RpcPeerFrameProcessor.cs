@@ -72,13 +72,13 @@ internal sealed class RpcPeerFrameProcessor
 
     private ValueTask<bool> HandleResponse(RpcFrame frame, int messageId)
     {
-        if (_outbound.TryCompleteResponse(messageId, frame, out var late))
+        if (_outbound.TryCompleteResponse(messageId, frame, out var excused))
         {
             return new ValueTask<bool>(false);
         }
 
         // A late response to a canceled or timed-out call is normal; an unsolicited one is not.
-        if (!late)
+        if (!excused)
         {
             _violations.Count();
         }

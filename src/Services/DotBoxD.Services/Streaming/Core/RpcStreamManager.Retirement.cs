@@ -45,18 +45,29 @@ internal sealed partial class RpcStreamManager
     }
 
     /// <summary>
-    /// Tombstones the stream of a response whose call was already given up: never credited, so only its terminal frame
-    /// may still arrive. The call's cancel frame is what stops its sender.
+    /// Turns down a response's stream this side will not read: its call was given up, or no more streams fit. Never
+    /// credited, so only its terminal frame may still arrive; a soft tombstone consumes that one, and StreamCancel stops
+    /// its sender, which would otherwise wait for credit until the connection closes. False when the remote was not
+    /// allowed to open the stream at all: its handle is invalid or its id is still in use.
     /// </summary>
-    internal void IgnoreInbound(int streamId)
+    internal bool RefuseInbound(RpcStreamHandle handle)
     {
+        if (!RpcStreamValidation.TryValidateInboundHandles([handle], out _))
+        {
+            return false;
+        }
+
         lock (InboundGate)
         {
-            if (!_receivers.ContainsKey(streamId))
+            if (_receivers.ContainsKey(handle.StreamId) ||
+                !_canceledInbound.TryAddSoft(handle.StreamId, credited: false))
             {
-                _canceledInbound.TryAddSoft(streamId, credited: false);
+                return false;
             }
         }
+
+        SendCancelInBackground(handle.StreamId);
+        return true;
     }
 
     /// <summary>Sends StreamCancel for each stream in order; best effort, as a lost cancel only leaves a soft tombstone.</summary>

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Peer;
@@ -6,6 +7,7 @@ using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Tests.Support;
+using DotBoxD.Services.Transport;
 using Xunit;
 
 namespace DotBoxD.Services.Tests.Peer.Hardening;
@@ -25,10 +27,11 @@ public sealed class RpcPeerLateCancelCrossingTests
     public async Task Late_answers_to_abandoned_calls_are_not_violations_but_more_of_them_are(bool timeOut)
     {
         await using var connection = new ScriptedConnection();
+        var sent = new SentFrameRecorder(connection);
         var options = timeOut
             ? new RpcPeerOptions { MaxProtocolErrorsPerSecond = 10, RequestTimeout = TimeSpan.FromMilliseconds(100) }
             : new RpcPeerOptions { MaxProtocolErrorsPerSecond = 10 };
-        await using var peer = RpcPeer.Over(connection, new MessagePackRpcSerializer(), options).Start();
+        await using var peer = RpcPeer.Over(sent, new MessagePackRpcSerializer(), options).Start();
         var (errors, disconnected) = Observe(peer);
         using var cancellation = new CancellationTokenSource();
         var calls = Enumerable.Range(0, Calls)
@@ -52,6 +55,8 @@ public sealed class RpcPeerLateCancelCrossingTests
 
         await connection.WaitForReceiveAttemptAsync((2 * Calls) + 1, TestTimeout);
         Assert.Empty(errors);
+        // The cancel frame of a call can be dropped, so each unread stream is stopped by its own.
+        Assert.Equal(Enumerable.Range(1, Calls), sent.StreamCancels);
         Assert.False(disconnected.IsCompleted);
 
         for (var id = 1; id <= Calls; id++)
@@ -132,6 +137,29 @@ public sealed class RpcPeerLateCancelCrossingTests
         MessageType.Response,
         new RpcResponse { MessageId = id, IsSuccess = true, Stream = new RpcStreamHandle(id, RpcStreamKind.Binary) },
         ReadOnlySpan<byte>.Empty);
+
+    private sealed class SentFrameRecorder(IRpcChannel inner) : IRpcChannel
+    {
+        public ConcurrentQueue<int> StreamCancels { get; } = new();
+
+        public bool IsConnected => inner.IsConnected;
+
+        public string RemoteEndpoint => inner.RemoteEndpoint;
+
+        public Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
+        {
+            if (MessageFramer.TryReadFrameHeader(data, out var id, out var type) && type == MessageType.StreamCancel)
+            {
+                StreamCancels.Enqueue(id);
+            }
+
+            return inner.SendAsync(data, ct);
+        }
+
+        public Task<Payload> ReceiveAsync(CancellationToken ct = default) => inner.ReceiveAsync(ct);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
 
     private sealed class InstantDispatcher : IServiceDispatcher
     {
