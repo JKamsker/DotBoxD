@@ -16,18 +16,20 @@ internal sealed class ConstructorReplayShape
         PropertyInfo[] parameterProperties,
         PropertyInfo[] boundProperties,
         bool requiresFormatter,
-        bool bindsField,
+        bool bindsByPosition,
         bool bindsEveryMember,
         bool hasPrivateState,
+        Type lastMemberOwner,
         PropertyInfo[] collidingProperties)
     {
         Constructor = constructor;
         ParameterProperties = parameterProperties;
         BoundProperties = boundProperties;
         RequiresFormatter = requiresFormatter;
-        BindsField = bindsField;
+        BindsByPosition = bindsByPosition;
         BindsEveryMember = bindsEveryMember;
         HasPrivateState = hasPrivateState;
+        LastMemberOwner = lastMemberOwner;
         CollidingProperties = collidingProperties;
     }
 
@@ -42,14 +44,17 @@ internal sealed class ConstructorReplayShape
     /// <summary>True when values need more than typed equality to compare.</summary>
     public bool RequiresFormatter { get; }
 
-    /// <summary>True when a constructor argument comes from a public field.</summary>
-    public bool BindsField { get; }
+    /// <summary>True when integer keys decide which member each constructor argument comes from.</summary>
+    public bool BindsByPosition { get; }
 
     /// <summary>True when every serialized member is a constructor argument.</summary>
     public bool BindsEveryMember { get; }
 
     /// <summary>True when a formatter with private access could see more than this prediction covers.</summary>
     public bool HasPrivateState { get; }
+
+    /// <summary>The most derived type that adds a serialized member.</summary>
+    public Type LastMemberOwner { get; }
 
     /// <summary>
     /// Properties whose names differ only by case. MessagePack binds one of them and can silently omit the
@@ -72,7 +77,7 @@ internal sealed class ConstructorReplayShape
             !TryPredictConstructor(type, members, out var constructor, out var bound) ||
             LosesKeyedMember(type, members, bound))
         {
-            return new(null, [], [], false, false, false, true, GetCollidingProperties(type));
+            return new(null, [], [], false, false, false, true, type, GetCollidingProperties(type));
         }
 
         var properties = bound.OfType<PropertyInfo>().ToArray();
@@ -89,10 +94,12 @@ internal sealed class ConstructorReplayShape
             boundProperties,
             bindsField || boundProperties.Any(static property =>
                 !ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType)),
-            bindsField,
+            members.BindsByPosition,
             !bindsField && members.All.All(member =>
                 bound.Contains(member) || !members.IsContract && !IsWritable(member)),
             hasPrivateState,
+            members.All.Select(static member => member.DeclaringType!)
+                .Aggregate(typeof(object), static (last, owner) => last.IsAssignableFrom(owner) ? owner : last),
             []);
     }
 

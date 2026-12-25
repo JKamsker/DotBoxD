@@ -15,6 +15,7 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
     internal const int CompilationThreshold = 1024;
     private const int MaxDisagreements = 16;
 
+    private ConstructorReplayGetOnlyValues? _getOnlyValues;
     private Func<object, bool>? _directCheck;
     private int _successfulReplays;
     private int _creationState;
@@ -50,15 +51,7 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var serialized = new ArrayBufferWriter<byte>();
         MessagePackSerializer.Serialize(serialized, value, options);
-        // Without a prediction for the runtime type, check what the receiver does with a base-declared value.
-        var replaysDeclaredType = !writesRuntimeType && (!isPredicted || shape.BindsField);
-        ValidateRoundTrip(
-            value!,
-            serialized,
-            RuntimeTypeCodec.For(replaysDeclaredType ? typeof(T) : type),
-            options,
-            dispatchesToRuntimeType,
-            comparesCollisions: !replaysDeclaredType);
+        ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType, isPredicted);
         if (directCheck is not null)
         {
             CountDisagreement();
@@ -87,11 +80,11 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
     private void ValidateRoundTrip(
         object value,
         ArrayBufferWriter<byte> serialized,
-        RuntimeTypeCodec codec,
         MessagePackSerializerOptions options,
         bool dispatchesToRuntimeType,
-        bool comparesCollisions)
+        bool isPredicted)
     {
+        var codec = RuntimeTypeCodec.For(type);
         if (dispatchesToRuntimeType)
         {
             // The declared formatter may add a type discriminator around the bytes that matter here.
@@ -108,12 +101,19 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
 
         var replayedSerialized = new ArrayBufferWriter<byte>();
         codec.Serialize(replayedSerialized, replayed, options);
-        if (!serialized.WrittenSpan.SequenceEqual(replayedSerialized.WrittenSpan) ||
-            comparesCollisions && replayed is not null && shape.CollidingProperties.Length != 0 && LosesCollidingProperty(value, replayed))
+        // A predicted type only round-trips when a bound value needs its wire bytes to be compared.
+        if (!serialized.WrittenSpan.SequenceEqual(replayedSerialized.WrittenSpan) &&
+                (isPredicted || !KeepsGetOnlyValues(value, replayed)) ||
+            replayed is not null && shape.CollidingProperties.Length != 0 && LosesCollidingProperty(value, replayed))
         {
             ConstructorReplayGuard.ThrowChangingValues(type);
         }
     }
+
+    // Settable members may legitimately come back in another form, such as a reordered set.
+    private bool KeepsGetOnlyValues(object value, object? replayed) =>
+        replayed is not null &&
+        (_getOnlyValues ??= ConstructorReplayGetOnlyValues.Create(type)).AreUnchanged(value, replayed);
 
     private bool LosesCollidingProperty(object value, object replayed)
     {

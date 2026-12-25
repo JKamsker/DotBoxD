@@ -165,15 +165,18 @@ internal sealed class ConstructorReplayMembers
         property.Name == baseProperty.Name &&
         property.PropertyType == baseProperty.PropertyType &&
         property.GetGetMethod() is { } getter && getter.GetBaseDefinition() != getter &&
-        !HasSerializationAttribute(derived) && !HasSerializationAttribute(overridden);
+        !HasSerializationAttribute(derived) && !HasSerializationAttribute(overridden) &&
+        HaveSameKey(property.GetCustomAttribute<KeyAttribute>(true), baseProperty.GetCustomAttribute<KeyAttribute>(true));
+
+    private static bool HaveSameKey(KeyAttribute? left, KeyAttribute? right) =>
+        left?.IntKey == right?.IntKey && left?.StringKey == right?.StringKey;
 
     private static bool HasSerializationAttribute(MemberInfo member) =>
         IsIgnored(member) ||
-        member.IsDefined(typeof(KeyAttribute), false) ||
         member.IsDefined(typeof(DataMemberAttribute), false) ||
         member.IsDefined(typeof(MessagePackFormatterAttribute), false);
 
-    private static bool IsIgnored(MemberInfo member) =>
+    internal static bool IsIgnored(MemberInfo member) =>
         member.IsDefined(typeof(IgnoreMemberAttribute), false) ||
         member.IsDefined(typeof(IgnoreDataMemberAttribute), false) ||
         member.IsDefined(typeof(NonSerializedAttribute), false);

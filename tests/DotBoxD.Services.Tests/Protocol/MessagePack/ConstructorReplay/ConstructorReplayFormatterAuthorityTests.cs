@@ -117,11 +117,19 @@ public sealed class ConstructorReplayFormatterAuthorityTests
         _ = ConstructorReplayTestSupport.Warm(first, value);
         var writer = ConstructorReplayTestSupport.Warm(second, value);
 
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < ConstructorReplayTestSupport.AllocationIterations; i++)
+        {
+            first.Serialize(writer, value);
+            writer.Clear();
+            second.Serialize(writer, value);
+            writer.Clear();
+        }
+
         Assert.InRange(
-            ConstructorReplayTestSupport.MeasureAllocated(second, writer, value),
+            GC.GetAllocatedBytesForCurrentThread() - before,
             0,
-            32L * ConstructorReplayTestSupport.AllocationIterations);
-        GC.KeepAlive(first);
+            64L * ConstructorReplayTestSupport.AllocationIterations);
     }
 
     private static T RoundTrip<T>(MessagePackRpcSerializer serializer, T value)

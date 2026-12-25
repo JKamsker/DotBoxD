@@ -13,6 +13,12 @@ internal sealed class ConstructorReplayDecision
 
     public static readonly ConstructorReplayDecision Unresolved = new(null, true, false, false);
 
+    private static readonly MessagePackSerializerOptions BuiltinOptions =
+        MessagePackSerializerOptions.Standard.WithResolver(BuiltinResolver.Instance);
+
+    private static readonly MessagePackSerializerOptions NativeDateTimeOptions =
+        MessagePackSerializerOptions.Standard.WithResolver(NativeDateTimeResolver.Instance);
+
     private readonly WeakReference<IFormatterResolver>? _resolver;
     private int _preservesArguments;
 
@@ -78,11 +84,24 @@ internal sealed class ConstructorReplayDecision
         var known = Volatile.Read(ref _preservesArguments);
         if (known == 0)
         {
-            known = properties.All(property => Preserves(property.PropertyType, options)) ? 1 : -1;
+            known = PreservesAll(properties, options) ? 1 : -1;
             Volatile.Write(ref _preservesArguments, known);
         }
 
         return known > 0;
+    }
+
+    private static bool PreservesAll(PropertyInfo[] properties, MessagePackSerializerOptions options)
+    {
+        try
+        {
+            return properties.All(property => Preserves(property.PropertyType, options));
+        }
+        catch (Exception ex) when (!ConstructorReplayValidatorCompiler.IsFatal(ex))
+        {
+            // The round trip still decides, so a type that cannot be inspected only stays slower.
+            return false;
+        }
     }
 
     private static bool Preserves(Type type, MessagePackSerializerOptions options)
@@ -95,15 +114,23 @@ internal sealed class ConstructorReplayDecision
             return false;
         }
 
-        if (RuntimeTypeCodec.For(type).TryGetFormatter(options)?.GetType() is not { } formatter)
+        if (RuntimeTypeCodec.For(type).TryGetFormatter(options) is not { } instance)
         {
             return false;
+        }
+
+        var formatter = instance.GetType();
+        if (IsGeneric(formatter, typeof(StaticNullableFormatter<>)))
+        {
+            // It wraps an element formatter that it does not expose, so only the built-in instances are known.
+            return ReferenceEquals(instance, RuntimeTypeCodec.For(type).TryGetFormatter(
+                type == typeof(DateTime?) ? NativeDateTimeOptions : BuiltinOptions));
         }
 
         // Only the native format keeps DateTime.Kind, and MessagePack writes arrays without the element formatter.
         return type == typeof(DateTime) ? formatter == typeof(NativeDateTimeFormatter)
             : type == typeof(DateTime[]) ? formatter == typeof(NativeDateTimeArrayFormatter)
-            : type == typeof(DateTime?) ? IsGeneric(formatter, typeof(NullableFormatter<>)) || IsGeneric(formatter, typeof(StaticNullableFormatter<>))
+            : type == typeof(DateTime?) ? IsGeneric(formatter, typeof(NullableFormatter<>))
             : Infers(formatter) ||
                 formatter.Assembly == typeof(ConstructorReplayDecision).Assembly ||
                 formatter.Assembly == typeof(MessagePackSerializer).Assembly && !IsGeneric(formatter, typeof(IgnoreFormatter<>));

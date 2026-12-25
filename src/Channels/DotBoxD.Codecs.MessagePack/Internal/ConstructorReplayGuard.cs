@@ -54,9 +54,30 @@ internal sealed class ConstructorReplayGuard
         }
 
         var decision = ConstructorReplayPolicy.Resolve<T>(runtimeType, options, out var dispatchesToRuntimeType);
-        return decision.InfersConstructor &&
-            guard.TrySerializeInferred(writer, value, options, decision, dispatchesToRuntimeType);
+        if (!decision.InfersConstructor)
+        {
+            return false;
+        }
+
+        if (runtimeType != declaredType && !dispatchesToRuntimeType && !guard.CoversDeclaredBase(declaredType, decision))
+        {
+            // Only the base members are written, so check what the receiver does with them.
+            guard = GetOrAddDeclaredTypeGuard<T>(declaredType);
+            if (ReferenceEquals(guard, None))
+            {
+                return false;
+            }
+        }
+
+        return guard.TrySerializeInferred(writer, value, options, decision, dispatchesToRuntimeType);
     }
+
+    // The runtime type's constructor stands in for the base only when it reads the same wire members.
+    private bool CoversDeclaredBase(Type declaredType, ConstructorReplayDecision decision) =>
+        _shape!.Constructor is not null &&
+        !_shape.BindsByPosition &&
+        (!_shape.RequiresFormatter || _shape.LastMemberOwner.IsAssignableFrom(declaredType)) &&
+        !(decision.AllowsPrivate && _shape.HasPrivateState);
 
     /// <summary>Returns false when the value is valid but still has to be written by the caller.</summary>
     internal bool TrySerializeInferred<T>(
