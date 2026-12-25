@@ -26,6 +26,10 @@ internal static class ExampleWorkflowProbe
         WriteCase(mixed);
         WriteCase(miss);
         WriteCase(hit);
+        Console.WriteLine("allocated per event             native hook     compiled  interpreted");
+        WriteAllocations(mixed, iterations);
+        WriteAllocations(miss, iterations);
+        WriteAllocations(hit, iterations);
         Console.WriteLine($"compiled recent modes: {mixed.Compiled.ObservationSummary}");
         Console.WriteLine($"interpreted recent modes: {mixed.Interpreted.ObservationSummary}");
     }
@@ -39,20 +43,28 @@ internal static class ExampleWorkflowProbe
     {
         _ = RunHandwritten(primary, secondary, warmup);
         var handwrittenMs = Time(() => RunHandwritten(primary, secondary, iterations));
-        var nativeHookMs = await TimeNativeHookDispatchAsync(primary, secondary, warmup, iterations);
+        var nativeHook = await TimeNativeHookDispatchAsync(primary, secondary, warmup, iterations);
         var compiledRun = await TimeKernelDispatchAsync(primary, secondary, warmup, iterations, ExecutionMode.Compiled);
         var interpretedRun = await TimeKernelDispatchAsync(primary, secondary, warmup, iterations, ExecutionMode.Interpreted);
-        return new WorkflowCaseSummary(name, handwrittenMs, nativeHookMs, compiledRun, interpretedRun);
+        return new WorkflowCaseSummary(name, handwrittenMs, nativeHook, compiledRun, interpretedRun);
     }
 
     private static void WriteCase(WorkflowCaseSummary summary)
     {
         var handwrittenMs = summary.HandwrittenMilliseconds;
-        var nativeHookMs = summary.NativeHookMilliseconds;
+        var nativeHookMs = summary.NativeHook.Milliseconds;
         var compiledMs = summary.Compiled.Milliseconds;
         var interpretedMs = summary.Interpreted.Milliseconds;
         Console.WriteLine(
             $"{summary.Name,-20} {handwrittenMs,9:N1} ms {nativeHookMs,11:N1} ms {nativeHookMs / handwrittenMs,6:N1} {compiledMs,9:N1} ms {compiledMs / handwrittenMs,5:N1} {interpretedMs,12:N1} ms {interpretedMs / handwrittenMs,6:N1}");
+    }
+
+    private static void WriteAllocations(WorkflowCaseSummary summary, int iterations)
+    {
+        var native = summary.NativeHook.AllocatedBytes / (double)iterations;
+        var compiled = summary.Compiled.AllocatedBytes / (double)iterations;
+        var interpreted = summary.Interpreted.AllocatedBytes / (double)iterations;
+        Console.WriteLine($"{summary.Name,-28} {native,12:N1} B {compiled,10:N1} B {interpreted,10:N1} B");
     }
 
     private static int RunHandwritten(DamageEvent primary, DamageEvent? secondary, int iterations)
@@ -70,13 +82,13 @@ internal static class ExampleWorkflowProbe
         return messages.Count;
     }
 
-    private static async Task<double> TimeNativeHookDispatchAsync(
+    private static async Task<TimedRun> TimeNativeHookDispatchAsync(
         DamageEvent primary,
         DamageEvent? secondary,
         int warmup,
         int iterations)
     {
-        var messages = new InMemoryPluginMessageSink();
+        var messages = new InMemoryPluginMessageSink(maxMessages: warmup + iterations);
         using var server = DotBoxD.Plugins.PluginServer.Create(messages);
         server.Hooks.On(DamageEventAdapter.Instance)
             .Where((e, _) => e.DamageType == "fire")
@@ -94,7 +106,7 @@ internal static class ExampleWorkflowProbe
         int iterations,
         ExecutionMode mode)
     {
-        var messages = new InMemoryPluginMessageSink();
+        var messages = new InMemoryPluginMessageSink(maxMessages: warmup + iterations);
         using var server = DotBoxD.Plugins.PluginServer.Create(
             messages,
             defaultPolicy: MessageWritePolicy(),
@@ -103,8 +115,8 @@ internal static class ExampleWorkflowProbe
         server.Hooks.On(DamageEventAdapter.Instance).Use(kernel);
 
         await PublishLoopAsync(server, primary, secondary, warmup);
-        var milliseconds = await TimeAsync(() => PublishLoopAsync(server, primary, secondary, iterations));
-        return new KernelRunSummary(messages.Messages.Count, milliseconds, SummarizeObservations(kernel.ExecutionObservations));
+        var run = await TimeAsync(() => PublishLoopAsync(server, primary, secondary, iterations));
+        return new KernelRunSummary(messages.Messages.Count, run.Milliseconds, run.AllocatedBytes, SummarizeObservations(kernel.ExecutionObservations));
     }
 
     private static async Task PublishLoopAsync(
@@ -154,12 +166,14 @@ internal static class ExampleWorkflowProbe
         return sw.Elapsed.TotalMilliseconds;
     }
 
-    private static async Task<double> TimeAsync(Func<Task> action)
+    private static async Task<TimedRun> TimeAsync(Func<Task> action)
     {
+        // Process-wide, because a dispatch may continue on another thread.
+        var before = GC.GetTotalAllocatedBytes(precise: true);
         var sw = Stopwatch.StartNew();
         await action();
         sw.Stop();
-        return sw.Elapsed.TotalMilliseconds;
+        return new TimedRun(sw.Elapsed.TotalMilliseconds, GC.GetTotalAllocatedBytes(precise: true) - before);
     }
 
     internal static string FireDamagePackageJson()
@@ -235,15 +249,21 @@ internal static class ExampleWorkflowProbe
 
     internal sealed record DamageEvent(string DamageType, int Amount, string TargetId);
 
-    private readonly record struct KernelRunSummary(int Messages, double Milliseconds, string ObservationSummary)
+    private readonly record struct KernelRunSummary(
+        int Messages,
+        double Milliseconds,
+        long AllocatedBytes,
+        string ObservationSummary)
     {
-        public static KernelRunSummary Empty { get; } = new(0, 0, "");
+        public static KernelRunSummary Empty { get; } = new(0, 0, 0, "");
     }
+
+    private readonly record struct TimedRun(double Milliseconds, long AllocatedBytes);
 
     private readonly record struct WorkflowCaseSummary(
         string Name,
         double HandwrittenMilliseconds,
-        double NativeHookMilliseconds,
+        TimedRun NativeHook,
         KernelRunSummary Compiled,
         KernelRunSummary Interpreted);
 

@@ -132,22 +132,21 @@ internal static class PluginEventAdapterValueValidator
 
     private static void RequireType(SandboxValue value, Parameter parameter, int index)
     {
-        var message =
-            "Plugin event adapter output for parameter '" +
-            parameter.Name +
-            "' at index " +
-            index.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-            " does not match adapter parameter type '" +
-            parameter.Type +
-            "'.";
-
         try
         {
-            SandboxValueValidator.RequireType(value, parameter.Type, SandboxErrorCode.InvalidInput, message);
+            // Every value of every event passes here, so the full message is built only once a value is rejected.
+            SandboxValueValidator.RequireType(value, parameter.Type, SandboxErrorCode.InvalidInput, "type mismatch");
         }
         catch (SandboxRuntimeException)
         {
-            throw CreateException(message);
+            throw CreateException(
+                "Plugin event adapter output for parameter '" +
+                parameter.Name +
+                "' at index " +
+                index.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                " does not match adapter parameter type '" +
+                parameter.Type +
+                "'.");
         }
     }
 

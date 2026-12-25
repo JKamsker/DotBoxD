@@ -26,6 +26,7 @@ internal static class CompiledBindingFastPathProbe
         _ = MeasureOneArgumentFastPath(Warmup, logMessage);
         _ = MeasureTwoArgumentArrayBacked(Warmup, target, message);
         _ = MeasureTwoArgumentFastPath(Warmup, target, message);
+        _ = MeasureTwoArgumentFastPath(Warmup, target, message, new InMemoryAuditSink());
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -35,6 +36,7 @@ internal static class CompiledBindingFastPathProbe
         var oneArgFastPath = MeasureOneArgumentFastPath(Iterations, logMessage);
         var twoArgArrayBacked = MeasureTwoArgumentArrayBacked(Iterations, target, message);
         var twoArgFastPath = MeasureTwoArgumentFastPath(Iterations, target, message);
+        var audited = MeasureTwoArgumentFastPath(Iterations, target, message, new InMemoryAuditSink());
 
         Console.WriteLine("case                         iterations   elapsed       allocated      messages       audit");
         Write("array-backed CallBinding1", oneArgArrayBacked);
@@ -45,6 +47,9 @@ internal static class CompiledBindingFastPathProbe
         Write("CallBinding2 fast path", twoArgFastPath);
         Console.WriteLine(
             $"saved per two-arg call: {(twoArgArrayBacked.AllocatedBytes - twoArgFastPath.AllocatedBytes) / (double)Iterations:N1} B");
+        // The sink a real run uses: it retains every event, so this includes the growth of its event list.
+        Write("CallBinding2 in-memory", audited);
+        Console.WriteLine($"audited host.message.send: {audited.AllocatedBytes / (double)Iterations:N1} B/call");
     }
 
     private static RunSummary MeasureOneArgumentArrayBacked(
@@ -120,9 +125,10 @@ internal static class CompiledBindingFastPathProbe
     private static RunSummary MeasureTwoArgumentFastPath(
         int iterations,
         SandboxValue target,
-        SandboxValue message)
+        SandboxValue message,
+        IAuditSink? audit = null)
     {
-        var run = BindingRun.Create();
+        var run = BindingRun.Create(audit);
         var before = GC.GetAllocatedBytesForCurrentThread();
         var sw = Stopwatch.StartNew();
         for (var i = 0; i < iterations; i++)
@@ -164,7 +170,7 @@ internal static class CompiledBindingFastPathProbe
 
     private sealed class BindingRun
     {
-        private BindingRun(SandboxContext context, CountingMessageSink messages, CountingAuditSink audit)
+        private BindingRun(SandboxContext context, CountingMessageSink messages, IAuditSink audit)
         {
             Context = context;
             Messages = messages;
@@ -173,9 +179,9 @@ internal static class CompiledBindingFastPathProbe
 
         public SandboxContext Context { get; }
         public CountingMessageSink Messages { get; }
-        public CountingAuditSink Audit { get; }
+        public IAuditSink Audit { get; }
 
-        public static BindingRun Create()
+        public static BindingRun Create(IAuditSink? audit = null)
         {
             var messages = new CountingMessageSink();
             var descriptor = PluginMessageBindings.CreateSend(messages) with
@@ -187,7 +193,7 @@ internal static class CompiledBindingFastPathProbe
                 .Add(SafeLogBindings.Info)
                 .Build();
             var policy = Policy();
-            var audit = new CountingAuditSink();
+            audit ??= new CountingAuditSink();
             var context = new SandboxContext(
                 SandboxRunId.New(),
                 policy,

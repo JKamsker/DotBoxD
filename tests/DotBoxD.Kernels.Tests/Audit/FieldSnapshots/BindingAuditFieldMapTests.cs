@@ -22,6 +22,23 @@ public sealed class BindingAuditFieldMapTests
         Assert.Equal(dictionary.Count, map.Count);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1_234)]
+    public void Plugin_message_map_reads_like_the_dictionary_it_replaced(int messageLength)
+    {
+        var map = BindingAuditFields.CreateForPluginMessage(
+            StartedAt, "module", "policy", deterministic: true, messageLength);
+        var dictionary = BindingAuditFields.CreateMutable(
+            "plugin-message", StartedAt, "module", "policy", deterministic: true, extraCapacity: 1);
+        dictionary["messageLength"] = messageLength.ToString(CultureInfo.InvariantCulture);
+
+        Assert.Equal(dictionary, map);
+        Assert.Equal(dictionary.Count, map.Count);
+        Assert.Equal(dictionary["messageLength"], map["messageLength"]);
+        Assert.False(BindingAuditFields.Create("kind", StartedAt).ContainsKey("messageLength"));
+    }
+
     [Fact]
     public void Map_skips_absent_optional_fields()
     {
