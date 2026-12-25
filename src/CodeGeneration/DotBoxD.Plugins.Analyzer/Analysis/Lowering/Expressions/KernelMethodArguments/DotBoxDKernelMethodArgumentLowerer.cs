@@ -20,7 +20,7 @@ internal static class DotBoxDKernelMethodArgumentLowerer
         var fieldSources = new string[fields.Count];
         for (var i = 0; i < fields.Count; i++)
         {
-            if (!TryGetWholeEventFieldSource(recordType, fields[i], context, out fieldSources[i]))
+            if (!TryGetWholeEventFieldSource(fields[i], context, out fieldSources[i]))
             {
                 return null;
             }
@@ -70,7 +70,6 @@ internal static class DotBoxDKernelMethodArgumentLowerer
     }
 
     private static bool TryGetWholeEventFieldSource(
-        INamedTypeSymbol recordType,
         RecordMember field,
         DotBoxDExpressionLoweringContext context,
         out string source)
@@ -84,7 +83,6 @@ internal static class DotBoxDKernelMethodArgumentLowerer
             return false;
         }
 
-        CollectPropertyCapability(recordType, field.Name, context);
         source = EventPropertySource(field.Name);
         return true;
     }
@@ -106,23 +104,4 @@ internal static class DotBoxDKernelMethodArgumentLowerer
     private static string EventPropertySource(string propertyName)
         => $"{DotBoxDGenerationNames.Helpers.Var}(" +
            $"{LiteralReader.StringLiteral(DotBoxDExpressionModelFactory.EventVariable(propertyName))})";
-
-    private static void CollectPropertyCapability(
-        INamedTypeSymbol recordType,
-        string propertyName,
-        DotBoxDExpressionLoweringContext context)
-    {
-        if (context.Capabilities is null)
-        {
-            return;
-        }
-
-        foreach (var property in recordType.GetMembers(propertyName).OfType<IPropertySymbol>())
-        {
-            if (PluginSymbolReader.Capability(property, context.SemanticModel.Compilation) is { } capability)
-            {
-                context.Capabilities.Add(capability);
-            }
-        }
-    }
 }

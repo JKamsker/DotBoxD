@@ -119,28 +119,35 @@ internal static class PluginEventCapabilityValidator
     }
 
     internal static IEnumerable<PropertyInfo> ReadablePropertiesInHierarchy(Type eventType)
-        => Hierarchy(eventType)
-            .SelectMany(static type => type.GetProperties(
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
-            .Where(static property =>
-                property.GetMethod?.IsPublic == true && property.GetIndexParameters().Length == 0);
+        => eventType.IsInterface ? InterfaceProperties(eventType) : ClassProperties(eventType);
 
-    private static IEnumerable<Type> Hierarchy(Type eventType)
+    private static IEnumerable<PropertyInfo> ClassProperties(Type eventType)
     {
         for (var current = eventType; current is not null && current != typeof(object); current = current.BaseType)
         {
-            yield return current;
-        }
-
-        if (eventType.IsInterface)
-        {
-            // An interface has no base type; the properties it inherits are on its base interfaces.
-            foreach (var inherited in eventType.GetInterfaces())
+            foreach (var property in ReadableProperties(current))
             {
-                yield return inherited;
+                yield return property;
             }
         }
     }
+
+    // An interface has no base type; the properties it inherits are on its base interfaces. One that a more derived
+    // interface redeclares is hidden, and its gate with it: the redeclared property is a different one.
+    private static IEnumerable<PropertyInfo> InterfaceProperties(Type eventType)
+    {
+        var properties = eventType.GetInterfaces().Prepend(eventType).SelectMany(ReadableProperties).ToArray();
+        return properties.Where(property => !properties.Any(other =>
+            other.DeclaringType != property.DeclaringType &&
+            string.Equals(other.Name, property.Name, StringComparison.Ordinal) &&
+            property.DeclaringType!.IsAssignableFrom(other.DeclaringType)));
+    }
+
+    private static IEnumerable<PropertyInfo> ReadableProperties(Type declaring)
+        => declaring
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Where(static property =>
+                property.GetMethod?.IsPublic == true && property.GetIndexParameters().Length == 0);
 
     private static class EmptyCapabilities
     {

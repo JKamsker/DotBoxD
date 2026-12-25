@@ -24,7 +24,10 @@ public sealed class LiveSettingAttribute : Attribute;
 /// member (<c>e.Monster.Name</c>) needs only the capabilities on that path. Using the record, list or map as a
 /// value (copying, returning, comparing, or passing it on) needs every capability inside it. An override of a gated
 /// property keeps the gate unless it declares its own. A gate on an interface property does not apply to the class
-/// that implements it.
+/// that implements it. Both are stricter when a custom event adapter changes the shape of the record: every gate
+/// found on its type, base types and interfaces then counts.
+/// Start the id with <c>event.read.</c>. The host accepts another id only if a host binding that the kernel calls
+/// requires the same one.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class CapabilityAttribute : Attribute

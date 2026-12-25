@@ -155,7 +155,7 @@ public static class PluginDiagnosticCodes
         new("DBXK044", PluginDiagnosticPhase.PreparedPackageValidation, PluginDiagnosticAudience.PluginAuthor,
             "The manifest required capabilities do not match the verified entrypoint capabilities.",
             "The requiredCapabilities list was stripped, stale, duplicated, or self-asserted capabilities not present in the verified plan.",
-            "Regenerate the package so requiredCapabilities is derived from the verified kernel source."),
+            "Regenerate the package so requiredCapabilities is derived from the verified kernel source. If the message says that an assembly cannot be loaded, the host operator has to deploy it or change the event adapter."),
         new("DBXK045", PluginDiagnosticPhase.PackageValidation, PluginDiagnosticAudience.PluginAuthor,
             "A required plugin package collection contains a null entry or missing collection.",
             "The manifest requiredCapabilities list, module capabilityRequests, or module functions collection was constructed with null data.",

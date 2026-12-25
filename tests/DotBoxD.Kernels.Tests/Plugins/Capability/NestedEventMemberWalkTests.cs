@@ -87,6 +87,20 @@ public sealed class NestedEventMemberWalkTests
         Assert.Equal([Health], gated.Capabilities);
     }
 
+    [Fact]
+    public void Reshaped_class_is_gated_by_the_interface_it_implements()
+        => Assert.Equal([Health], GatedParameters<GoblinEvent>("e_Goblin")["e_Goblin"].Capabilities);
+
+    [Fact]
+    public void Event_interface_property_that_is_redeclared_drops_the_gates_of_the_hidden_one()
+    {
+        Assert.Equal([Health], GatedParameters<IInheritingEvent>("e_Subject")["e_Subject"].Capabilities);
+        Assert.Empty(GatedParameters<IRedeclaringEvent>("e_Subject"));
+    }
+
+    private static IReadOnlyDictionary<string, GatedEventParameter> GatedParameters<TEvent>(string parameter)
+        => PluginEventMemberCapabilities.GatedParameters(typeof(TEvent), [new Parameter(parameter, NameAndHealth)]);
+
     private static void AssertHealthIsGated<TEvent>(string parameter)
     {
         var gated = PluginEventMemberCapabilities.GatedParameters(
@@ -147,4 +161,28 @@ public sealed class NestedEventMemberWalkTests
     }
 
     private sealed record FieldEvent(Holder Holder);
+
+    private interface ILiving
+    {
+        [Capability(NestedEventMemberWalkTests.Health)]
+        int Health { get; }
+    }
+
+    private sealed record Goblin(int Health) : ILiving;
+
+    private sealed record GoblinEvent(Goblin Goblin);
+
+    private sealed record Open(string Name, int Level);
+
+    private interface IBaseEvent
+    {
+        Creature Subject { get; }
+    }
+
+    private interface IInheritingEvent : IBaseEvent;
+
+    private interface IRedeclaringEvent : IBaseEvent
+    {
+        new Open Subject { get; }
+    }
 }

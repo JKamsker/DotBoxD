@@ -141,7 +141,10 @@ The host does not trust the declared set. Before the first dispatch it checks ag
   parameter that contains no record is the adapter's own projection and is not checked for nested members.
 
 An override of a gated property keeps the gate unless it declares its own. A gate on an interface property does not
-apply to the class that implements it, so put the attribute on the class or record.
+apply to the class that implements it, so put the attribute on the class or record. The custom event adapters above
+are the exception to both. If the event type is an interface, the gates of the properties it inherits apply, unless
+it redeclares the property. If two base interfaces declare the same property with different gates, only one of them
+counts, so redeclare it with the gate you want.
 
 Use ids that start with `event.read.` on event members. The host accepts another id only if a host binding that the
 kernel calls requires the same capability. Otherwise it rejects the manifest entry as `extra`.
