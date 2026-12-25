@@ -122,7 +122,13 @@ internal static class EventMemberCapabilities
 
     /// <summary>Adds the capability of every gated member reachable from a value of <paramref name="type"/>.</summary>
     private static void AddAll(ITypeSymbol type, Compilation compilation, ICollection<string> capabilities)
-        => AddAll(type, compilation, capabilities, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+    {
+        // A type that cannot cross never reaches the kernel, and may nest ever larger versions of itself.
+        if (SandboxTypeSourceEmitter.TryEmit(type) is not null)
+        {
+            AddAll(type, compilation, capabilities, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+        }
+    }
 
     private static void AddAll(
         ITypeSymbol type,

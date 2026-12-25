@@ -1,4 +1,5 @@
 using System.Reflection;
+using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Plugins.Runtime;
 using DotBoxD.Plugins.Runtime.Input;
@@ -47,6 +48,45 @@ public sealed class NestedEventMemberWalkTests
         Assert.Equal([Health, "event.read.model"], gated.Capabilities.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public void Ignored_member_is_not_inspected_for_a_marshalled_shape()
+        => Assert.Empty(GatedParametersOfMobEvent(
+            """
+            public string Name { get; set; }
+            public int Health { get; set; }
+            [System.Text.Json.Serialization.JsonIgnore] public Model Model { get; set; }
+            """,
+            "public class Model { [Note, DotBoxD.Abstractions.Capability(\"x\")] public int Size { get; set; } }"));
+
+    [Fact]
+    public void Attribute_of_a_missing_assembly_is_harmless_where_no_gate_can_be_declared()
+        => Assert.Empty(GatedParametersOfMobEvent("[Note] public int Health { get; set; }"));
+
+    [Theory]
+    [InlineData("[Note, DotBoxD.Abstractions.Capability(\"x\")] public int Health { get; set; }", "'Mob.Health'")]
+    [InlineData("[DotBoxD.Abstractions.Capability(\"x\")] public new int Skin { get; set; }", "'Mob'")]
+    public void Gate_that_a_missing_assembly_hides_is_rejected(string member, string source)
+    {
+        var exception = Assert.Throws<SandboxValidationException>(() => GatedParametersOfMobEvent(
+            member,
+            "public class MobBase { public Mesh Skin { get; set; } }",
+            "MobBase"));
+
+        var diagnostic = Assert.Single(exception.Diagnostics);
+        Assert.Equal("DBXK044", diagnostic.Code);
+        Assert.Contains(source, diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Assembly_named_like_the_framework_is_still_checked()
+    {
+        var gated = Assert.Single(GatedParametersOfMobEvent(
+            "[DotBoxD.Abstractions.Capability(\"event.read.creature.health\")] public int Health { get; set; }",
+            assembly: "System.Game")).Value;
+
+        Assert.Equal([Health], gated.Capabilities);
+    }
+
     private static void AssertHealthIsGated<TEvent>(string parameter)
     {
         var gated = PluginEventMemberCapabilities.GatedParameters(
@@ -57,14 +97,22 @@ public sealed class NestedEventMemberWalkTests
         Assert.Equal([Health], gated[parameter].Capabilities);
     }
 
-    private static IReadOnlyDictionary<string, GatedEventParameter> GatedParametersOfMobEvent(string mobMembers)
+    private static IReadOnlyDictionary<string, GatedEventParameter> GatedParametersOfMobEvent(
+        string mobMembers,
+        string otherTypes = "",
+        string mobBase = "object",
+        string assembly = "Mobs")
     {
         var suffix = Guid.NewGuid().ToString("N");
         // Only the second assembly is loaded, as on a host that does not deploy an optional dependency.
-        var engine = Compile("OptionalEngine" + suffix, "public class Mesh { }");
+        var engine = Compile("OptionalEngine" + suffix, "public class Mesh { } public class NoteAttribute : System.Attribute { }");
         var mobs = Compile(
-            "Mobs" + suffix,
-            $$"""public class Mob { {{mobMembers}} } public class MobEvent { public Mob Mob { get; set; } }""",
+            assembly + suffix,
+            $$"""
+            public class Mob : {{mobBase}} { {{mobMembers}} }
+            public class MobEvent { public Mob Mob { get; set; } }
+            {{otherTypes}}
+            """,
             MetadataReference.CreateFromImage(engine));
         var eventType = Assembly.Load(mobs).GetType("MobEvent", throwOnError: true)!;
         return PluginEventMemberCapabilities.GatedParameters(eventType, [new Parameter("e_Mob", NameAndHealth)]);

@@ -38,18 +38,14 @@ internal static class PluginEventMemberCapabilities
             }
 
             var capabilities = new HashSet<string>(StringComparer.Ordinal);
-            UnmarshalledMemberCapabilities.AddAll(property.PropertyType, capabilities);
-            if (capabilities.Count == 0)
-            {
-                // Most events have no gate, and a custom adapter's type may be one the marshaller cannot handle.
-                continue;
-            }
-
             var hasMemberIndexes = MarshalsAs(property.PropertyType, parameter.Type);
             if (hasMemberIndexes)
             {
-                capabilities.Clear();
                 AddAll(property.PropertyType, capabilities);
+            }
+            else
+            {
+                UnmarshalledMemberCapabilities.AddAll(property.PropertyType, capabilities);
             }
 
             if (capabilities.Count > 0)
@@ -120,12 +116,11 @@ internal static class PluginEventMemberCapabilities
         {
             return KernelRpcMarshaller.SandboxTypeOf(type) == parameterType;
         }
-        catch (Exception exception) when (exception is
-            NotSupportedException or InvalidOperationException or InvalidProgramException or ArgumentException ||
-            UnmarshalledMemberCapabilities.IsLoadFailure(exception))
+        catch (Exception)
         {
-            // The marshaller compiles a getter per member, which fails in several ways for a type that only a custom
-            // adapter can project (a ref return, a pointer, a span, a type in an assembly that is not deployed).
+            // Not only the marshaller's own NotSupportedException: it reads attributes and compiles a getter per
+            // member, which fails in many ways for a type that only a custom adapter can project (a ref return, a
+            // span, a type in an assembly that is not deployed). That type is then checked member by member.
             return false;
         }
     }

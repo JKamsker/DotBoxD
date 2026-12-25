@@ -182,6 +182,33 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         await ShouldHandleGuarded(package);
     }
 
+    [Fact]
+    public void Ignored_member_that_nests_ever_larger_types_is_reported_without_a_stack_overflow()
+        => Assert.Contains(
+            ChainGeneratorDiagnostics(HostPrelude + """
+
+                public sealed class Loop<T>
+                {
+                    public int Value { get; set; }
+                    public Loop<Loop<T>> Next { get; set; }
+                }
+
+                public sealed class Holder
+                {
+                    public string Name { get; set; }
+                    [System.Text.Json.Serialization.JsonIgnore] public Loop<int> Loop { get; set; }
+                }
+
+                public sealed record LoopEvent(string Zone, Holder Holder);
+
+                public static class LoopUsage
+                {
+                    public static void Configure(RemoteHookRegistry hooks)
+                        => hooks.On<LoopEvent>().Select(e => { var l = e.Holder.Loop; return l.Value; }).RunLocal((v, ctx) => { });
+                }
+                """),
+            d => string.Equals(d.Id, "DBXK111", StringComparison.Ordinal));
+
     private static PluginPackage LowerGuardedChain(string chain)
         => LowerToPackage(HostPrelude + $$"""
 
