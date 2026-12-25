@@ -263,6 +263,8 @@ function AssertPackageEntryAllowlist($zip, [string] $id, [string] $readme, [stri
         [void] $allowedExact.Add("analyzers/dotnet/cs/$id.xml")
         if ($id -eq "DotBoxD.UI.Razor") {
             [void] $allowedExact.Add("buildTransitive/DotBoxD.UI.Razor.props")
+        } else {
+            [void] $allowedExact.Add("buildTransitive/DotBoxD.Plugins.Analyzer.targets")
         }
     } else {
         [void] $allowedExact.Add("lib/$tfm/$id.dll")
@@ -543,6 +545,8 @@ foreach ($package in $packages) {
             AssertZipEntry $zip "analyzers/dotnet/cs/$id.xml" $package.Name
             if ($id -eq "DotBoxD.UI.Razor") {
                 AssertZipEntry $zip "buildTransitive/DotBoxD.UI.Razor.props" $package.Name
+            } else {
+                AssertZipEntry $zip "buildTransitive/DotBoxD.Plugins.Analyzer.targets" $package.Name
             }
             AssertNoZipEntryPrefix $zip "lib/" $package.Name
         } else {
