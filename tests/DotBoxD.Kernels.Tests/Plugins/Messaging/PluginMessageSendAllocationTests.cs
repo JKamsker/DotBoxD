@@ -20,7 +20,8 @@ public sealed class PluginMessageSendAllocationTests(ITestOutputHelper output)
 
         var perSend = minimum / (double)Sends;
         output.WriteLine($"audited host.message.send: {perSend} B/send");
-        Assert.InRange(perSend, 1, 600);
+        // 394 B when written; an AsyncLocal audit flow or a copied event would each add more than this leaves.
+        Assert.InRange(perSend, 1, 440);
     }
 
     // Includes the arguments, the retained event and the growth of the in-memory sink's list.

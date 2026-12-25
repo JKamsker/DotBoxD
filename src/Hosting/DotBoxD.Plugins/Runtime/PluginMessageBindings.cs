@@ -85,8 +85,20 @@ public static class PluginMessageBindings
             : "[redacted]";
     }
 
-    private static void WriteAudit(SandboxContext context, IAuditSink audit, string targetId, string message)
+    private static SandboxValue CompleteSend(
+        SandboxContext context,
+        IAuditSink audit,
+        string targetId,
+        string message,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Redacting kernel-controlled text can take a while, so it runs before the deadline check: a dispatcher
+        // relies on nothing but the append following that check (see IExplicitAuditBindingInvoker).
+        var resourceId = $"target:{SanitizeResourceTargetId(targetId)}";
+        var auditMessage = AuditTextSanitizer.SanitizeAndRedact(message);
+        context.Checkpoint();
+
         var timestamp = DateTimeOffset.UtcNow;
         var fields = BindingAuditFields.CreateForPluginMessage(
             timestamp,
@@ -103,9 +115,10 @@ public static class PluginMessageBindings
             BindingId: SendBindingId,
             CapabilityId: CapabilityId,
             Effect: SandboxEffect.HostStateWrite,
-            ResourceId: $"target:{SanitizeResourceTargetId(targetId)}",
-            Message: AuditTextSanitizer.SanitizeAndRedact(message),
+            ResourceId: resourceId,
+            Message: auditMessage,
             Fields: fields));
+        return SandboxValue.Unit;
     }
 
     // Takes the call's audit sink explicitly (see IExplicitAuditBindingInvoker), so the runtime need not flow the
@@ -184,10 +197,7 @@ public static class PluginMessageBindings
             }
 
             send.GetAwaiter().GetResult();
-            cancellationToken.ThrowIfCancellationRequested();
-            context.Checkpoint();
-            WriteAudit(context, audit, targetId, message);
-            return ValueTask.FromResult(SandboxValue.Unit);
+            return ValueTask.FromResult(CompleteSend(context, audit, targetId, message, cancellationToken));
         }
 
         private static async ValueTask<SandboxValue> AwaitSendAsync(
@@ -199,10 +209,7 @@ public static class PluginMessageBindings
             CancellationToken cancellationToken)
         {
             await send.ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            context.Checkpoint();
-            WriteAudit(context, audit, targetId, message);
-            return SandboxValue.Unit;
+            return CompleteSend(context, audit, targetId, message, cancellationToken);
         }
     }
 }

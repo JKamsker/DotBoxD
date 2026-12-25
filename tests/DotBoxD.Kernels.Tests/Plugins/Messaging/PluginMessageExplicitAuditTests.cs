@@ -55,6 +55,23 @@ public sealed class PluginMessageExplicitAuditTests
         Assert.Equal(SandboxErrorCode.Timeout, fallback.ErrorCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Send_that_outlasts_the_deadline_times_out_without_a_success_audit(bool completeAsynchronously)
+    {
+        // The call gets no token, so only the deadline check itself can fail it, not the wall-time timer.
+        var (context, descriptor, audit) = Create(
+            new SlowSink(completeAsynchronously), wallTime: TimeSpan.FromMilliseconds(500));
+        using var invocation = context.BeginBindingAuditInvocation(descriptor, flowsAmbiently: false);
+
+        var error = await Assert.ThrowsAsync<SandboxRuntimeException>(
+            async () => await Send(descriptor, context, invocation));
+
+        Assert.Equal(SandboxErrorCode.Timeout, error.Error.Code);
+        Assert.Empty(audit.Events);
+    }
+
     [Fact]
     public void Custom_audit_sink_receives_every_send()
     {
@@ -77,14 +94,15 @@ public sealed class PluginMessageExplicitAuditTests
 
     internal static (SandboxContext Context, BindingDescriptor Descriptor, InMemoryAuditSink Audit) Create(
         IPluginMessageSink messages,
-        IAuditSink? customAudit = null)
+        IAuditSink? customAudit = null,
+        TimeSpan? wallTime = null)
     {
         var descriptor = PluginMessageBindings.CreateSend(messages) with { CostModel = BindingCostModel.Fixed(5) };
         var policy = SandboxPolicyBuilder.Create()
             .GrantHostMessageWrite()
             .WithFuel(long.MaxValue)
             .WithMaxHostCalls(int.MaxValue)
-            .WithWallTime(TimeSpan.FromMinutes(5))
+            .WithWallTime(wallTime ?? TimeSpan.FromMinutes(5))
             .Build();
         var audit = new InMemoryAuditSink();
         var context = new SandboxContext(
@@ -116,6 +134,22 @@ public sealed class PluginMessageExplicitAuditTests
 
         public ValueTask SendAsync(string targetId, string message, CancellationToken cancellationToken = default)
             => new(Release.Task);
+    }
+
+    private sealed class SlowSink(bool completeAsynchronously) : IPluginMessageSink
+    {
+        private static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(700);
+
+        public ValueTask SendAsync(string targetId, string message, CancellationToken cancellationToken = default)
+        {
+            if (completeAsynchronously)
+            {
+                return new ValueTask(Task.Delay(Duration, CancellationToken.None));
+            }
+
+            Thread.Sleep(Duration);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class ForwardingAuditSink : IAuditSink

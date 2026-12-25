@@ -3568,7 +3568,8 @@ process pairs; allocation is the same in every pair up to a few bytes per event,
 
 `host.message.send` built a field dictionary that `SandboxAuditEvent` copied again, and flowed its audit invocation
 through an AsyncLocal. It now uses the immutable `BindingAuditFieldMap` (which gained `messageLength`) and takes the
-call's audit sink explicitly, as host-service bindings do since #1639. `--probe-compiled-binding-fast-path` gained a
+call's audit sink explicitly, as host-service bindings do since #1639. As those do, it now checks the run's deadline
+before it writes the success audit, so a send that outlasts the deadline records only the timeout failure. `--probe-compiled-binding-fast-path` gained a
 lane with the real `InMemoryAuditSink`; it retains every event, so its figures include the growth of the event list.
 
 ```text
