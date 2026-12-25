@@ -68,8 +68,15 @@ internal sealed partial class RpcPeerOutboundInvoker
         RpcResponse response,
         ref bool excused)
     {
-        if (response.Stream is not { } handle || !completion.RegistersStreamingResponse)
+        if (response.Stream is not { } handle)
         {
+            return null;
+        }
+
+        if (!completion.RegistersStreamingResponse)
+        {
+            // The call fails: it expected no stream. Without this the remote would keep it open for the connection.
+            _streams.RefuseInbound(handle);
             return null;
         }
 

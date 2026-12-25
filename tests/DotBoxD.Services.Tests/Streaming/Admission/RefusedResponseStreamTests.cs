@@ -53,6 +53,27 @@ public sealed class RefusedResponseStreamTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stream_answering_a_non_streaming_call_ends_on_the_remote(bool valueTask)
+    {
+        var (clientPipe, serverPipe) = InMemoryPipe.CreateConnectionPair();
+        var dispatcher = new StreamingDispatcher();
+        await using var server = RpcPeer.Over(serverPipe, new MessagePackRpcSerializer()).Provide(dispatcher).Start();
+        await using var client = RpcPeer.Over(clientPipe, new MessagePackRpcSerializer()).Start();
+
+        for (var i = 0; i < Refused; i++)
+        {
+            var call = valueTask
+                ? client.InvokeValueAsync<int, int>("Svc", "Run", 1).AsTask()
+                : client.InvokeAsync<int, int>("Svc", "Run", 1);
+            await Assert.ThrowsAsync<ServiceProtocolException>(() => call.WaitAsync(TestTimeout));
+        }
+
+        await dispatcher.RefusedEnded.WaitAsync(TestTimeout);
+    }
+
     private sealed class StreamingDispatcher : IServiceDispatcher
     {
         private readonly TaskCompletionSource _refusedEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
