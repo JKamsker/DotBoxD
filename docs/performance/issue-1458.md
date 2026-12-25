@@ -44,8 +44,8 @@ Two costs moved the other way:
 
 - Live subscriptions with distinct keys retain 2 to 6% more memory (64.7 to 67.3 MB at 50,000). The other
   layouts retain at most 3% more.
-- Removing 10 subscriptions allocates about twice as much in the 31-shape, broad and mixed layouts (for
-  example 976 to 2,216 B for broad), and removing 100 allocates 15% more in the mixed one.
+- Removing up to a few dozen subscriptions allocates about twice as much in the 31-shape, broad and mixed
+  layouts (for example 976 to 2,216 B for 10 broad ones), and removing 100 allocates 15% more in the mixed one.
 
 The full output covers every layout from 10 to 50,000 subscriptions [before](issue-1458/churn-before.txt)
 and [after](issue-1458/churn-after.txt). The before file comes from the same probe with an older header line.
@@ -107,7 +107,7 @@ The first four were rejected by analysis, without a prototype. The last two were
   stays reachable until compaction, and disposed handles must release their callbacks.
 - **Chunked lists with a flat chunk directory.** Copying the directory keeps the quadratic curve with a
   smaller constant.
-- **Five hash bits per level.** Measured: a varied miss among 50,000 keys took about 215 ns, against 170 to
+- **Five hash bits per level.** In separate runs whose output is not included, a varied miss among 50,000 keys took about 215 ns, against 170 to
   185 ns on `main`. Six bits need one level fewer and took 160 to 166 ns, for 8 to 34% more allocation per
   distinct-key change.
 - **Unmerged sparse leaves.** A review measured a broad list thinned to one entry per leaf at about 20% slower
