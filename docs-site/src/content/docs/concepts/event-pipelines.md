@@ -33,7 +33,8 @@ only the match crosses
 - **Safe to accept from untrusted authors.** `Where`/`Select` are not plugin code running on the server -
   they lower to the same validated, fuel-metered, capability-gated [kernel IR](/concepts/kernels/) that event
   kernels run under; only a `*Local` terminal is trusted native C#, and it runs in *your* plugin process. A
-  pure event-field chain needs no capability grant; when a chain reads gated host services the analyzer
+  pure event-field chain needs no capability grant unless the host marks a field `[Capability]`; when a chain
+  reads gated fields or host services the analyzer
   *derives* the required capabilities from the IR (the plugin can't self-grant), and install is fail-closed
   if the manifest asks for more than the host policy allows ([sandbox caveats](/security/sandbox-caveats/)).
 - **Interest gets indexed for free.** When a `.Where` leaf compares an `[EventIndexKey]` property to a

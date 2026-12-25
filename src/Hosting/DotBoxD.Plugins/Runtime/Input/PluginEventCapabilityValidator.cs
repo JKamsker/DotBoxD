@@ -36,7 +36,7 @@ internal static class PluginEventCapabilityValidator
         var required = new HashSet<string>(RequiredCapabilities<TEvent>(parameters), StringComparer.Ordinal);
         foreach (var parameter in PluginEventMemberCapabilities.GatedParameters(typeof(TEvent), parameters).Values)
         {
-            PluginEventMemberCapabilities.AddAll(parameter.Type, required);
+            required.UnionWith(parameter.Capabilities);
         }
 
         ThrowIfMissing(plan, entrypoints, _ => required);

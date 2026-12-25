@@ -22,7 +22,8 @@ public sealed class LiveSettingAttribute : Attribute;
 /// <remarks>
 /// It also gates properties of the records an event property holds, directly or in a list or map. Reading one
 /// member (<c>e.Monster.Name</c>) needs only the capabilities on that path. Using the record, list or map as a
-/// value (copying, returning, comparing, or passing it on) needs every capability inside it.
+/// value (copying, returning, comparing, or passing it on) needs every capability inside it. An override of a gated
+/// property keeps the gate unless it declares its own.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class CapabilityAttribute : Attribute

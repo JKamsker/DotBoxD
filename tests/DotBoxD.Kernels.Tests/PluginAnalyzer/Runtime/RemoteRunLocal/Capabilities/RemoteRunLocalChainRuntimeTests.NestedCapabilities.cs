@@ -1,4 +1,5 @@
 using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Tests.PluginAnalyzer.Core;
 using DotBoxD.Plugins;
 using DotBoxD.Plugins.Runtime;
 
@@ -10,6 +11,27 @@ public sealed record GuardedMonster(
     string Name,
     [property: Capability("event.read.health")] int Health,
     GuardedStats Stats);
+
+public abstract record GuardedBeing
+{
+    [Capability("event.read.age")]
+    public virtual int Age { get; init; }
+}
+
+public sealed record GuardedElf : GuardedBeing
+{
+    public override int Age { get; init; }
+}
+
+[PolymorphicHandle(nameof(Id))]
+public record GuardedEntity(long Id, [property: Capability("event.read.armor")] int Armor);
+
+public sealed record GuardedShapesEvent(
+    string Zone,
+    GuardedElf Elf,
+    GuardedEntity Leader,
+    List<GuardedEntity> Enemies,
+    Dictionary<string, GuardedStats> ByName);
 
 [Hook("guarded.nested", typeof(GuardedNestedResult))]
 public sealed record GuardedNestedEvent(string Zone, GuardedMonster Monster, List<GuardedMonster> Pack);
@@ -64,6 +86,65 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         }
     }
 
+    [Theory]
+    [InlineData(".Select(e => e.Zone).RunLocal((v, ctx) => { })")]
+    [InlineData(".Select(e => e.Elf.Age).RunLocal((v, ctx) => { })", "event.read.age")]
+    [InlineData(".Select(e => e.Elf).RunLocal((v, ctx) => { })", "event.read.age")]
+    [InlineData(".Select(e => e.Enemies).RunLocal((v, ctx) => { })", "event.read.armor")]
+    [InlineData(".Select(e => e.ByName).RunLocal((v, ctx) => { })", Secret)]
+    public async Task Generator_and_host_agree_on_inherited_members_handles_and_maps(string select, params string[] expected)
+    {
+        var package = LowerToPackage(HostPrelude + $$"""
+
+            public static class GuardedShapesUsage
+            {
+                public static void Configure(RemoteHookRegistry hooks)
+                    => hooks.On<Ev.GuardedShapesEvent>(){{select}};
+            }
+            """);
+
+        Assert.Equal(expected, EventReads(package));
+        await ShouldHandleGuardedShapes(package);
+        if (expected.Length > 0)
+        {
+            await Assert.ThrowsAsync<SandboxValidationException>(() => ShouldHandleGuardedShapes(WithoutEventReads(package)));
+        }
+    }
+
+    [Theory]
+    [InlineData("e.Zone", "e.Monster.Name == \"orc\"")]
+    [InlineData("e.Zone", "e.Monster.Health > 1", Health)]
+    [InlineData("$\"{e.Monster.Stats.Secret}\"", "true", Secret)]
+    public async Task Generated_event_kernel_declares_the_nested_capabilities_the_host_requires(
+        string message,
+        string shouldHandle,
+        params string[] expected)
+    {
+        var package = PluginAnalyzerGeneratedPackageFactory.Create(
+            $$"""
+            using DotBoxD.Plugins;
+            using DotBoxD.Plugins.Runtime;
+            using DotBoxD.Abstractions;
+            using Ev = global::DotBoxD.Kernels.Tests.PluginAnalyzer.Runtime;
+
+            namespace Sample;
+
+            [Plugin("guarded-kernel")]
+            public sealed partial class GuardedKernel : IEventKernel<Ev.GuardedNestedEvent>
+            {
+                public bool ShouldHandle(Ev.GuardedNestedEvent e, HookContext ctx) => {{shouldHandle}};
+
+                public void Handle(Ev.GuardedNestedEvent e, HookContext ctx)
+                    => ctx.Messages.Send(e.Zone, {{message}});
+            }
+            """,
+            "Sample.GuardedPluginPackage",
+            typeof(GuardedNestedEvent));
+
+        Assert.Equal(expected, EventReads(package));
+        await ShouldHandleGuarded(package);
+    }
+
     // The generator does not follow list indexes or inlined arguments, so it declares everything the value holds.
     [Theory]
     [InlineData(".Select(e => { return e.Pack[0].Name; }).RunLocal((v, ctx) => { })")]
@@ -103,6 +184,16 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         await kernel.ShouldHandleAsync(
             ConventionEventAdapter<GuardedNestedEvent>.Create(),
             new GuardedNestedEvent("z", monster, [monster]));
+    }
+
+    private static async Task ShouldHandleGuardedShapes(PluginPackage package)
+    {
+        using var server = PluginServer.Create(new InMemoryPluginMessageSink(), defaultPolicy: ChainPolicyWithEventRead());
+        var kernel = await server.InstallAsync(package);
+        var entity = new GuardedEntity(7, 3);
+        await kernel.ShouldHandleAsync(
+            ConventionEventAdapter<GuardedShapesEvent>.Create(),
+            new GuardedShapesEvent("z", new GuardedElf { Age = 90 }, entity, [entity], new() { ["a"] = new(2, 7) }));
     }
 
     // What a hand-edited package looks like: same verified IR, but it no longer admits to the reads.

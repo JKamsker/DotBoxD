@@ -124,9 +124,22 @@ passed to a call) needs every capability inside it, because later reads can no l
 ungated member such as `e.Monster.Name`, or a list's count, needs nothing. A chain that sends the plugin the
 whole event (`RunLocal` without `Select`, `RegisterLocal`) needs every capability the event carries.
 
-The host does not trust the declared set. Before the first dispatch it repeats this check on the verified IR
-and rejects the kernel with `DBXK044` if a capability is missing, so a hand-written package follows the same
-rule. The analyzer may declare more than the host requires, never less.
+The host does not trust the declared set. Before the first dispatch it checks again and rejects the kernel with
+`DBXK044` if a capability is missing, so a hand-written package follows the same rule:
+
+- **Members below an event property:** the host applies the rule above to the verified IR. For these members the
+  analyzer may declare more than the host requires, never less.
+- **Gated properties of the event itself:** the host requires the capability of every one the event adapter
+  supplies, whether or not the IR reads it.
+- **Custom event adapters:** when the adapter gives a parameter a different record shape than the property's type
+  marshals to, the host cannot tell which field holds what. Any use of that parameter then needs every capability
+  below the property. A parameter that contains no record is the adapter's own projection and is not checked for
+  nested members.
+
+An override of a gated property keeps the gate unless it declares its own.
+
+Use ids that start with `event.read.` on event members. The host accepts another id only if a host binding that the
+kernel calls requires the same capability. Otherwise it rejects the manifest entry as `extra`.
 
 It emits the union into the manifest as `RequiredCapabilities` (concrete ids, deduped):
 

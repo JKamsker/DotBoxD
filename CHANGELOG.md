@@ -38,8 +38,9 @@ Services, Kernels, and Pushdown.
 - **`[Capability]` on nested event members is enforced:** the host now finds gated members of the records, lists and
   maps an event carries by checking the verified IR, and rejects a kernel that can read one without declaring it
   (`DBXK044`). Reading one member needs only the capabilities on its path; using a record, list or map as a value needs
-  every capability inside it. **Behaviour change:** hand-written packages that relied on the gap are rejected, and
-  packages that use gated records whole must be regenerated so that they declare the capabilities (issue #261).
+  every capability inside it. **Behaviour change:** regenerate packages whose events carry nested gated members.
+  Regenerated packages can declare more than before, also for list items read by index and `[KernelMethod]` arguments,
+  so the install policy may need more grants. An override of a gated property now keeps the gate (issue #261).
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one

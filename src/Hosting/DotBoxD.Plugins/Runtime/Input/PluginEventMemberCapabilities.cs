@@ -10,7 +10,11 @@ namespace DotBoxD.Plugins.Runtime.Input;
 /// False when a custom adapter gives the parameter a different shape than the CLR type marshals to, so a
 /// <c>record.get</c> index cannot be traced to a member.
 /// </param>
-internal readonly record struct GatedEventParameter(Type Type, bool HasMemberIndexes);
+/// <param name="Capabilities">The capability of every gated member below the property.</param>
+internal readonly record struct GatedEventParameter(
+    Type Type,
+    bool HasMemberIndexes,
+    IReadOnlySet<string> Capabilities);
 
 /// <summary>Finds <c>[Capability]</c> on the members of the DTOs, lists and maps an event property carries.</summary>
 internal static class PluginEventMemberCapabilities
@@ -34,25 +38,36 @@ internal static class PluginEventMemberCapabilities
             }
 
             var capabilities = new HashSet<string>(StringComparer.Ordinal);
-            AddAll(property.PropertyType, capabilities);
+            var hasMemberIndexes = MarshalsAs(property.PropertyType, parameter.Type);
+            if (hasMemberIndexes)
+            {
+                AddAll(property.PropertyType, capabilities);
+            }
+            else
+            {
+                UnmarshalledMemberCapabilities.AddAll(property.PropertyType, capabilities);
+            }
+
             if (capabilities.Count > 0)
             {
-                gated.Add(name, new GatedEventParameter(
-                    property.PropertyType,
-                    MarshalsAs(property.PropertyType, parameter.Type)));
+                gated.Add(name, new GatedEventParameter(property.PropertyType, hasMemberIndexes, capabilities));
             }
         }
 
         return gated;
     }
 
-    /// <summary>Adds the capability of every gated member reachable from a value of <paramref name="type"/>.</summary>
+    /// <summary>
+    /// Adds the capability of every gated member reachable from a value of <paramref name="type"/>, which must be
+    /// a type the marshaller supports.
+    /// </summary>
     public static void AddAll(Type type, ISet<string> capabilities)
         => AddAll(type, capabilities, []);
 
     public static void AddMember(MemberInfo member, ISet<string> capabilities)
     {
-        if (member.GetCustomAttribute<CapabilityAttribute>(inherit: false)?.Id is { } capability &&
+        // Inherited, so that overriding a gated property does not drop its gate.
+        if (member.GetCustomAttribute<CapabilityAttribute>(inherit: true)?.Id is { } capability &&
             !string.IsNullOrWhiteSpace(capability))
         {
             capabilities.Add(capability);

@@ -141,7 +141,7 @@ internal sealed class PluginEventMemberReadCollector
         }
         else
         {
-            PluginEventMemberCapabilities.AddAll(parameter.Type, _capabilities);
+            _capabilities.UnionWith(parameter.Capabilities);
         }
 
         return true;

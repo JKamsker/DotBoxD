@@ -21,34 +21,22 @@ internal static class EventMemberCapabilities
         ICollection<string> capabilities,
         CancellationToken cancellationToken)
     {
-        ExpressionSyntax path = eventProperty;
-        while (true)
+        if (model.GetTypeInfo(eventProperty, cancellationToken).Type is { } propertyType &&
+            IsHandle(propertyType, model.Compilation))
         {
-            if (path.Parent is ParenthesizedExpressionSyntax parenthesized)
+            return;
+        }
+
+        ExpressionSyntax path = eventProperty;
+        while (NextStep(path, model, cancellationToken) is { } next)
+        {
+            if (next.Symbol is IPropertySymbol property &&
+                PluginSymbolReader.Capability(property, model.Compilation) is { } capability)
             {
-                path = parenthesized;
-                continue;
+                capabilities.Add(capability);
             }
 
-            if (path.Parent is not MemberAccessExpressionSyntax next || next.Expression != path)
-            {
-                break;
-            }
-
-            var symbol = model.GetSymbolInfo(next, cancellationToken).Symbol;
-            if (symbol is IPropertySymbol property)
-            {
-                if (PluginSymbolReader.Capability(property, model.Compilation) is { } capability)
-                {
-                    capabilities.Add(capability);
-                }
-            }
-            else if (symbol is not IFieldSymbol)
-            {
-                break;
-            }
-
-            path = next;
+            path = next.Access;
         }
 
         if (model.GetTypeInfo(path, cancellationToken).Type is { } type)
@@ -57,8 +45,83 @@ internal static class EventMemberCapabilities
         }
     }
 
+    // The property or field read directly off "path", if any.
+    private static (MemberAccessExpressionSyntax Access, ISymbol Symbol)? NextStep(
+        ExpressionSyntax path,
+        SemanticModel model,
+        CancellationToken cancellationToken)
+    {
+        while (path.Parent is ParenthesizedExpressionSyntax parenthesized)
+        {
+            path = parenthesized;
+        }
+
+        return path.Parent is MemberAccessExpressionSyntax access &&
+               access.Expression == path &&
+               model.GetSymbolInfo(access, cancellationToken).Symbol is { } symbol and (IPropertySymbol or IFieldSymbol)
+            ? (access, symbol)
+            : null;
+    }
+
+    /// <summary>Adds every capability an event carries, for a chain that uses the event as a value.</summary>
+    public static void AddWholeEvent(
+        INamedTypeSymbol eventType,
+        Compilation compilation,
+        ICollection<string> capabilities)
+    {
+        foreach (var property in PluginEventPropertyReader.Read(eventType))
+        {
+            AddWholeProperty(property, compilation, capabilities);
+        }
+    }
+
+    /// <summary>
+    /// Adds the capabilities of an event property named by a lambda parameter that has no type yet, because the
+    /// hook registry it comes from is generated in the same compilation. Only <c>e.Property</c> lowers there.
+    /// </summary>
+    public static void AddUnboundRead(
+        ITypeSymbol? eventType,
+        string propertyName,
+        Compilation compilation,
+        ICollection<string> capabilities)
+    {
+        if (eventType is not INamedTypeSymbol named)
+        {
+            return;
+        }
+
+        foreach (var property in PluginEventPropertyReader.Read(named))
+        {
+            if (string.Equals(property.Name, propertyName, StringComparison.Ordinal))
+            {
+                AddWholeProperty(property, compilation, capabilities);
+            }
+        }
+    }
+
+    private static void AddWholeProperty(
+        IPropertySymbol property,
+        Compilation compilation,
+        ICollection<string> capabilities)
+    {
+        if (PluginSymbolReader.Capability(property, compilation) is { } capability)
+        {
+            capabilities.Add(capability);
+        }
+
+        if (!IsHandle(property.Type, compilation))
+        {
+            AddAll(property.Type, compilation, capabilities);
+        }
+    }
+
+    // An event property that is a polymorphic handle crosses as its scalar key, so its members never reach the
+    // kernel. A handle inside a record, list or map marshals like any other record.
+    private static bool IsHandle(ITypeSymbol type, Compilation compilation)
+        => PolymorphicHandleMetadataReader.TryResolve(type, compilation, out _);
+
     /// <summary>Adds the capability of every gated member reachable from a value of <paramref name="type"/>.</summary>
-    public static void AddAll(ITypeSymbol type, Compilation compilation, ICollection<string> capabilities)
+    private static void AddAll(ITypeSymbol type, Compilation compilation, ICollection<string> capabilities)
         => AddAll(type, compilation, capabilities, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
 
     private static void AddAll(
@@ -67,8 +130,7 @@ internal static class EventMemberCapabilities
         ICollection<string> capabilities,
         HashSet<ITypeSymbol> visited)
     {
-        // A polymorphic handle crosses as its scalar key, so its members never reach the kernel.
-        if (!visited.Add(type) || PolymorphicHandleMetadataReader.TryResolve(type, compilation, out _))
+        if (!visited.Add(type))
         {
             return;
         }

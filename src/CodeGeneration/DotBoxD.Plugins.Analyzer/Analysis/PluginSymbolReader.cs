@@ -102,7 +102,12 @@ internal static class PluginSymbolReader
         }
     }
 
+    // An override keeps the gate of the property it overrides unless it declares its own.
     public static string? Capability(IPropertySymbol property, Compilation compilation)
+        => DeclaredCapability(property, compilation) ??
+           (property.OverriddenProperty is { } overridden ? Capability(overridden, compilation) : null);
+
+    private static string? DeclaredCapability(IPropertySymbol property, Compilation compilation)
     {
         foreach (var attribute in property.GetAttributes())
         {

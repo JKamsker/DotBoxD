@@ -3,6 +3,7 @@ using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Plugins;
 using DotBoxD.Plugins.Runtime;
+using static DotBoxD.Kernels.Tests.Plugins.NestedEventPackage;
 
 namespace DotBoxD.Kernels.Tests.Plugins;
 
@@ -14,7 +15,6 @@ public sealed class NestedEventReadCapabilityTests
 {
     private const string Health = "event.read.monster.health";
     private const string Secret = "event.read.stats.secret";
-    private static readonly SourceSpan Span = new(1, 1);
 
     public static TheoryData<string> GatedReads => new(Reads.Keys.Where(static name => name.StartsWith("gated", StringComparison.Ordinal)));
 
@@ -35,6 +35,12 @@ public sealed class NestedEventReadCapabilityTests
             new BinaryExpression(Var("e_Monster"), "==", Var("e_Monster"), Span), [Health, Secret]),
         ["gated list copied into another list"] = (
             IsPositive(Call("list.count", Call("list.add", Var("e_Monsters"), Var("e_Monster")))), [Health, Secret]),
+        ["gated member on the right"] = (
+            new BinaryExpression(Int(0), "<", Get(Var("e_Monster"), 1), Span), [Health]),
+        ["gated member under a unary operator"] = (
+            new UnaryExpression("!", new BinaryExpression(Get(Var("e_Monster"), 1), "<", Int(0), Span), Span), [Health]),
+        ["open member of a map value"] = (
+            IsPositive(Get(Get(Call("map.get", Var("e_ByName"), Text("orc")), 2), 0)), []),
         ["open member"] = (
             new BinaryExpression(Get(Var("e_Monster"), 0), "==", Text("orc"), Span), []),
         ["open member two levels down"] = (IsPositive(Get(Get(Var("e_Monster"), 2), 0)), []),
@@ -112,6 +118,8 @@ public sealed class NestedEventReadCapabilityTests
             new IfStatement(never, [], [read], Span),
             new IfStatement(IsPositive(Get(Var("e_Monster"), 1)), [], [], Span),
             new WhileStatement(never, [read], Span),
+            new WhileStatement(new BinaryExpression(Get(Var("e_Monster"), 1), "<", Int(0), Span), [], Span),
+            new ForRangeStatement("i", Get(Var("e_Monster"), 1), Int(0), [], Span),
             new ForRangeStatement("i", Int(0), Int(1), [read], Span),
             new ForRangeStatement("i", Int(0), Get(Var("e_Monster"), 1), [], Span),
         ];
@@ -147,77 +155,18 @@ public sealed class NestedEventReadCapabilityTests
         }
 
         using var server = PluginServer.Create(defaultPolicy: policy.Build());
-        var kernel = await server.InstallAsync(Package(shouldHandle, capabilities, helpers ?? []));
+        var kernel = await server.InstallAsync(NestedEventPackage.Create(
+            nameof(NestedGatedEvent), Adapter.Parameters, shouldHandle, capabilities, helpers: helpers));
         var orc = new MonsterView("orc", 10, new StatsView(3, 7));
         return await kernel.ShouldHandleAsync(
             Adapter,
             new NestedGatedEvent(orc, [orc, orc, orc, orc, orc, orc, orc, orc, orc, orc, orc], new() { ["orc"] = orc }));
     }
 
-    private static PluginPackage Package(Statement[] shouldHandle, string[] capabilities, SandboxFunction[] helpers)
-    {
-        var allocates = shouldHandle.OfType<ReturnStatement>().Any(static returned => Allocates(returned.Value));
-        return PluginPackage.Create(
-            new PluginManifest(
-                "nested-gated",
-                "IEventKernel<NestedGatedEvent>",
-                ExecutionMode.Interpreted,
-                allocates ? [nameof(SandboxEffect.Cpu), nameof(SandboxEffect.Alloc)] : [nameof(SandboxEffect.Cpu)],
-                [],
-                [new HookSubscriptionManifest(nameof(NestedGatedEvent), "NestedGatedKernel")])
-            {
-                RequiredCapabilities = capabilities
-            },
-            new SandboxModule(
-                "nested-gated",
-                SemVersion.One,
-                SemVersion.One,
-                [],
-                [
-                    new SandboxFunction("ShouldHandle", true, Adapter.Parameters, SandboxType.Bool, shouldHandle),
-                    new SandboxFunction(
-                        "Handle",
-                        true,
-                        Adapter.Parameters,
-                        SandboxType.Unit,
-                        [Return(new LiteralExpression(SandboxValue.Unit, Span))]),
-                    .. helpers,
-                ],
-                new Dictionary<string, string>
-                {
-                    ["pluginId"] = "nested-gated",
-                    ["kernel"] = "NestedGatedKernel"
-                }));
-    }
-
-    private static bool Allocates(Expression expression)
-        => expression switch
-        {
-            CallExpression call => call.Name is "record.new" or "list.add" ||
-                call.Arguments.Any(Allocates),
-            BinaryExpression binary => Allocates(binary.Left) || Allocates(binary.Right),
-            LiteralExpression literal => literal.Value is StringValue,
-            _ => false
-        };
-
     private static ConventionEventAdapter<NestedGatedEvent> Adapter { get; } = ConventionEventAdapter<NestedGatedEvent>.Create();
 
     private static SandboxType TypeOf(string parameter)
         => Adapter.Parameters.Single(candidate => string.Equals(candidate.Name, parameter, StringComparison.Ordinal)).Type;
-
-    private static ReturnStatement Return(Expression value) => new(value, Span);
-
-    private static VariableExpression Var(string name) => new(name, Span);
-
-    private static LiteralExpression Int(int value) => new(SandboxValue.FromInt32(value), Span);
-
-    private static LiteralExpression Text(string value) => new(SandboxValue.FromString(value), Span);
-
-    private static CallExpression Call(string name, params Expression[] arguments) => new(name, arguments, null, Span);
-
-    private static CallExpression Get(Expression record, int index) => Call("record.get", record, Int(index));
-
-    private static BinaryExpression IsPositive(Expression value) => new(value, ">", Int(0), Span);
 
     private sealed record StatsView(int Level, [property: Capability(Secret)] int Secret);
 

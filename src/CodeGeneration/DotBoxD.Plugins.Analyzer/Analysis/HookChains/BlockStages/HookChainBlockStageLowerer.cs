@@ -141,7 +141,7 @@ internal static class HookChainBlockStageLowerer
 
         if (propertyReads is null)
         {
-            EventMemberCapabilities.AddAll(stage.InputType, stage.Model.Compilation, capabilities);
+            EventMemberCapabilities.AddWholeEvent((INamedTypeSymbol)stage.InputType, stage.Model.Compilation, capabilities);
             return;
         }
 

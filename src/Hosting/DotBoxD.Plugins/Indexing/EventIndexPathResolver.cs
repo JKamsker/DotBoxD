@@ -51,7 +51,7 @@ internal static class EventIndexPathResolver
 
             var field = fields[index];
             parts.Add(field.Name);
-            currentType = field.Type;
+            currentType = field is PropertyInfo property ? property.PropertyType : ((FieldInfo)field).FieldType;
         }
 
         path = string.Join('.', parts);
@@ -144,34 +144,17 @@ internal static class EventIndexPathResolver
                 !KernelRpcMarshaller.IsIgnoredMember(property))
             .ToArray();
 
-    private static IReadOnlyList<RecordField> RecordMembers(Type type)
+    // The marshaller's own field order, so an index names the member the kernel reads.
+    private static IReadOnlyList<MemberInfo> RecordMembers(Type type)
     {
-        var fields = new List<RecordField>();
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        var properties = type.GetProperties(flags);
-        Array.Sort(properties, static (left, right) => left.MetadataToken.CompareTo(right.MetadataToken));
-        foreach (var property in properties)
+        try
         {
-            if (property.CanRead &&
-                property.GetIndexParameters().Length == 0 &&
-                !string.Equals(property.Name, "EqualityContract", StringComparison.Ordinal) &&
-                !KernelRpcMarshaller.IsIgnoredMember(property))
-            {
-                fields.Add(new RecordField(property.Name, property.PropertyType));
-            }
+            return KernelRpcMarshaller.RecordMembers(type);
         }
-
-        var publicFields = type.GetFields(flags);
-        Array.Sort(publicFields, static (left, right) => left.MetadataToken.CompareTo(right.MetadataToken));
-        foreach (var field in publicFields)
+        catch (NotSupportedException)
         {
-            if (!field.IsLiteral && !KernelRpcMarshaller.IsIgnoredMember(field))
-            {
-                fields.Add(new RecordField(field.Name, field.FieldType));
-            }
+            return [];
         }
-
-        return fields;
     }
 
     private static bool IsRecordType(Type type)
@@ -188,8 +171,6 @@ internal static class EventIndexPathResolver
 
     private static bool CanBeNull(Type type)
         => !type.IsValueType || Nullable.GetUnderlyingType(type) is not null;
-
-    private readonly record struct RecordField(string Name, Type Type);
 }
 
 internal sealed record EventIndexKeyPath<TEvent>(

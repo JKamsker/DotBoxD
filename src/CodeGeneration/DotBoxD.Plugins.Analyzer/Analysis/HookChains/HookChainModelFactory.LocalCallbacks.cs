@@ -38,16 +38,11 @@ internal static partial class HookChainModelFactory
         var fields = new string[eventProperties.Count];
         for (var i = 0; i < eventProperties.Count; i++)
         {
-            if (eventProperties[i].Capability is { Length: > 0 } capability)
-            {
-                capabilities.Add(capability);
-            }
-
             fields[i] = DotBoxDGenerationNames.Helpers.Var + "(" +
                 LiteralReader.StringLiteral(DotBoxDExpressionModelFactory.EventVariable(eventProperties[i].Name)) + ")";
         }
 
-        EventMemberCapabilities.AddAll(eventType, compilation, capabilities);
+        EventMemberCapabilities.AddWholeEvent(eventType, compilation, capabilities);
         effects.Add(DotBoxDGenerationNames.Effects.Alloc);
         return new HookChainProjection(
             Prefix: null,
