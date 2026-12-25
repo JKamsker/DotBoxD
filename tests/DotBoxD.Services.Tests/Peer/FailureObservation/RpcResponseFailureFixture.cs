@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using DotBoxD.Codecs.MessagePack;
 using DotBoxD.Services.Buffers;
+using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Transport;
@@ -13,11 +14,15 @@ internal static class RpcResponseFailureFixture
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Fails a call twice: its connection ends, and serializing or writing its request fails. The call reports one
+    /// failure; the returned one, which carries the marker, is abandoned.
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static WeakReference Exercise(string kind, bool serialize, string marker)
     {
         var channel = new ControlledChannel();
-        var expected = new IOException("Controlled request failure");
+        var expected = new IOException(serialize ? "Controlled request failure" : marker);
         var serializer = new FailingSerializer(expected);
         var peer = RpcPeer.Over(channel, serialize ? serializer : new MessagePackRpcSerializer(), new RpcPeerOptions
         {
@@ -26,7 +31,7 @@ internal static class RpcResponseFailureFixture
         }).Start();
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         peer.Disconnected += (_, _) => disconnected.TrySetResult();
-        var readError = new IOException(marker);
+        var readError = new IOException(serialize ? marker : "Controlled read failure");
         void FailResponse()
         {
             channel.Receive.SetException(readError);
@@ -48,7 +53,16 @@ internal static class RpcResponseFailureFixture
 
                 call.WaitAsync(Timeout).GetAwaiter().GetResult();
             });
-            Assert.Same(expected, actual);
+            if (serialize)
+            {
+                Assert.Same(expected, actual);
+            }
+            else
+            {
+                // The call does not wait for a write that outlives its connection.
+                Assert.Same(readError, Assert.IsType<ServiceConnectionException>(actual).InnerException);
+            }
+
             Assert.Equal(!serialize, channel.Entered.Task.IsCompleted);
         }
         finally
@@ -56,7 +70,7 @@ internal static class RpcResponseFailureFixture
             peer.DisposeAsync().AsTask().WaitAsync(Timeout).GetAwaiter().GetResult();
         }
 
-        return new WeakReference(readError);
+        return new WeakReference(serialize ? readError : expected);
     }
 
     private static Task Invoke(RpcPeer peer, string kind) => kind switch

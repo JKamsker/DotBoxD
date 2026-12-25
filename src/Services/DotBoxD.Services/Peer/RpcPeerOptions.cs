@@ -83,12 +83,12 @@ public sealed partial class RpcPeerOptions
         init => _requestTimeout = RpcPeerOptionGuards.RequireTimeout(value, nameof(RequestTimeout), "Request timeout");
     }
 
-    /// <summary>
-    /// Optional service provider for dispatcher factories that resolve dependencies.
-    /// </summary>
+    /// <summary>Optional service provider for dispatcher factories that resolve dependencies.</summary>
     public IServiceProvider? ServiceProvider { get; init; }
 
+    /// <summary>Optional sink for capability decisions. Its failures are reported as diagnostics, not thrown.</summary>
     public ICapabilityAuditSink? CapabilityAudit { get; init; }
+
     /// <summary>
     /// Authenticated session used by inbound capability authorization. Over an
     /// <see cref="Transport.IAuthenticatedRpcChannel"/>, leaving it unset while configuring a policy, resolver or

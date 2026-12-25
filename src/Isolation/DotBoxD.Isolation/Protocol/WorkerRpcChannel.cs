@@ -14,20 +14,51 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
     private readonly Queue<long> _received = new();
     private readonly CapabilitySession? _authenticatedSession;
 
+    /// <summary>Creates a channel that owns both streams. A failed construction disposes them.</summary>
     public WorkerRpcChannel(Stream input, Stream output,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
     {
+        try
+        {
+            ValidateLimits(maxFrameBytes, maxFramesPerSecond);
+            _maxFramesPerSecond = maxFramesPerSecond;
+            // The pipes are private and opened once, so a quiet period must not close them; the worker's
+            // lifetime bounds a stalled frame.
+            _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes, frameReadIdleTimeout: Timeout.InfiniteTimeSpan);
+            _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes, frameReadIdleTimeout: Timeout.InfiniteTimeSpan);
+        }
+        catch
+        {
+            DisposeAfterValidationFailure(output);
+            DisposeAfterValidationFailure(input);
+            throw;
+        }
+    }
+
+    internal static void ValidateLimits(int maxFrameBytes, int maxFramesPerSecond)
+    {
+        if (maxFrameBytes < MessageFramer.HeaderSize || maxFrameBytes > MessageFramer.MaxMessageSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxFrameBytes), maxFrameBytes, "The frame size is outside the supported range.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFramesPerSecond);
-        _maxFramesPerSecond = maxFramesPerSecond;
-        _reader = new StreamConnection(input, maxMessageSize: maxFrameBytes);
-        _writer = new StreamConnection(output, maxMessageSize: maxFrameBytes);
     }
 
     /// <summary>Creates a channel that carries the host session it was authenticated for.</summary>
     public WorkerRpcChannel(Stream input, Stream output, CapabilitySession authenticatedSession,
         int maxFrameBytes = WorkerIpcProtocol.DefaultMaxFrameBytes, int maxFramesPerSecond = 128)
         : this(input, output, maxFrameBytes, maxFramesPerSecond)
-        => _authenticatedSession = authenticatedSession ?? throw new ArgumentNullException(nameof(authenticatedSession));
+    {
+        if (authenticatedSession is null)
+        {
+            DisposeAfterValidationFailure(output);
+            DisposeAfterValidationFailure(input);
+            throw new ArgumentNullException(nameof(authenticatedSession));
+        }
+
+        _authenticatedSession = authenticatedSession;
+    }
 
     /// <summary>The host session this channel was authenticated for; null on the worker side.</summary>
     public CapabilitySession? AuthenticatedSession => _authenticatedSession;
@@ -47,7 +78,7 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         }
         catch (InvalidDataException)
         {
-            await DisposeAsync().ConfigureAwait(false);
+            await DisposeAfterProtocolFailureAsync().ConfigureAwait(false);
             throw;
         }
         if (frame.Length == 0)
@@ -64,7 +95,7 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         if (_received.Count >= _maxFramesPerSecond || !IsUnaryFrame(frame.Memory))
         {
             frame.Dispose();
-            await DisposeAsync().ConfigureAwait(false);
+            await DisposeAfterProtocolFailureAsync().ConfigureAwait(false);
             throw new InvalidDataException("Worker frame is malformed, unsupported or over budget.");
         }
 
@@ -87,6 +118,18 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         };
     }
 
+    private static void DisposeAfterValidationFailure(Stream? stream)
+    {
+        try
+        {
+            stream?.Dispose();
+        }
+        catch
+        {
+            // Preserve the caller-facing validation failure when cleanup also fails.
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         try
@@ -96,6 +139,18 @@ public sealed class WorkerRpcChannel : IAuthenticatedRpcChannel
         finally
         {
             await _reader.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask DisposeAfterProtocolFailureAsync()
+    {
+        try
+        {
+            await DisposeAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // A cleanup failure must not replace the detected protocol violation.
         }
     }
 }

@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using DotBoxD.Capabilities;
 using DotBoxD.Codecs.MessagePack;
+using DotBoxD.Services.Diagnostics;
+using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer;
 using DotBoxD.Services.Tests.GeneratedFixtures;
 using DotBoxD.Services.Tests.Support;
@@ -62,6 +64,11 @@ public sealed class GeneratedStreamingRpcTests
 
         // The producer stays live until the grant expires, then the request token cancels it.
         Assert.True(DateTimeOffset.UtcNow >= expiresAt.AddMilliseconds(-50));
+
+        // The caller is told why the stream ended instead of waiting for more items.
+        var error = await Assert.ThrowsAsync<RemoteServiceException>(
+            () => enumerator.MoveNextAsync().AsTask().WaitAsync(Timeout));
+        Assert.Equal(RpcErrorTypes.CapabilityDenied, error.RemoteExceptionType);
     }
 
     [Fact]

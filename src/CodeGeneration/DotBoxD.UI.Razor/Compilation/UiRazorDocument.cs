@@ -45,7 +45,7 @@ internal static class UiRazorDocument
             root = XElement.Load(reader, LoadOptions.SetLineInfo);
         }
         catch (XmlException error)
-        { throw new NotSupportedException("Use one well-formed Ui primitive root and quoted safe attributes. Raw HTML, Razor directives, @code, JS and attribute splatting are forbidden; put worker C# in a partial class with [UiLocalHandler]/[UiRemoteHandler]. " + error.Message); }
+        { throw new NotSupportedException("Use one well-formed Ui primitive root and quoted safe attributes. Raw HTML, Razor directives, @code, JS and attribute splatting are forbidden; put worker C# in a partial class with [UiLocalHandler]/[UiRemoteHandler]. " + error.Message, error); }
         var nodes = root.DescendantsAndSelf().ToArray();
         if (nodes.Length > 2_000 || nodes.Any(n => n.Ancestors().Count() >= 64))
         { throw new NotSupportedException("Safe Razor exceeds the 2,000-node or 64-level authoring limit. Compose smaller bounded components."); }

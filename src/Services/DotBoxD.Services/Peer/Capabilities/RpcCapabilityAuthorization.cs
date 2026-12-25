@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using DotBoxD.Capabilities;
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Server;
 
@@ -39,19 +40,19 @@ internal sealed class RpcCapabilityAuthorization
 
     /// <summary>
     /// Authorizes a request and returns the registry its handler must use, or <see langword="null"/>
-    /// when denied. A grant expiry cancels <paramref name="requestCancellation"/>, which ends the
+    /// when denied. A grant expiry cancels the request through <paramref name="grantExpiry"/>, which ends the
     /// handler and any response stream it opened.
     /// </summary>
     public IInstanceRegistry? Admit(
         RpcRequest request,
         IServiceDispatcher dispatcher,
         IInstanceRegistry registry,
-        CancellationTokenSource? requestCancellation)
+        RpcGrantExpiry? grantExpiry)
     {
         var resource = ResolveResource(request);
         var decision = Authorize(request, dispatcher, resource);
         if (decision is null ||
-            (decision.ExpiresAt is { } expiresAt && !RpcGrantExpiry.TrySchedule(expiresAt, requestCancellation)))
+            (decision.ExpiresAt is { } expiresAt && grantExpiry?.TrySchedule(expiresAt) != true))
         {
             return null;
         }
@@ -98,13 +99,39 @@ internal sealed class RpcCapabilityAuthorization
 
         var started = DateTimeOffset.UtcNow;
         var decision = TryAuthorize(request, dispatcher, session, resource);
-        var allowed = decision is { Allowed: true } &&
+        var allowed = !session.RevocationToken.IsCancellationRequested &&
+            decision is { Allowed: true } &&
             Equals(decision.Identity, session.Identity) &&
             decision.PolicyVersion == session.PolicyVersion;
-        _audit?.Record(new CapabilityAuditEvent(started, Guid.NewGuid(), session.Identity, session.PolicyVersion,
-            "rpc.dispatch", dispatcher.ServiceName, allowed, allowed ? "granted" : "denied",
+        RecordAuditSafely(new CapabilityAuditEvent(
+            started,
+            Guid.NewGuid(),
+            session.Identity,
+            session.PolicyVersion,
+            "rpc.dispatch",
+            dispatcher.ServiceName,
+            allowed,
+            allowed ? "granted" : "denied",
             Duration: DateTimeOffset.UtcNow - started));
         return allowed ? decision : null;
+    }
+
+    private void RecordAuditSafely(CapabilityAuditEvent auditEvent)
+    {
+        if (_audit is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _audit.Record(auditEvent);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A sink failure must not change the authorization or dispatch result, but it must be visible.
+            RpcDiagnostics.Report("Capability audit sink failed", ex);
+        }
     }
 
     private CapabilityDecision? TryAuthorize(

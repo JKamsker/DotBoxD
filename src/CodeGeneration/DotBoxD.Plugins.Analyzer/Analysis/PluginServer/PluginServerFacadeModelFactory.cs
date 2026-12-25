@@ -15,7 +15,8 @@ internal static partial class PluginServerFacadeModelFactory
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (context.TargetSymbol is not INamedTypeSymbol type ||
-            context.TargetNode is not ClassDeclarationSyntax declaration)
+            context.TargetNode is not ClassDeclarationSyntax declaration ||
+            GeneratePluginServerAttribute(type) is null)
         {
             return null;
         }

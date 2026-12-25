@@ -78,7 +78,7 @@ internal sealed class KernelWiring
         {
             await _callback!.OnEventAsync(subscriptionId, projectedValue, deadline.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
         {
             // Pushes already in flight time out together; they are one incident.
             var now = Environment.TickCount64;
@@ -89,7 +89,7 @@ internal sealed class KernelWiring
             }
 
             throw new TimeoutException(
-                $"The plugin did not accept the push for subscription '{subscriptionId}' within {_pushTimeout.TotalSeconds:0.###} s.");
+                $"The plugin did not accept the push for subscription '{subscriptionId}' within {_pushTimeout.TotalSeconds:0.###} s.", exception);
         }
         finally
         {

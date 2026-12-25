@@ -17,9 +17,8 @@ internal sealed class UiRazorHandlerResolver
 
     public bool GeneratesKernel(string name)
         => ResolveAccessor(name) is not null || Resolve(name) is { } handler &&
-            !handler.GetAttributes().Any(attribute =>
-                attribute.AttributeClass?.ToDisplayString() == "DotBoxD.UI.Authoring.UiLocalHandlerAttribute" &&
-                attribute.NamedArguments.Any(argument => argument.Key == "GenerateKernel" && argument.Value.Value is false));
+            LocalHandler(handler)?.NamedArguments.Any(argument =>
+                argument.Key == "GenerateKernel" && argument.Value.Value is false) != true;
 
     public ITypeSymbol? OutputType(string name)
         => ResolveAccessor(name)?.ReturnType is INamedTypeSymbol definition
@@ -94,9 +93,10 @@ internal sealed class UiRazorHandlerResolver
         => method is { IsStatic: true, IsGenericMethod: false, Parameters.Length: 0 } &&
             method.ReturnType is INamedTypeSymbol result &&
             SymbolEqualityComparer.Default.Equals(result.OriginalDefinition,
-                _compilation.GetTypeByMetadataName("DotBoxD.UI.Authoring.UiKernelDefinition`2"));
+                UiAuthoringTypes.Get(_compilation, UiAuthoringTypes.KernelDefinition));
 
-    private static bool IsLocalHandler(IMethodSymbol candidate) => candidate.IsStatic &&
-        candidate.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() ==
-            "DotBoxD.UI.Authoring.UiLocalHandlerAttribute");
+    private bool IsLocalHandler(IMethodSymbol candidate) => candidate.IsStatic && LocalHandler(candidate) is not null;
+
+    private AttributeData? LocalHandler(IMethodSymbol method)
+        => UiAuthoringTypes.Find(method.GetAttributes(), _compilation, UiAuthoringTypes.LocalHandler);
 }

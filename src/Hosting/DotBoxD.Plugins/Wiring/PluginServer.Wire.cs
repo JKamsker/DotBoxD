@@ -90,10 +90,10 @@ public sealed partial class PluginServer
             {
                 await push(subscriptionId, value, deadline.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
             {
                 throw new TimeoutException(
-                    $"The plugin did not accept the push for subscription '{subscriptionId}' within {timeout.TotalSeconds:0.###} s.");
+                    $"The plugin did not accept the push for subscription '{subscriptionId}' within {timeout.TotalSeconds:0.###} s.", exception);
             }
         };
     }

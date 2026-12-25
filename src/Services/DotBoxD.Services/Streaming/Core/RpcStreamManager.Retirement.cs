@@ -44,6 +44,32 @@ internal sealed partial class RpcStreamManager
         return canceled is null ? Task.CompletedTask : SendCancelsAsync(canceled, ct);
     }
 
+    /// <summary>
+    /// Turns down a response's stream this side will not read: its call was given up, or no more streams fit. Never
+    /// credited, so only its terminal frame may still arrive; a soft tombstone consumes that one, and StreamCancel stops
+    /// its sender, which would otherwise wait for credit until the connection closes. False when the remote was not
+    /// allowed to open the stream at all: its handle is invalid or its id is still in use.
+    /// </summary>
+    internal bool RefuseInbound(RpcStreamHandle handle)
+    {
+        if (!RpcStreamValidation.TryValidateInboundHandles([handle], out _))
+        {
+            return false;
+        }
+
+        lock (InboundGate)
+        {
+            if (_receivers.ContainsKey(handle.StreamId) ||
+                !_canceledInbound.TryAddSoft(handle.StreamId, credited: false))
+            {
+                return false;
+            }
+        }
+
+        SendCancelInBackground(handle.StreamId);
+        return true;
+    }
+
     /// <summary>Sends StreamCancel for each stream in order; best effort, as a lost cancel only leaves a soft tombstone.</summary>
     internal async Task SendCancelsAsync(List<int> streamIds, CancellationToken ct)
     {

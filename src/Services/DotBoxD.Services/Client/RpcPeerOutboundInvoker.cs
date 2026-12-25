@@ -26,6 +26,7 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
     private readonly RpcPeerCancelFrameSender _cancelFrames;
     private readonly IPayloadElementBudget? _responseElementBudget;
     private readonly long _maxResponseElements;
+    private readonly TaskCompletionSource<bool> _connectionEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _messageIdCounter;
     private int _pendingCount;
 
@@ -141,7 +142,15 @@ internal sealed partial class RpcPeerOutboundInvoker : IRpcInvoker
         EnsureNoResponsePayload(received);
     }
 
-    public void FailPending(Exception error) => _pending.FailAll(error);
+    /// <summary>
+    /// Fails every call when the connection ends. The peer is already marked closed, so a call that registers later
+    /// fails at its send instead.
+    /// </summary>
+    public void FailPending(Exception error)
+    {
+        _pending.FailAll(error);
+        _connectionEnded.TrySetResult(true);
+    }
 
     public Task StopCancelFramesAsync()
     {

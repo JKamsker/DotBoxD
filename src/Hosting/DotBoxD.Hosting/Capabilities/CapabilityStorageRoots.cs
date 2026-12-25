@@ -1,4 +1,5 @@
 using DotBoxD.Capabilities;
+using DotBoxD.Hosting.Capabilities.Storage;
 using DotBoxD.Kernels.Runtime.PinnedFiles;
 
 namespace DotBoxD.Hosting.Capabilities;
@@ -7,6 +8,7 @@ namespace DotBoxD.Hosting.Capabilities;
 internal static class CapabilityStorageRoots
 {
     private static readonly AsyncLocal<Action<string>?> BeforeLeafAccessForTests = new();
+    private static readonly AsyncLocal<Action<string>?> LeafAccessForTests = new();
 
     /// <summary>Test hook invoked with the target directory after pinning and before the leaf is opened.</summary>
     internal static IDisposable UseBeforeLeafAccessForTests(Action<string> action)
@@ -18,6 +20,17 @@ internal static class CapabilityStorageRoots
     }
 
     internal static void BeforeLeafAccess(string directory) => BeforeLeafAccessForTests.Value?.Invoke(directory);
+
+    /// <summary>Test hook invoked at each pinned leaf operation.</summary>
+    internal static IDisposable UseLeafAccessForTests(Action<string> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        var previous = LeafAccessForTests.Value;
+        LeafAccessForTests.Value = action;
+        return new LeafScope(previous);
+    }
+
+    internal static void RecordLeafAccessForTests(string operation) => LeafAccessForTests.Value?.Invoke(operation);
 
     /// <summary>Claims the directory of a directory grant as a private root of the plugin.</summary>
     public static string? ClaimGrantRoot(
@@ -31,6 +44,23 @@ internal static class CapabilityStorageRoots
         return registry.Claim(context.Session.Identity.Id, canonical)
             ? canonical
             : throw new CapabilityStorageException("Storage root belongs to another plugin.");
+    }
+
+    /// <summary>Checks that a directory grant for exactly this root still authorizes writes.</summary>
+    public static bool IsWritable(CapabilityBrokerContext context, string root)
+        => CapabilityAuthorizer.AuthorizeRequested(context.Policy, context.Session, "file.write").Allowed &&
+           StorageWriteGrants.Directories(context.Policy, DateTimeOffset.UtcNow)
+               .Contains(root, StringComparer.FromComparison(CapabilityResourcePaths.PathComparison));
+
+    public static CapabilityStorageException NotAuthorized() => new("Storage path is not authorized.");
+
+    /// <summary>Verifies that a pinned root is still the directory that was claimed or locked.</summary>
+    public static void EnsureSameRoot(PinnedDirectory scope, string canonical)
+    {
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(scope.CanonicalPath), canonical, CapabilityResourcePaths.PathComparison))
+        {
+            throw new CapabilityStorageException("Storage root changed during the operation.");
+        }
     }
 
     public static string Canonicalize(string directory)
@@ -66,26 +96,13 @@ internal static class CapabilityStorageRoots
         }
     }
 
-    /// <summary>Collects the outermost writable directory grant roots of a policy.</summary>
-    public static IReadOnlyList<string> GetWritableRoots(CapabilityPolicy policy)
-    {
-        var roots = policy.Grants
-            .Where(grant => string.Equals(grant.Id, "file.write", StringComparison.Ordinal) &&
-                CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal) &&
-                (grant.Actions.Contains("write") || grant.Actions.Contains("*")))
-            .Select(grant => CapabilityResourcePaths.TryGetGrantDirectory(grant.Resource, out var directory) ? directory : null)
-            .OfType<string>()
-            .Distinct(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison))
-            .ToArray();
-        return roots
-            .Where(root => !roots.Any(other => !ReferenceEquals(other, root) &&
-                CapabilityStorageRootRegistry.IsWithinOrEqual(root, other)))
-            .Select(root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)))
-            .ToArray();
-    }
-
     private sealed class Scope(Action<string>? previous) : IDisposable
     {
         public void Dispose() => BeforeLeafAccessForTests.Value = previous;
+    }
+
+    private sealed class LeafScope(Action<string>? previous) : IDisposable
+    {
+        public void Dispose() => LeafAccessForTests.Value = previous;
     }
 }

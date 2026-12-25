@@ -17,7 +17,7 @@ internal static class RpcPeerFrameSendProbe
     {
         using var stream = new SynchronousSinkStream();
         var connection = new StreamConnection(stream, ownsStream: false);
-        using var sender = new RpcPeerSender(connection, static () => false);
+        var sender = new RpcPeerSender(connection, static () => false);
         using var liveTokenSource = new CancellationTokenSource();
 
         try

@@ -3,6 +3,7 @@ using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Peer;
+using DotBoxD.Services.Peer.Inbound;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Streaming.Budget;
 using DotBoxD.Services.Transport;
@@ -28,7 +29,9 @@ internal sealed partial class RpcStreamManager
     private readonly IPayloadElementBudget? _itemElementBudget;
     private readonly long _maxItemElements;
     private readonly RpcInboundStreamBudget? _budget;
-    private readonly RpcLateStreamControlAllowance _lateControl = new();
+    // Per ended outbound stream: credit returned before its terminal frame arrived (never more frames than the credit
+    // window) and one cancel. The cap lets many streams end together without letting the allowance grow unbounded.
+    private readonly RpcLateFrameAllowance _lateControl = new(WindowSize + 1, 1024 * (WindowSize + 1));
     private int _outboundStreamIdCounter;
     private int _activeInboundCount;
     public RpcStreamManager(
@@ -130,7 +133,7 @@ internal sealed partial class RpcStreamManager
 
     /// <summary>
     /// True when a credit or cancel frame for an unknown outbound stream id may be one a well-behaved remote sent
-    /// before it saw the stream end (see <see cref="RpcLateStreamControlAllowance"/>); false makes it a violation.
+    /// before it saw the stream end (see <see cref="RpcLateFrameAllowance"/>); false makes it a violation.
     /// </summary>
     internal bool TryForgiveLateControlFrame() => _lateControl.TryConsume();
     internal Action<int, RpcStreamReceiver>? AfterInboundReceiverObservedForTest { get; set; }

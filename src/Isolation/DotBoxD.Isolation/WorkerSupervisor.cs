@@ -3,6 +3,9 @@ namespace DotBoxD.Isolation;
 /// <summary>Starts and supervises workers using a required isolation backend.</summary>
 public sealed class WorkerSupervisor
 {
+    /// <summary><see cref="Exception.Data"/> key of a cleanup failure that followed a startup failure.</summary>
+    internal const string CleanupFailureKey = "DotBoxD.Isolation.CleanupFailure";
+
     private readonly IWorkerIsolationBackend _backend;
     private readonly string[] _deniedPaths;
     private readonly object _gate = new();
@@ -45,6 +48,8 @@ public sealed class WorkerSupervisor
         var process = await _backend.LaunchAsync(request, profile, startup.Token).ConfigureAwait(false);
         try
         {
+            startup.Token.ThrowIfCancellationRequested();
+
             if (profile.RequireAuthenticatedIpc || request.Session is not null)
             {
                 await process.AuthenticateAsync(
@@ -59,6 +64,9 @@ public sealed class WorkerSupervisor
             WorkerProcess? previous = null;
             lock (_gate)
             {
+                // Replacing the previous worker is the commit point. A later cancellation keeps the new worker,
+                // because the previous one cannot be restored; revocation still terminates it.
+                startup.Token.ThrowIfCancellationRequested();
                 if (_workers.TryGetValue(request.Identity.Id, out previous))
                 {
                     previous.KillTree();
@@ -73,11 +81,26 @@ public sealed class WorkerSupervisor
             if (previous is not null)
             {
                 await previous.DisposeAsync().ConfigureAwait(false);
+                request.Session?.RevocationToken.ThrowIfCancellationRequested();
             }
         }
-        catch
+        catch (Exception startupFailure)
         {
-            await process.DisposeAsync().ConfigureAwait(false);
+            RemoveIfCurrent(request.Identity.Id, process);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception cleanupFailure) when (startupFailure is OperationCanceledException canceled)
+            {
+                throw new OperationCanceledException(canceled.Message, cleanupFailure, canceled.CancellationToken);
+            }
+            catch (Exception cleanupFailure)
+            {
+                // The startup failure stays primary; keep the cleanup failure for diagnosis.
+                startupFailure.Data[CleanupFailureKey] = cleanupFailure;
+            }
+
             throw;
         }
 
@@ -110,6 +133,12 @@ public sealed class WorkerSupervisor
             return null;
         }
 
+        RemoveIfCurrent(pluginId, process);
+        return null;
+    }
+
+    private void RemoveIfCurrent(string pluginId, WorkerProcess process)
+    {
         lock (_gate)
         {
             if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
@@ -117,8 +146,6 @@ public sealed class WorkerSupervisor
                 _workers.Remove(pluginId);
             }
         }
-
-        return null;
     }
 
     private async Task ObserveExitAsync(string pluginId, WorkerProcess process)
@@ -137,13 +164,7 @@ public sealed class WorkerSupervisor
         }
         finally
         {
-            lock (_gate)
-            {
-                if (_workers.TryGetValue(pluginId, out var current) && ReferenceEquals(current, process))
-                {
-                    _workers.Remove(pluginId);
-                }
-            }
+            RemoveIfCurrent(pluginId, process);
         }
     }
 
@@ -170,10 +191,20 @@ public sealed class WorkerSupervisor
             _workers.Clear();
         }
 
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? firstFailure = null;
         foreach (var process in processes)
         {
-            await process.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                firstFailure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+            }
         }
+
+        firstFailure?.Throw();
     }
 
     private static void ValidateSessionBinding(WorkerLaunchRequest request, IsolationProfile profile)

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using DotBoxD.Services.Peer.Inbound;
 namespace DotBoxD.Services.Client;
 
 internal sealed class PendingRequests : IDisposable
@@ -12,6 +13,9 @@ internal sealed class PendingRequests : IDisposable
     {
         _timeouts = new PendingRequestTimeoutScheduler(CancelExpired);
     }
+
+    /// <summary>Responses that may still arrive for calls this side gave up on, one per call.</summary>
+    public RpcLateFrameAllowance LateResponses { get; } = new(perGrant: 1, max: 4096);
 
     public int Count { get { lock (_requestsGate) { return _requests.Count; } } }
 
@@ -159,10 +163,7 @@ internal sealed class PendingRequests : IDisposable
     /// no-op. This lets a timeout and a response race on a single removal so a delivered response is
     /// never discarded as a spurious cancellation.
     /// </summary>
-    public bool TryCancel(
-        int messageId,
-        IPendingResponse pending,
-        PendingCancellationKind kind)
+    public bool TryCancel(int messageId, IPendingResponse pending, PendingCancellationKind kind)
     {
         if (!TryRemove(messageId, pending))
         {
@@ -214,6 +215,7 @@ internal sealed class PendingRequests : IDisposable
         }
 
         _requests.Remove(messageId);
+        LateResponses.Grant();
         return true;
     }
 

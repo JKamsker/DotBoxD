@@ -1,5 +1,6 @@
 using DotBoxD.Services.Buffers;
 using DotBoxD.Services.Exceptions;
+using DotBoxD.Services.Peer;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Streaming.Frames;
 
@@ -126,7 +127,10 @@ internal sealed partial class RpcStreamManager
         }
     }
 
-    public RpcOutboundStreamSet RegisterOutbound(RpcStreamAttachment attachment, CancellationToken ct)
+    public RpcOutboundStreamSet RegisterOutbound(
+        RpcStreamAttachment attachment,
+        CancellationToken ct,
+        RpcGrantExpiry? grantExpiry = null)
     {
         RpcStreamValidation.ValidateOutboundAttachment(attachment);
         var rows = new (RpcStreamAttachment Attachment, RpcStreamSendState State)[1];
@@ -144,7 +148,7 @@ internal sealed partial class RpcStreamManager
             }
             claimed = true;
             attachment.ThrowIfOwnedSourceDisposed();
-            state = new RpcStreamSendState(attachment.Handle.StreamId, ct);
+            state = new RpcStreamSendState(attachment.Handle.StreamId, ct, grantExpiry);
             if (!_senders.TryAdd(state.StreamId, state))
             {
                 throw new ServiceProtocolException($"Duplicate outbound stream id '{attachment.Handle.StreamId}'.");

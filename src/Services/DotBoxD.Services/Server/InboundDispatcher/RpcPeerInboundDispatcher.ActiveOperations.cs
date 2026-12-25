@@ -30,7 +30,7 @@ internal sealed partial class RpcPeerInboundDispatcher
         try
         {
             using var errorFrame = _responseBuilder.BuildErrorFrame(messageId, RpcErrors.ResponseStreamLimit());
-            await _sendAsync(errorFrame.Memory, CancellationToken.None).ConfigureAwait(false);
+            await _sendAsync(errorFrame.Memory, _stopping.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -25,7 +25,8 @@ public sealed class CapabilitySessionLease : IDisposable
         _source = CancellationTokenSource.CreateLinkedTokenSource(policy.RevocationToken, default);
         Session = new CapabilitySession(policy.Identity, policy.Version, _source.Token)
         {
-            PolicyToken = policy.RevocationToken
+            PolicyToken = policy.RevocationToken,
+            PolicySnapshot = policy.SnapshotIdentity
         };
     }
 
