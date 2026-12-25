@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Measures how long a player waits for a plugin's reaction to something the player did (see the DotArena README).
+       One executable plays both sides: the benchmark process hosts the arena and the player, and starts itself again
+       as the plugin worker. -->
+  <ItemGroup>
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/CodeGeneration/DotBoxD.Plugins.Analyzer/DotBoxD.Plugins.Analyzer.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/CodeGeneration/DotBoxD.Services.SourceGenerator/DotBoxD.Services.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/CodeGeneration/DotBoxD.Plugins.Fody/DotBoxD.Plugins.Fody.csproj" OutputItemType="WeaverFiles" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Hosting/DotBoxD.Plugins/DotBoxD.Plugins.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Kernels/DotBoxD.Kernels.Serialization.Json/DotBoxD.Kernels.Serialization.Json.csproj" />
+    <ProjectReference Include="$(DotBoxDRepoRoot)src/Pushdown/DotBoxD.Pushdown.Services/DotBoxD.Pushdown.Services.csproj" />
+    <ProjectReference Include="../../src/DotArena.Contracts/DotArena.Contracts.csproj" />
+    <ProjectReference Include="../../src/DotArena.Server/DotArena.Server.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Fody" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotArena.Tests" />
+  </ItemGroup>
+
+  <Import Project="$(DotBoxDRepoRoot)src/CodeGeneration/DotBoxD.Plugins.Fody/buildTransitive/DotBoxD.targets" />
+
+</Project>

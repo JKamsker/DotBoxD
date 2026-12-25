@@ -54,9 +54,17 @@ public sealed class SensorsTests
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => limit.RunAsync(async () =>
         {
-            most = Math.Max(most, Interlocked.Increment(ref running));
+            lock (limit)
+            {
+                most = Math.Max(most, ++running);
+            }
+
             await Task.Delay(5);
-            Interlocked.Decrement(ref running);
+            lock (limit)
+            {
+                running--;
+            }
+
             return i;
         })));
 

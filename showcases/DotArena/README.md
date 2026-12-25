@@ -70,6 +70,7 @@ showcases/DotArena/
   src/DotArena.Server/          ASP.NET Core host: game loop, plugin hosting, player sockets, operator API, UI
   plugins/DotArena.Plugins.Perks/   perk rules, Scanner pushdown kernel, Scanner UI panel, unauthorized probe
   plugins/DotArena.Plugins.Bots/    bot behaviors, target-selection pushdown kernel, combat reaction
+  benchmarks/DotArena.Reactions/    how long a player waits for a plugin's reaction
   tests/DotArena.Tests/         engine rules, privacy, authorization, policy and catalog tests
 ```
 
@@ -222,6 +223,69 @@ kernel's `list.empty` of the 16-field `BotSelection` record failed compiled-code
 silently fell back to the interpreter on every call. Building `DotArena.slnx` in Release also built the
 framework in Debug. Both are fixed. To time one host-binding call in isolation, run
 `dotnet benchmarks/DotBoxD.Kernels.Benchmarks/bin/Release/net10.0/DotBoxD.Kernels.Benchmarks.dll --probe-host-binding-calls`.
+
+## Reaction benchmark: from one player's action to the plugin's answer
+
+The comparison above times a plugin's own work. This one times what a player notices:
+
+```text
+player acts -> server -> event -> plugin -> plugin reads the world -> plugin acts -> server -> player sees it
+```
+
+A player asks for advice. The server raises a generic event, and a plugin looks at up to 49 nearby dots through the
+simple API (two reads per dot, 100 in total), picks the least crowded one and sends the player a message.
+
+```bash
+dotnet run -c Release --project showcases/DotArena/benchmarks/DotArena.Reactions
+```
+
+The player's connection has a simulated ping of 30 ms. Median time until the player sees the reaction, on the same
+machine as above:
+
+| The plugin... | on the server's machine | 30 ms away |
+|---|---:|---:|
+| *no plugin: the server answers itself* | *30 ms* | *31 ms* |
+| makes 100 calls, one after another | 36 ms | 3 161 ms |
+| makes 100 calls, as many as possible at once | 32 ms | 124 ms |
+| makes one pushdown call | 32 ms | 92 ms |
+| gets an enriched event and makes one more call | 31 ms | 92 ms |
+| **gets an enriched event** | **31 ms** | **62 ms** |
+
+An *enriched event* already carries the result. The plugin's `Select` has a loop in it that runs on the server for
+each event (see `Plugin/AdvisorPlugin.cs`), so the plugin has nothing left to ask for.
+
+The same with 500 players' requests per second for 10 seconds:
+
+| The plugin... | on the server's machine | 30 ms away | failed | server CPU per request |
+|---|---:|---:|---:|---:|
+| *no plugin* | *31 ms* | *31 ms* | 0 | *0.9 ms* |
+| makes 100 calls, one after another | 36 ms | 3 389 ms | 0 | 8.6 ms |
+| makes 100 calls, as many as possible at once | 33 ms | 129 ms | 0 | 5.8 ms |
+| makes one pushdown call | 32 ms | 95 ms | 0 | 1.8 ms |
+| gets an enriched event and makes one more call | 32 ms | 96 ms | 0 | 1.7 ms |
+| **gets an enriched event** | **32 ms** | **63 ms** | 0 | **1.6 ms** |
+
+(Server CPU is from the run with the plugin on the server's machine. It includes the simulated player, which is most of
+the 0.9 ms in the first row. The machine was in use by other programs, so read small differences as noise.)
+
+**What this shows.**
+
+- **Over a network, round trips decide.** Each one adds the plugin's ping. An enriched event needs none beyond its own
+  delivery and the plugin's answer.
+- **On one machine the player hardly notices.** All approaches are within about 6 ms of each other. What differs is the
+  server's work: without the baseline, 100 calls at once cost it seven to eight times the CPU of an enriched event.
+- **A pushdown call and an enriched event cost the server about the same.** The enriched event saves the round trip. The
+  pushdown call is the better choice when the plugin only sometimes needs the data, because the enriched event is
+  computed for every event that passes the subscription's filter.
+
+**Limits.** A game limits what one plugin may do to the server. This benchmark lifts those limits so that they don't
+decide the result: no cap on frames, bytes or host time per second, and a large sandbox budget per event. With DotArena's
+normal limits, the approaches with 100 calls would be slowed down at about 40 requests per second. One limit is left, the
+4 096 calls a plugin's connection may have waiting. At 1 000 requests per second with the plugin on the server's machine,
+1.3% of the requests that made 100 calls at once failed on it. None of the others failed.
+
+The benchmark starts its own small host with DotArena's world, API and capability checks. The game itself doesn't give
+event kernels access to the world yet, so its own plugins can't enrich events this way.
 
 ## Stress scenario (engine only)
 

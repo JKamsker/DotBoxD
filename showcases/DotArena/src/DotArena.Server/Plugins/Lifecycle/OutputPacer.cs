@@ -35,10 +35,10 @@ internal sealed class OutputPacer(int charsPerWindow, TimeSpan window, int maxFl
         }
 
         _over = true;
-        var remaining = window - Stopwatch.GetElapsedTime(_windowStart);
-        if (remaining > TimeSpan.Zero)
+        // Task.Delay drops fractions of a millisecond. Returning that early would let a flood through until the window ends.
+        while (window - Stopwatch.GetElapsedTime(_windowStart) is var remaining && remaining > TimeSpan.Zero)
         {
-            await Task.Delay(remaining).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds))).ConfigureAwait(false);
         }
 
         Roll();
