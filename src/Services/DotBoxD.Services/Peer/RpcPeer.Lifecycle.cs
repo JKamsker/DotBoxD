@@ -181,7 +181,8 @@ public sealed partial class RpcPeer
                 teardownFailure);
         }
 
-        if (readLoop is not null)
+        // Not readLoop: that is also null when one of its event handlers disposes the peer.
+        if (_started != 0)
         {
             teardownFailure = CaptureTeardownFailure(
                 RpcTelemetry.PeerStopped,

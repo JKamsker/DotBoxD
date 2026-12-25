@@ -27,7 +27,7 @@ public sealed class StalledWritePeerStopTests
     [InlineData("Stream", MessageType.Error, false)]
     public async Task Remote_close_ends_a_stalled_write(string method, MessageType stalled, bool policyBound)
     {
-        var stream = new StalledWriteStream(method, stalled);
+        using var stream = new StalledWriteStream(method, stalled);
         var peer = CreatePeer(stream, policyBound);
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         peer.Disconnected += (_, _) => disconnected.TrySetResult();
@@ -43,7 +43,7 @@ public sealed class StalledWritePeerStopTests
     [Fact]
     public async Task Dispose_ends_a_stalled_write_on_a_stream_the_connection_does_not_own()
     {
-        var stream = new StalledWriteStream("Run", MessageType.Response);
+        using var stream = new StalledWriteStream("Run", MessageType.Response);
         var peer = CreatePeer(stream, policyBound: true).Start();
         await stream.WriteStalled.Task.WaitAsync(TestTimeout);
 
@@ -53,7 +53,7 @@ public sealed class StalledWritePeerStopTests
     [Fact]
     public async Task Dispose_ends_a_stalled_cancel_of_an_outbound_call()
     {
-        var stream = new StalledWriteStream("Run", MessageType.Cancel);
+        using var stream = new StalledWriteStream("Run", MessageType.Cancel);
         var peer = CreatePeer(stream, policyBound: false).Start();
         using var cancellation = new CancellationTokenSource();
         var call = peer.InvokeAsync("Remote", "Run", cancellation.Token);
@@ -67,7 +67,7 @@ public sealed class StalledWritePeerStopTests
     [Fact]
     public async Task Dispose_fails_an_outbound_call_whose_request_write_stays_stalled()
     {
-        var stream = new StalledWriteStream("Run", MessageType.Request);
+        using var stream = new StalledWriteStream("Run", MessageType.Request);
         var peer = CreatePeer(stream, policyBound: false).Start();
         var call = peer.InvokeAsync("Remote", "Run");
         await stream.WriteStalled.Task.WaitAsync(TestTimeout);
@@ -97,6 +97,7 @@ public sealed class StalledWritePeerStopTests
     /// <summary>Delivers two calls of a method, so the second response stream exceeds the limit of one.</summary>
     private sealed class StalledWriteStream : Stream
     {
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly MessageType _stalled;
         private ReadOnlyMemory<byte> _requests;
 
@@ -143,7 +144,15 @@ public sealed class StalledWritePeerStopTests
             }
 
             WriteStalled.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            await _disposed.Task.WaitAsync(cancellationToken);
+            throw new ObjectDisposedException(nameof(StalledWriteStream));
+        }
+
+        /// <summary>Ends a write that outlives its peer; it would keep a shared pooled send operation.</summary>
+        protected override void Dispose(bool disposing)
+        {
+            _disposed.TrySetResult();
+            base.Dispose(disposing);
         }
 
         public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;

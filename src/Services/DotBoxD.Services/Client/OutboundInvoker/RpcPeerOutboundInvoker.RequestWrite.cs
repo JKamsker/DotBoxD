@@ -79,10 +79,10 @@ internal sealed partial class RpcPeerOutboundInvoker
         var expired = Task.Delay(RemainingMilliseconds(deadline), expiry.Token);
         var first = await Task.WhenAny(write, ended, expired).ConfigureAwait(false);
         expiry.Cancel();
-        if (first == expired)
+        if (first == expired && !_pending.TryCancel(pending.MessageId, pending, PendingCancellationKind.Timeout))
         {
-            // A no-op when a response or the connection's end already completed it.
-            _pending.TryCancel(pending.MessageId, pending, PendingCancellationKind.Timeout);
+            // The response arrived before the write reported its end. The call succeeded, so its uploads still start.
+            first = await Task.WhenAny(write, ended).ConfigureAwait(false);
         }
 
         return first == write;
