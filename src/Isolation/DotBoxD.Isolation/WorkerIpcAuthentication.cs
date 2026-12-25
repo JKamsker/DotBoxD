@@ -53,6 +53,11 @@ public sealed class WorkerIpcAuthenticator
     public WorkerIpcProof CreateProof(WorkerIpcChallenge challenge)
     {
         ArgumentNullException.ThrowIfNull(challenge);
+        if (!WorkerIpcValidation.IsValid(challenge))
+        {
+            throw new WorkerIpcProtocolException("Worker challenge fields are invalid.");
+        }
+
         return new WorkerIpcProof(
             challenge.CorrelationId,
             challenge.Identity,
