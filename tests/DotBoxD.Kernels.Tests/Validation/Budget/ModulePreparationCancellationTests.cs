@@ -68,7 +68,8 @@ public sealed class ModulePreparationCancellationTests
         var policy = SandboxPolicyBuilder.Create().Build();
         using var host = SandboxHost.Create(static _ => { });
         await host.PrepareAsync(quick, policy);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        using var cancellation = new CancellationTokenSource();
+        AdversarialInput.CancelSoon(cancellation);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Run(async () =>
             await host.PrepareAsync(module, policy, cancellation.Token)));

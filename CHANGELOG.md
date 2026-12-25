@@ -333,7 +333,8 @@ Services, Kernels, and Pushdown.
   same way. `SandboxHost.PrepareAsync` and plugin installs now observe their cancellation token during validation and
   hashing.
 - **`SandboxHostWorkerClient` prepares a plan once for all requests that wait for it:** a request whose token expires
-  no longer waits for its preparation to end, and the preparation is kept for later requests.
+  no longer waits for its preparation to end but throws `OperationCanceledException`, which hosts report as before, and
+  the preparation is kept for later requests.
 - **Hashing a module no longer builds its canonical form in memory:** each backslash or control character in a string
   doubles per level of nested expressions in that form, so a JSON module of under 1 KB could take gigabytes. It is now
   hashed as it is written, with the same result, and refused past 1,073,741,824 characters (`E-IR-LIMIT`).

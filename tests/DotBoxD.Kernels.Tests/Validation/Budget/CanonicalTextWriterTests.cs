@@ -48,7 +48,7 @@ public sealed class CanonicalTextWriterTests
         using var cancellation = new CancellationTokenSource();
         using var writer = CanonicalTextWriter.ForHash(cancellation.Token);
         var record = Escaped(levels: 28);
-        cancellation.CancelAfter(TimeSpan.FromMilliseconds(20));
+        AdversarialInput.CancelSoon(cancellation);
 
         Assert.ThrowsAny<OperationCanceledException>(() => writer.Write(record));
     }

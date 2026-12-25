@@ -1,11 +1,13 @@
 using System.Diagnostics;
-using System.Numerics;
+using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Policies;
 using DotBoxD.Kernels.Sandbox;
 using DotBoxD.Kernels.Sandbox.Values;
 using DotBoxD.Kernels.Serialization.Json.Hosting;
 using DotBoxD.Kernels.Tests._TestSupport;
+using DotBoxD.Kernels.Validation;
+using DotBoxD.Kernels.Validation.Model;
 
 namespace DotBoxD.Kernels.Tests.Validation.Budget;
 
@@ -159,16 +161,16 @@ public sealed class ModulePreparationCostTests
         Assert.Equal(code, failure.Diagnostics[0].Code);
     }
 
-    // Hashing the name again in each scope compared it with 90 others there, 500 scopes deep: over ten seconds.
+    // Hashing the name again in each scope compared it with 60 others there, 500 scopes deep: ten seconds.
     [Fact]
     public void Local_names_with_the_same_hash_are_looked_up_quickly()
     {
         const int levels = 500;
-        const int locals = 90;
-        var names = NamesWithOneHash((levels * locals) + 1);
+        const int locals = 60;
+        var names = AdversarialInput.NamesWithOneDictionaryHash((levels * locals) + 1);
         var read = new VariableExpression(names[^1], Span);
         IReadOnlyList<Statement> body = [new ExpressionStatement(
-            new CallExpression("list.of", [.. Enumerable.Repeat(read, 7_000)], null, Span), Span)];
+            new CallExpression("list.of", [.. Enumerable.Repeat(read, 35_000)], null, Span), Span)];
         for (var level = 0; level < levels; level++)
         {
             var first = level * locals;
@@ -177,7 +179,12 @@ public sealed class ModulePreparationCostTests
         }
 
         var parameter = new Parameter(names[^1], SandboxType.I32);
-        var elapsed = Prepared(new SandboxFunction("f", false, [parameter], SandboxType.I32, [.. body, Return(Int(0))]));
+        var module = Module(
+            EntryPoint([Return(Int(0))]),
+            new SandboxFunction("f", false, [parameter], SandboxType.I32, [.. body, Return(Int(0))]));
+        using var host = SandboxTestHost.Create();
+
+        var elapsed = AdversarialInput.ProcessorTime(() => Prepare(host, module));
 
         Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
     }
@@ -196,44 +203,32 @@ public sealed class ModulePreparationCostTests
         }
 
         var uses = Enumerable.Repeat<Statement>(new ExpressionStatement(nested, Span), 12_000);
-        var elapsed = Stopwatch.StartNew();
+        var module = Module(EntryPoint([empty, .. uses, Return(Int(0))]));
+        SandboxValidationException? failure = null;
 
-        var failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, Module(EntryPoint([empty, .. uses, Return(Int(0))]))));
+        var elapsed = AdversarialInput.ProcessorTime(
+            () => failure = Assert.Throws<SandboxValidationException>(() => Prepare(host, module)));
 
-        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
-        Assert.Contains(failure.Diagnostics, static d => d.Code == "E-TYPE-UNKNOWN");
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.Contains(failure!.Diagnostics, static d => d.Code == "E-TYPE-UNKNOWN");
     }
 
-    private static TimeSpan Prepared(SandboxFunction function)
+    // The set of required capabilities took 15 seconds to build, and no token could stop it.
+    [Fact]
+    public void Capability_names_with_the_same_hash_are_collected_quickly()
     {
-        using var host = SandboxTestHost.Create();
-        var elapsed = Stopwatch.StartNew();
-        Prepare(host, Module(EntryPoint([Return(Int(0))]), function));
-        return elapsed.Elapsed;
-    }
-
-    // Solves the hash .NET starts with, before a table with many collisions switches to a random one: characters 4 and 5
-    // cancel out what characters 0 and 1 contributed.
-    private static string[] NamesWithOneHash(int count)
-    {
-        const uint seed = (5381u << 16) + 5381u;
-        static uint Step(uint hash) => BitOperations.RotateLeft(hash, 5) + hash;
-        var names = new List<string>(count);
-        for (var first = 0x4e00; names.Count < count; first++)
+        var names = AdversarialInput.NamesWithOneFrozenHash(80_000);
+        var module = Module(EntryPoint([Return(Int(0))])) with
         {
-            for (var second = 0x4e00; second < 0x4f90 && names.Count < count; second++)
-            {
-                var hash = Step(seed) ^ ((uint)first | ((uint)second << 16));
-                var rest = 0x12345678u ^ Step(hash);
-                var (low, high) = ((char)rest, (char)(rest >> 16));
-                if (char.IsLetterOrDigit(low) && char.IsLetterOrDigit(high))
-                {
-                    names.Add(new string([(char)first, (char)second, 'a', 'a', low, high, 'a', 'a']));
-                }
-            }
-        }
+            Metadata = new Dictionary<string, string> { ["dotboxd.requiredCapabilities"] = string.Join(';', names) }
+        };
+        var bindings = new BindingRegistryBuilder().Build();
+        ModuleValidationResult? result = null;
 
-        return [.. names];
+        var elapsed = AdversarialInput.ProcessorTime(() => result = new ModuleValidator().Validate(module, bindings));
+
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.Equal(names.ToHashSet(StringComparer.Ordinal).Count, result!.RequiredCapabilities.Count);
     }
 
     private static long Allocated(Action action)

@@ -78,7 +78,7 @@ public sealed class ModulePreparationBudgetTests
     }
 
     // The canonical form escapes each nested expression again, so a backslash doubles on every level. This module
-    // passes JSON import, and hashing it used to need 2^50 characters.
+    // passes JSON import, and hashing it used to need more than 2^50 characters.
     [Fact]
     public async Task Escaped_text_cannot_grow_the_canonical_form_without_limit()
     {
