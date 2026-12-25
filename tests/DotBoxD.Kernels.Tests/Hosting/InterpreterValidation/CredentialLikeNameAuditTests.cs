@@ -43,6 +43,51 @@ public sealed class CredentialLikeNameAuditTests
     }
 
     [Fact]
+    public async Task Compiled_file_write_records_the_redacted_path()
+    {
+        using var root = new TempRoot();
+        var host = SandboxTestHost.Create(compiler: true);
+        var module = await host.ImportJsonAsync(
+            CallModule("file.write", "file.writeText", "Unit", """{ "path": "basic plan.txt" }, { "string": "ok" }"""));
+        var plan = await host.PrepareAsync(
+            module,
+            SandboxPolicyBuilder.Create()
+                .AllowRuntimeAsync()
+                .GrantFileWrite(root.Path, 1024, allowCreate: true, allowOverwrite: false)
+                .WithFuel(5_000)
+                .Build());
+
+        var result = await host.ExecuteAsync(
+            plan,
+            "main",
+            SandboxValue.Unit,
+            new SandboxExecutionOptions { Mode = ExecutionMode.Compiled, AllowFallbackToInterpreter = false });
+
+        Assert.True(result.Succeeded, result.Error?.SafeMessage);
+        Assert.Equal(ExecutionMode.Compiled, result.ActualMode);
+        var audit = Assert.Single(result.AuditEvents, e => e.BindingId == "file.writeText");
+        Assert.Equal("sandbox://file.write/basic [redacted]", audit.ResourceId);
+    }
+
+    [Fact]
+    public async Task Failed_file_read_keeps_its_error_and_redacted_audit()
+    {
+        using var root = new TempRoot();
+        var outcome = await ExecuteAsync(
+            CallModule("file.read", "file.readText", "String", """{ "path": "basic plan.txt" }"""),
+            SandboxPolicyBuilder.Create()
+                .AllowRuntimeAsync()
+                .GrantFileRead(root.Path, 1024)
+                .WithFuel(5_000)
+                .Build(),
+            configure: Configure);
+
+        Assert.Equal(SandboxErrorCode.NotFound, outcome.Result.Error?.Code);
+        var audit = Assert.Single(outcome.Result.AuditEvents, e => e.BindingId == "file.readText");
+        Assert.Equal("basic [redacted]", audit.ResourceId);
+    }
+
+    [Fact]
     public async Task File_write_with_allowed_extensions_accepts_redaction_inside_a_segment()
     {
         using var root = new TempRoot();
@@ -91,18 +136,21 @@ public sealed class CredentialLikeNameAuditTests
     }
 
     [Theory]
-    [InlineData("basic%20plan", "basic [redacted]")]
-    [InlineData("my%20token%3Dabc/file", "my token=[redacted]")]
-    [InlineData("line%0Abreak", "line break")]
-    [InlineData("plan", "plan")]
-    public async Task Http_get_keeps_result_and_redacted_audit(string path, string auditedPath)
+    [InlineData("api.example.com", "basic%20plan", "basic [redacted]")]
+    [InlineData("api.example.com", "my%20token%3Dabc/file", "my token=[redacted]")]
+    [InlineData("api.example.com", "line%0Abreak", "line break")]
+    [InlineData("api.example.com", "x://%2Btoken:a/b,c@h", "x://[redacted]@h")]
+    [InlineData("api.example.com", "plan", "plan")]
+    [InlineData("auth-token:8443", "plan", "plan")]
+    [InlineData("auth-token:8443", "basic%20plan", "basic [redacted]")]
+    public async Task Http_get_keeps_result_and_redacted_audit(string authority, string path, string auditedPath)
     {
         var host = SandboxTestHost.Create(networkInvoker: NetworkTestFixtures.FakeInvoker("ok"));
-        var module = await host.ImportJsonAsync(NetworkTestFixtures.NetworkJson("https://api.example.com/" + path));
+        var module = await host.ImportJsonAsync(NetworkTestFixtures.NetworkJson($"https://{authority}/{path}"));
         var plan = await host.PrepareAsync(
             module,
             NetworkTestFixtures.NetworkPolicyBuilder()
-                .GrantHttpGet(["api.example.com"], maxResponseBytes: 1024)
+                .GrantHttpGet([authority], maxResponseBytes: 1024)
                 .WithFuel(5_000)
                 .Build());
 
@@ -110,7 +158,7 @@ public sealed class CredentialLikeNameAuditTests
 
         Assert.True(result.Succeeded, result.Error?.SafeMessage);
         var audit = Assert.Single(result.AuditEvents, e => e.BindingId == "net.http.get");
-        Assert.Equal("https://api.example.com/" + auditedPath, audit.ResourceId);
+        Assert.Equal($"https://{authority}/{auditedPath}", audit.ResourceId);
     }
 
     [Theory]
@@ -120,6 +168,7 @@ public sealed class CredentialLikeNameAuditTests
     [InlineData("tenant-basic-readonly-v1", "tenant-basic-readonly-v1", false)]
     [InlineData("accountkey:abc", "[redacted]", false)]
     [InlineData("privatekey:abc", "[redacted]", false)]
+    [InlineData("privatekey-rotation", "privatekey-rotation", false)]
     public async Task Policy_id_does_not_fail_the_run(string policyId, string auditedPolicyId, bool throughWorker)
     {
         var outcome = await ExecuteAsync(
@@ -160,7 +209,7 @@ public sealed class CredentialLikeNameAuditTests
         string[] parts =
         [
             "basic", "bearer", "authorization", "token", "api_key", "://", "a", "b c", "[redacted]",
-            " ", ":", "=", "@", "/", ",", ";", ".", "\n"
+            " ", ":", "=", "@", "/", "/b,c", ",", ";", ".", "\n"
         ];
         foreach (var first in parts)
             foreach (var second in parts)
@@ -171,6 +220,17 @@ public sealed class CredentialLikeNameAuditTests
                         Assert.Equal(once, AuditTextSanitizer.SanitizeAndRedact(once));
                     }
     }
+
+    [Theory]
+    [InlineData("https://token:8443/plan", true)]
+    [InlineData("https://token:8443", true)]
+    [InlineData("https://token:abc/plan", false)]
+    [InlineData("https://token:8443/my token=abc", false)]
+    [InlineData("https://user:123@host/plan", false)]
+    [InlineData("https://token:99999/plan", false)]
+    [InlineData("target:token:8443", false)]
+    public void Only_a_port_number_is_exempt_from_the_resource_check(string resourceId, bool safe)
+        => Assert.Equal(safe, WorkerAuditTextSafety.ResourceIsSafe(resourceId));
 
     private static void AssertSucceeded(InterpreterValidationOutcome outcome, string bindingId, string resourceId)
     {

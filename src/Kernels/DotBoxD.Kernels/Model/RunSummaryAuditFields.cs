@@ -26,14 +26,14 @@ public static class RunSummaryAuditFields
         "apikey",
         "account-key",
         "account_key",
-        "accountkey",
+        "accountkey:",
         "client-key",
         "client_key",
         "client-secret",
         "client_secret",
         "private-key",
         "private_key",
-        "privatekey"
+        "privatekey:"
     ];
 
     public static IReadOnlyDictionary<string, string> Create(

@@ -5,6 +5,7 @@ namespace DotBoxD.Kernels.Runtime.Bindings;
 
 internal static class SafeFileAudit
 {
+    private const string SandboxScheme = "sandbox://";
     private const string PathExtensionField = "pathExtension";
     private const string WriteDispositionField = "writeDisposition";
 
@@ -90,8 +91,19 @@ internal static class SafeFileAudit
 
     // The host refuses audit text that SanitizeAndRedact would still change, so a path such as "basic plan.txt",
     // which reads like an authorization header, has to be redacted here.
+    // The fixed "sandbox://" scheme is left out because its ':' would defeat the sanitizer's fast path for clean text.
     private static string Sanitize(string value)
-        => AuditTextSanitizer.SanitizeAndRedact(AuditTextSanitizer.RedactPathSegments(value.Replace('\\', '/')));
+    {
+        var resource = AuditTextSanitizer.RedactPathSegments(value.Replace('\\', '/'));
+        if (!resource.StartsWith(SandboxScheme, StringComparison.Ordinal))
+        {
+            return AuditTextSanitizer.SanitizeAndRedact(resource);
+        }
+
+        var path = resource[SandboxScheme.Length..];
+        var sanitized = AuditTextSanitizer.SanitizeAndRedact(path);
+        return ReferenceEquals(path, sanitized) ? resource : SandboxScheme + sanitized;
+    }
 
     private static void AddPathExtension(IDictionary<string, string> fields, string resource)
     {
