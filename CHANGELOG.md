@@ -411,7 +411,6 @@ Services, Kernels, and Pushdown.
   unsafe diagnostic id) is withheld. The check on worker results changes in the same way, except that a worker result
   with a denied capability or such an error text is still refused.
 
-
 ---
 
 The entries below predate the DotBoxD rebrand and refer to the former ShaRPC API names. They are
