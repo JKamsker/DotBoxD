@@ -391,10 +391,12 @@ Services, Kernels, and Pushdown.
   the trail holds the success record of the write followed by the failure. Before, only the failure was recorded. The
   failure record of any binding that had already recorded success now reads `binding failed after emitting its success
   audit`. An `entity:` resource id chosen by the kernel is recorded as `entity:[redacted]` when it holds control
-  characters or looks like a secret, or is longer than 256 characters.
+  characters or looks like a secret, or is longer than 256 characters. An asynchronous write that is still pending when the run is
+  cancelled or times out is recorded only as failed, as before.
 - **`LiveUpdateMode.AsyncSet`:** repeated events no longer queue one background task each while a live-setting update
-  is slow. One update runs per settings type, with at most one follow-up that applies the latest values. An update no
-  longer writes unchanged values back to the settings object they came from, which could undo a newer assignment.
+  is slow. One update runs per settings type, with at most one follow-up that applies the latest values. Unless
+  another commit came in between, an update no longer writes unchanged values back to the settings object they came
+  from, which could undo a newer assignment.
 - **Interpreter and worker results:** a call that recorded its success and then failed, for example because its return
   value had the wrong type, now keeps its error code and audit trail. Before, the run reported `HostFailure` without
   either.

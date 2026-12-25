@@ -149,16 +149,20 @@ public sealed class PendingLiveUpdateQueueBoundTests
     }
 }
 
-/// <summary>Pauses a read after it took the value, as when the run is descheduled before it commits.</summary>
+/// <summary>Pauses a read after it took the value, or a write before it stores it, as a descheduled thread would.</summary>
 internal sealed class PausingFireDamageSettings
 {
     private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _writeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _pauseNextRead;
+    private int _pauseNextWrite;
     private int _minDamage = 100;
     private int _reads;
 
     public Task ReadStarted => _readStarted.Task;
+
+    public Task WriteStarted => _writeStarted.Task;
 
     public int Reads => Volatile.Read(ref _reads);
 
@@ -177,10 +181,21 @@ internal sealed class PausingFireDamageSettings
 
             return value;
         }
-        set => Volatile.Write(ref _minDamage, value);
+        set
+        {
+            if (Interlocked.Exchange(ref _pauseNextWrite, 0) == 1)
+            {
+                _writeStarted.SetResult();
+                Assert.True(_resume.Task.Wait(TimeSpan.FromSeconds(30)));
+            }
+
+            Volatile.Write(ref _minDamage, value);
+        }
     }
 
     public void PauseNextRead() => Volatile.Write(ref _pauseNextRead, 1);
+
+    public void PauseNextWrite() => Volatile.Write(ref _pauseNextWrite, 1);
 
     public void Resume() => _resume.TrySetResult();
 }
