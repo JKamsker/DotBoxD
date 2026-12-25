@@ -16,7 +16,6 @@ public sealed class InterpreterResultValidationTests
     [InlineData(MalformedResultKind.SuccessWithoutValue)]
     [InlineData(MalformedResultKind.FailureWithoutError)]
     [InlineData(MalformedResultKind.WrongValueType)]
-    [InlineData(MalformedResultKind.UnsafeFailureError)]
     [InlineData(MalformedResultKind.WrongModuleHash)]
     [InlineData(MalformedResultKind.WrongPlanHash)]
     [InlineData(MalformedResultKind.WrongPolicyHash)]
@@ -42,6 +41,25 @@ public sealed class InterpreterResultValidationTests
         AssertSanitizedHostFailure(result, plan, runId);
         Assert.Equal(result.AuditEvents, observed);
         Assert.DoesNotContain(observed, auditEvent => auditEvent.Message == UntrustedAuditMarker);
+    }
+
+    [Fact]
+    public async Task Unsafe_error_text_is_withheld_without_replacing_the_result()
+    {
+        var interpreter = new MalformedResultInterpreter(MalformedResultKind.UnsafeFailureError);
+        var observed = new List<SandboxAuditEvent>();
+        using var host = CreateHost(interpreter, observed.Add);
+        var plan = await PrepareAsync(host);
+
+        var result = await ExecuteAsync(host, plan, SandboxRunId.New(), suppressSuccessfulSummary: false);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(
+            new SandboxError(SandboxErrorCode.ValidationError, "execution failed; error text withheld"),
+            result.Error);
+        Assert.Equal(interpreter.ReturnedResult!.ResourceUsage, result.ResourceUsage);
+        Assert.Equal(SandboxErrorCode.ValidationError, Assert.Single(result.AuditEvents).ErrorCode);
+        Assert.Equal(result.AuditEvents, observed);
     }
 
     [Fact]
@@ -208,7 +226,7 @@ public sealed class InterpreterResultValidationTests
                 MalformedResultKind.WrongValueType => valid with { Value = SandboxValue.FromString("wrong") },
                 MalformedResultKind.UnsafeFailureError => valid with
                 {
-                    Error = new SandboxError(valid.Error!.Code, "authorization bearer secret token")
+                    Error = new SandboxError(valid.Error!.Code, "authorization bearer secret token", "token:1")
                 },
                 MalformedResultKind.WrongModuleHash => valid with { ModuleHash = new string('a', 64) },
                 MalformedResultKind.WrongPlanHash => valid with { PlanHash = new string('b', 64) },
