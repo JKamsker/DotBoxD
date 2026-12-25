@@ -69,12 +69,32 @@ public sealed class ConstructorReplayFallbackTests
     [Fact]
     public void Changed_value_under_a_settable_member_fails_closed()
     {
-        Assert.Throws<MessagePackSerializationException>(() => new MessagePackRpcSerializer().Serialize(
-            new ArrayBufferWriter<byte>(),
-            new OrderDto(["a"]) { Lines = [new LineDto(5)] }));
-        Assert.Throws<MessagePackSerializationException>(() => new MessagePackRpcSerializer().Serialize(
-            new ArrayBufferWriter<byte>(),
-            new WidenedOrderDto(1) { Lines = [new LineDto(5)] }));
+        Assert.Equal(0, Assert.Single(RoundTrip(new OrderDto(["a"]) { Lines = [new LineDto(0)] }).Lines).Cents);
+        AssertFailsClosed(new OrderDto(["a"]) { Lines = [new LineDto(5)] });
+
+        // The formatter with private access cannot be predicted.
+        Assert.Equal(0, Assert.Single(RoundTrip(new PrivateOrderDto(1) { Lines = [new LineDto(0)] }).Lines).Cents);
+        AssertFailsClosed(new PrivateOrderDto(1) { Lines = [new LineDto(5)] });
+    }
+
+    [Fact]
+    public void Swapped_values_are_not_mistaken_for_a_reordered_collection()
+    {
+        Assert.Equal(1, RoundTrip(new SwappingDto(1, 1)).First);
+        AssertFailsClosed(new SwappingDto(1, 2));
+        AssertFailsClosed(new HiddenSwapDto(1, 2));
+        AssertFailsClosed(new OrderDto(["a"]) { Pair = new SwappingDto(1, 2) });
+    }
+
+    [Fact]
+    public void Private_constructor_is_validated_for_scalar_values()
+    {
+        var serializer = MessagePackRpcSerializer.CreateWithResolver(ContractlessStandardResolverAllowPrivate.Instance);
+        var writer = new ArrayBufferWriter<byte>();
+
+        serializer.Serialize(writer, new PrivateScalarDto(0));
+
+        Assert.Throws<MessagePackSerializationException>(() => serializer.Serialize(writer, new PrivateScalarDto(5)));
     }
 
     [Fact]
@@ -82,6 +102,13 @@ public sealed class ConstructorReplayFallbackTests
     {
         Assert.NotNull(ConstructorReplayShape.TryCreate(typeof(BoxedIdDto))!.Constructor);
         Assert.Equal(3, RoundTrip(new BoxedIdDto(3)).Id);
+    }
+
+    private static void AssertFailsClosed<T>(T value)
+    {
+        var exception = Assert.Throws<MessagePackSerializationException>(
+            () => new MessagePackRpcSerializer().Serialize(new ArrayBufferWriter<byte>(), value));
+        Assert.Contains("constructor-bound get-only values", exception.Message);
     }
 
     private static T RoundTrip<T>(T value)
@@ -97,16 +124,68 @@ public sealed class ConstructorReplayFallbackTests
         public IReadOnlyList<string> Tags { get; } = tags;
 
         public List<LineDto> Lines { get; set; } = [];
+
+        public SwappingDto? Pair { get; set; }
     }
 
-    [MessagePackObject]
-    public sealed class WidenedOrderDto(long id)
+    [MessagePackObject(AllowPrivate = true)]
+    public sealed partial class PrivateOrderDto(long id)
     {
+        [IgnoreMember]
+        private int _reads;
+
         [Key(0)]
-        public int Id { get; } = (int)id;
+        public long Id { get; } = id;
 
         [Key(1)]
         public List<LineDto> Lines { get; set; } = [];
+
+        public int CountRead() => ++_reads;
+    }
+
+    [MessagePackObject(AllowPrivate = true)]
+    public sealed partial class SwappingDto(int first, int second)
+    {
+        [IgnoreMember]
+        private int _reads;
+
+        [Key(0)]
+        public int First { get; } = second;
+
+        [Key(1)]
+        public int Second { get; } = first;
+
+        public int CountRead() => ++_reads;
+    }
+
+    // The swapped values are not public, so they cannot be compared one by one.
+    [MessagePackObject(AllowPrivate = true)]
+    public sealed partial class HiddenSwapDto(int first, int second)
+    {
+        [Key(0)]
+        private readonly int _first = second;
+
+        [Key(1)]
+        private readonly int _second = first;
+
+        [IgnoreMember]
+        public int Sum => _first + _second;
+    }
+
+    // The public constructor keeps the value, but a formatter with private access picks the longer one.
+    public sealed class PrivateScalarDto
+    {
+        public PrivateScalarDto(int id) => Id = id;
+
+        private PrivateScalarDto(int id, int extra)
+        {
+            Id = id * 2;
+            Extra = extra;
+        }
+
+        public int Id { get; }
+
+        public int Extra { get; set; }
     }
 
     [MessagePackObject]
