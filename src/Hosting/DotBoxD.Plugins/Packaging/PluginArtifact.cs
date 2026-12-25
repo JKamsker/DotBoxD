@@ -67,9 +67,11 @@ public sealed record PluginArtifact(
             return JsonSerializer.Deserialize<PluginArtifact>(json, s_options)
                 ?? throw new InvalidDataException("The JSON is not a plugin artifact.");
         }
-        catch (JsonException exception)
+        // The serializer reports an unpaired surrogate in the input as an ArgumentException.
+        catch (Exception exception) when (exception is JsonException or ArgumentException)
         {
-            throw new InvalidDataException("The JSON is not a valid plugin artifact.", exception);
+            throw new InvalidDataException(
+                $"The JSON is not a valid version {CurrentSchemaVersion} plugin artifact.", exception);
         }
     }
 }

@@ -16,6 +16,7 @@ public sealed class PluginTrustPolicy
 {
     private readonly Dictionary<(string Publisher, string KeyId), byte[]> _keys = [];
 
+    /// <summary>Creates a policy from the keys the host approves.</summary>
     /// <param name="approvedKeys">The approved keys. A publisher may have several, for example during rotation.</param>
     /// <param name="allowUnsigned">Accept artifacts that carry neither a key ID nor a signature.</param>
     /// <exception cref="ArgumentException">A publisher name or key is not usable.</exception>
@@ -41,7 +42,8 @@ public sealed class PluginTrustPolicy
 
     /// <summary>
     /// Checks the envelope and its signature, and only then parses the package. An artifact with an invalid or
-    /// unapproved signature is rejected even when <see cref="AllowUnsigned"/> is true.
+    /// unapproved signature is rejected even when <see cref="AllowUnsigned"/> is true. An approved publisher may
+    /// sign any plugin ID, so on an upgrade also check that the publisher stayed the same.
     /// </summary>
     /// <exception cref="InvalidDataException">The artifact is malformed, altered or not trusted.</exception>
     /// <exception cref="DotBoxD.Kernels.Model.SandboxValidationException">The package itself is not valid.</exception>

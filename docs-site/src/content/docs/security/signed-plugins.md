@@ -40,8 +40,9 @@ trust, never from the artifact.
 - `Verify` checks the content hash and signature before it parses the package.
 - An altered, malformed or unapproved artifact throws `InvalidDataException`. A trusted artifact whose package is not
   valid throws `SandboxValidationException`.
-- Unsigned artifacts are rejected unless you pass `allowUnsigned: true`. That option never excuses a bad signature.
-  `verified.Publisher` is null for them, because nothing proves the claim.
+- Unsigned artifacts are rejected unless you pass `allowUnsigned: true`. A bad signature still fails then, but anyone can
+  strip a signature, so check `verified.IsSigned` before you rely on the origin. `verified.Publisher` is null for
+  unsigned artifacts, because nothing proves the claim.
 - To rotate a key, approve both keys for a while. To revoke one, build a policy without it. Kernels that are already
   installed keep running until you uninstall them.
 
@@ -51,24 +52,33 @@ publish it for `verified.Identity`.
 
 ## Review an upgrade
 
-Compare the installed package with the new one:
+Any approved publisher can sign any plugin ID. Store `verified.Publisher` when you install a plugin, and accept an
+upgrade only from the same publisher. Then compare the installed package with the new one:
 
 ```csharp
+if (verified.Publisher != installedPublisher)
+{
+    throw new InvalidOperationException("The upgrade comes from a different publisher.");
+}
+
 var changes = PluginCapabilityChanges.Compare(installedKernel.Package, verified.Package);
 if (changes.RequiresAdditionalPermission)
 {
     // Ask an administrator before you extend the grants and install.
-    Show(changes.Capabilities.Added, changes.Effects.Added, changes.Events.Added, changes.CallbackEvents.Added);
+    Show(changes.Capabilities.Added, changes.Effects.Added, changes.Events.Added, changes.CallbackEvents.Added,
+        changes.ResultEvents.Added);
 }
 ```
 
-`Capabilities`, `Effects`, `Events` and `CallbackEvents` each have sorted `Added`, `Removed` and `Unchanged` lists.
-`CallbackEvents` are events whose data or result crosses to the plugin's own process.
+Each list has sorted `Added`, `Removed` and `Unchanged` entries. `CallbackEvents` are events whose data or result crosses
+to the plugin's own process. `ResultEvents` are hooks the plugin answers, instead of only observing them.
 
 The names come from the plugin, so escape them for the place you show them. Some things stay with the host:
 
 - **The comparison grants nothing.** It shows what the package requests, and a mismatch between the manifest and the IR
   fails at install.
 - **Grant parameters are not compared.** Network destinations, file roots and quotas are part of your policy.
+- **Other manifest changes are not compared.** Examples are hook priority, the type a callback sends, live settings and
+  entrypoints.
 - **Older versions are not rejected.** A signed old version still verifies, so compare `Package.Module.Version` if you
   want to block downgrades.

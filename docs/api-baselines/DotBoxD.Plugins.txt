@@ -253,6 +253,7 @@ public PluginPermissionDelta CallbackEvents { get; }
 public PluginPermissionDelta Capabilities { get; }
 public PluginPermissionDelta Effects { get; }
 public PluginPermissionDelta Events { get; }
+public PluginPermissionDelta ResultEvents { get; }
 public PluginServer RegisterEventAdapter<TEvent>(IPluginEventAdapter<TEvent> adapter)
 public PluginSession CreateSession( DotBoxD.Capabilities.CapabilitySession capabilitySession, PluginSessionOptions options)
 public PluginSession CreateSession()

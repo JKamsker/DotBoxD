@@ -39,6 +39,10 @@ public sealed class PluginCapabilityChanges
             package.Manifest.Subscriptions
                 .Where(subscription => subscription.LocalTerminal || subscription.ResultLocalTerminal)
                 .Select(subscription => subscription.Event));
+        ResultEvents = Delta(previous, next, static package =>
+            package.Manifest.Subscriptions
+                .Where(subscription => subscription.ResultType is not null)
+                .Select(subscription => subscription.Event));
     }
 
     /// <summary>Capability IDs the package requires.</summary>
@@ -53,11 +57,21 @@ public sealed class PluginCapabilityChanges
     /// <summary>Subscribed events whose data or result crosses to the plugin's own process.</summary>
     public PluginPermissionDelta CallbackEvents { get; }
 
-    /// <summary>Whether the upgrade asks for anything the previous package did not.</summary>
-    public bool RequiresAdditionalPermission
-        => Capabilities.Added.Count + Effects.Added.Count + Events.Added.Count + CallbackEvents.Added.Count > 0;
+    /// <summary>Subscribed events the package answers with a result the host uses, instead of only observing.</summary>
+    public PluginPermissionDelta ResultEvents { get; }
 
-    /// <summary>Compares two versions of the same plugin.</summary>
+    /// <summary>
+    /// Whether any of the lists gained an entry. Other manifest changes, such as hook priority, projected types,
+    /// live settings and entrypoints, are not compared.
+    /// </summary>
+    public bool RequiresAdditionalPermission
+        => Capabilities.Added.Count + Effects.Added.Count + Events.Added.Count +
+           CallbackEvents.Added.Count + ResultEvents.Added.Count > 0;
+
+    /// <summary>
+    /// Compares two versions of the same plugin. Packages do not name a publisher, so check separately that
+    /// <see cref="VerifiedPluginArtifact.Publisher"/> is the one that published the installed version.
+    /// </summary>
     /// <param name="previous">The installed package, for example <see cref="Kernel.InstalledKernel.Package"/>.</param>
     /// <param name="next">The proposed package, for example <see cref="VerifiedPluginArtifact.Package"/>.</param>
     /// <exception cref="ArgumentException">The packages have different plugin IDs.</exception>

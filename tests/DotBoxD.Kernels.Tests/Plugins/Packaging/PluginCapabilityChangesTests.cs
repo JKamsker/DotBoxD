@@ -44,6 +44,25 @@ public sealed class PluginCapabilityChangesTests
         Assert.True(Requires(baseline, Package(["read"], ["Cpu"], subscription with { LocalTerminal = true })));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Starting_to_answer_an_observed_event_requires_permission(bool callback)
+    {
+        var observed = new HookSubscriptionManifest("Damage", "K") { LocalTerminal = callback };
+        var answered = new HookSubscriptionManifest("Damage", "K")
+        {
+            ResultType = "DamageResult",
+            ResultLocalTerminal = callback
+        };
+
+        var changes = PluginCapabilityChanges.Compare(Package([], [], observed), Package([], [], answered));
+
+        Assert.Equal(["Damage"], changes.ResultEvents.Added);
+        Assert.Empty(changes.CallbackEvents.Added);
+        Assert.True(changes.RequiresAdditionalPermission);
+    }
+
     [Fact]
     public void Module_requests_the_manifest_omits_are_reported()
     {

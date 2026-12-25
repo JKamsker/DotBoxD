@@ -31,7 +31,8 @@ Services, Kernels, and Pushdown.
 - **Signed plugin artifacts and capability changes on upgrade:** `PluginArtifactSigning` wraps an exported plugin
   package with its publisher and an RSA-PSS signature, and `PluginTrustPolicy` accepts only publishers and keys the
   host approved. Unsigned artifacts need an explicit opt-in. `PluginCapabilityChanges.Compare` lists the capabilities,
-  effects and events an upgrade adds or drops. All of it is optional: existing package JSON and installs are unchanged.
+  effects, events and hook results an upgrade adds or drops. All of it is optional: existing package JSON and installs
+  are unchanged.
   See [Signed plugins and upgrades](https://dotboxd.kamsker.at/security/signed-plugins/).
 - **Statement bodies in event pipelines:** the `Select` of a hook or subscription chain accepts a lambda with a body:
   locals, `if`, loops and awaited host calls, for example `async (e, ctx) => { foreach (...) ... return ...; }`. It

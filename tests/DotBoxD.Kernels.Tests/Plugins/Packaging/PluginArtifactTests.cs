@@ -152,7 +152,15 @@ public sealed class PluginArtifactTests : IDisposable
         var artifact = new PluginArtifact(
             1, "plugin", "1.0.0", Publisher, Json, PluginArtifactSigning.ComputeContentHash(Json));
 
+        var badSignature = artifact with
+        {
+            KeyId = PluginArtifactSigning.GetKeyId(_key),
+            Signature = Convert.ToBase64String(new byte[256])
+        };
+
         Assert.Throws<InvalidDataException>(() => Trust(_key).Verify(artifact));
+        Assert.Throws<InvalidDataException>(() => Trust(_key).Verify(badSignature));
+        Assert.Throws<InvalidDataException>(() => new PluginTrustPolicy([]).Verify(badSignature));
         Assert.Throws<SandboxValidationException>(
             () => new PluginTrustPolicy([], allowUnsigned: true).Verify(artifact));
     }
@@ -168,6 +176,26 @@ public sealed class PluginArtifactTests : IDisposable
         Assert.Throws<InvalidDataException>(
             () => PluginArtifactSigning.CreateUnsigned(FireDamagePluginPackage.Create(), publisher));
         Assert.Throws<ArgumentException>(() => new PluginTrustPolicy([Approve(publisher, _key)]));
+    }
+
+    [Fact]
+    public void Every_identity_field_and_the_package_are_validated()
+    {
+        var artifact = PluginArtifactSigning.CreateUnsigned(FireDamagePluginPackage.Create(), Publisher)
+            with
+        { KeyId = PluginArtifactSigning.GetKeyId(_key) };
+
+        PluginArtifactSigning.GetSigningBytes(artifact with { Publisher = new string('a', 256) });
+        foreach (var invalid in new[]
+        {
+            artifact with { Publisher = new string('a', 257) },
+            artifact with { PluginId = artifact.PluginId + " " },
+            artifact with { Version = "" },
+            artifact with { PackageJson = null! }
+        })
+        {
+            Assert.Throws<InvalidDataException>(() => PluginArtifactSigning.GetSigningBytes(invalid));
+        }
     }
 
     [Fact]
@@ -199,7 +227,10 @@ public sealed class PluginArtifactTests : IDisposable
             json[..^1] + ",\"schemaVersion\":1}",
             json[..^1] + ",\"extra\":1}",
             json.Replace("\"publisher\"", "\"Publisher\"", StringComparison.Ordinal),
-            "null", "{}", "[]", "", new string(' ', PluginArtifact.MaximumJsonLength + 1)
+            json.Replace("\"example.dev\"", "null", StringComparison.Ordinal),
+            json.Replace("example.dev", "\ud800", StringComparison.Ordinal),
+            json + new string(' ', PluginArtifact.MaximumJsonLength),
+            "null", "{}", "[]", ""
         })
         {
             Assert.Throws<InvalidDataException>(() => PluginArtifact.Deserialize(invalid));
@@ -216,6 +247,7 @@ public sealed class PluginArtifactTests : IDisposable
         Assert.Throws<ArgumentException>(
             () => PluginArtifactSigning.Sign(FireDamagePluginPackage.Create(), Publisher, weak));
         Assert.Throws<ArgumentException>(() => new PluginTrustPolicy([Approve(Publisher, weak)]));
+        Assert.Throws<ArgumentException>(() => new PluginTrustPolicy([null!]));
         foreach (var malformed in new[] { "", "not base64!", "AAAA", trailing })
         {
             Assert.Throws<ArgumentException>(
