@@ -1,10 +1,14 @@
 Event query dispatch probe
-Broad single subscriber     282.4 ms    282.4 ns/op   80,000,000 B     80.0 B/op
-Indexed hit                 374.2 ms    374.2 ns/op  120,000,000 B    120.0 B/op
-Indexed miss                110.7 ms    110.7 ns/op   40,000,000 B     40.0 B/op
-10,000 keys, hit            400.9 ms    400.9 ns/op  120,000,000 B    120.0 B/op
-10,000 keys, miss           116.8 ms    116.8 ns/op   40,000,000 B     40.0 B/op
-10 keys, hit                393.5 ms    393.5 ns/op  120,000,000 B    120.0 B/op
-Broad x10                    83.5 ms    834.6 ns/op   80,000,000 B    800.0 B/op
-Broad x1,000                397.0 ms 79,403.0 ns/op  400,000,000 B 80,000.0 B/op
-One bucket x1,000         1,283.2 ms 256,639.1 ns/op  400,200,000 B 80,040.0 B/op
+Broad single subscriber     279.4 ms    279.4 ns/op   80,000,000 B     80.0 B/op
+Indexed hit                 389.8 ms    389.8 ns/op  120,000,000 B    120.0 B/op
+Indexed miss                122.6 ms    122.6 ns/op   40,000,000 B     40.0 B/op
+10,000 keys, hit            419.8 ms    419.8 ns/op  120,000,000 B    120.0 B/op
+10,000 keys, miss           131.6 ms    131.6 ns/op   40,000,000 B     40.0 B/op
+10 keys, hit                639.7 ms    639.7 ns/op  120,000,000 B    120.0 B/op
+Broad x10                   129.5 ms  1,295.0 ns/op   80,000,000 B    800.0 B/op
+Broad x1,000                502.4 ms 100,488.3 ns/op  400,000,000 B 80,000.0 B/op
+One bucket x1,000         1,560.5 ms 312,109.2 ns/op  400,200,000 B 80,040.0 B/op
+Broad x1,000 thinned        395.2 ms 79,049.6 ns/op  400,000,000 B 80,000.0 B/op
+10,000 keys, varied miss    130.7 ms    130.7 ns/op   40,000,000 B     40.0 B/op
+50,000 keys, varied hit      82.8 ms  1,655.5 ns/op    6,000,000 B    120.0 B/op
+50,000 keys, varied miss    169.7 ms    169.7 ns/op   40,000,000 B     40.0 B/op

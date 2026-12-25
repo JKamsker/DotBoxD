@@ -18,9 +18,9 @@ primitive-packing adapter is rejected because reads/materialization recreate wra
 
 [The subscription churn report](../../docs/performance/issue-1458.md) records the replacement of copied
 routing dictionaries, buckets and broad arrays with structurally shared trees. Removing 50,000
-subscriptions of one routing shape drops from 38.4 GB to 55.7 MB of cumulative allocation, and
-registering them from 38.6 GB to 198.8 MB. Publish controls keep exact allocations, and their medians
-move by at most +0.8% in six balanced pairs.
+subscriptions of one routing shape drops from 38.4 GB to 74.8 MB of cumulative allocation, and
+registering them from 38.6 GB to 217.8 MB. Publish controls keep exact allocations, and their best runs
+are at most about 4% slower across six balanced pairs.
 
 ## Results
 

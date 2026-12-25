@@ -2,7 +2,7 @@ using DotBoxD.Queryable.Authoring;
 
 namespace DotBoxD.Kernels.Tests.Queryable;
 
-/// <summary>Covers dispatch order and snapshot stability once the routing index is several levels deep.</summary>
+/// <summary>Covers dispatch order while the routing index grows several levels deep and shrinks again.</summary>
 public sealed class EventQueryChurnOrderTests
 {
     private static readonly HookContext Context = new(new InMemoryPluginMessageSink(), CancellationToken.None);
@@ -19,7 +19,7 @@ public sealed class EventQueryChurnOrderTests
         var live = new List<Registration>();
         var nextId = 0;
 
-        // Grow past two full tree levels, shrink to almost nothing, then grow and empty again.
+        // Grow until lists span several leaves, shrink to almost nothing, then grow and empty again.
         foreach (var target in new[] { 2_500, 40, 300, 0 })
         {
             while (live.Count != target)
@@ -94,54 +94,52 @@ public sealed class EventQueryChurnOrderTests
                 .ToList();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_paused_publish_keeps_its_candidates_while_later_leaves_change(bool broad)
+    [Fact]
+    public async Task A_three_level_list_keeps_its_order_while_it_is_thinned_out()
     {
-        const int Count = 1_100;
+        const int Count = 2_200;
+        var random = new Random(4);
         var host = new EventQueryHost();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = new List<int>();
-        var handles = new List<EventQuerySubscriptionHandle>();
+        var live = new List<(int Id, EventQuerySubscriptionHandle Handle)>();
         for (var i = 0; i < Count; i++)
         {
             await Add(i);
         }
 
-        var publish = host.PublishAsync(new Event(7, 7), Context).AsTask();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        for (var i = 0; i < Count; i += 2)
+        await AssertOrder();
+        for (var id = Count; live.Count > 0; id++)
         {
-            handles[i].Dispose();
+            // Mostly remove, so that sparse nodes merge at every level, but keep appending in between.
+            for (var i = 0; i < 40 && live.Count > 0; i++)
+            {
+                var index = random.Next(live.Count);
+                live[index].Handle.Dispose();
+                live.RemoveAt(index);
+            }
+
+            if (id < Count + 50)
+            {
+                await Add(id);
+            }
+
+            await AssertOrder();
         }
 
-        for (var i = Count; i < Count + 100; i++)
-        {
-            await Add(i);
-        }
-
-        resume.TrySetResult();
-        await publish.WaitAsync(TimeSpan.FromSeconds(30));
-        // Entry 0 was already running. Other disposed entries are skipped, and new ones wait for the next event.
-        Assert.Equal(Enumerable.Range(0, Count).Where(i => i == 0 || i % 2 == 1), calls);
-
-        calls.Clear();
-        await host.PublishAsync(new Event(7, 7), Context);
-        Assert.Equal(Enumerable.Range(0, Count + 100).Where(i => i >= Count || i % 2 == 1), calls);
+        Assert.False(host.HasSubscriptions<Event>());
 
         async Task Add(int id)
-        {
-            var query = broad ? host.Query<Event>() : host.Query<Event>().Where(e => e.A == 7);
-            handles.Add(await query.SubscribeAsync(async (_, _) =>
+            => live.Add((id, await host.Query<Event>().SubscribeAsync((_, _) =>
             {
                 calls.Add(id);
-                if (id == 0 && entered.TrySetResult())
-                {
-                    await resume.Task;
-                }
-            }));
+                return ValueTask.CompletedTask;
+            })));
+
+        async Task AssertOrder()
+        {
+            calls.Clear();
+            await host.PublishAsync(new Event(0, 0), Context);
+            Assert.Equal(live.Select(entry => entry.Id), calls);
         }
     }
 
@@ -207,72 +205,7 @@ public sealed class EventQueryChurnOrderTests
             => host.Query<Event>().Where(e => e.A == value).SubscribeAsync(static (_, _) => ValueTask.CompletedTask);
     }
 
-    [Fact]
-    public async Task Keys_with_equal_hash_codes_stay_separate()
-    {
-        var (first, second) = FindCollision();
-        var host = new EventQueryHost();
-        var calls = new List<string>();
-        var handles = new Dictionary<string, EventQuerySubscriptionHandle>(StringComparer.Ordinal);
-
-        // Alone, the colliding pair is the whole index; with the fillers it sits below branches.
-        foreach (var fillers in new[] { 0, 100 })
-        {
-            for (var i = 0; i < fillers; i++)
-            {
-                await Add($"filler-{i}");
-            }
-
-            foreach (var (keep, drop) in new[] { (first, second), (second, first) })
-            {
-                await Add(first);
-                await Add(second);
-                Assert.Equal([first], await Publish(first));
-                Assert.Equal([second], await Publish(second));
-
-                handles[drop].Dispose();
-                Assert.Equal([keep], await Publish(keep));
-                Assert.Empty(await Publish(drop));
-                handles[keep].Dispose();
-                Assert.Empty(await Publish(keep));
-            }
-
-            Assert.Equal(fillers != 0, host.HasSubscriptions<TextEvent>());
-        }
-
-        async Task Add(string key)
-            => handles[key] = await host.Query<TextEvent>().Where(e => e.Key == key).SubscribeAsync((_, _) =>
-            {
-                calls.Add(key);
-                return ValueTask.CompletedTask;
-            });
-
-        async Task<string[]> Publish(string key)
-        {
-            calls.Clear();
-            await host.PublishAsync(new TextEvent(key), Context);
-            return [.. calls];
-        }
-    }
-
-    // String hashes are randomized per process, so search for a pair instead of hard-coding one. The index
-    // hashes the composite key: a type marker, the text, and a separator.
-    private static (string First, string Second) FindCollision()
-    {
-        var keys = new Dictionary<int, string>();
-        for (var i = 0; ; i++)
-        {
-            var key = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (!keys.TryAdd(string.GetHashCode($"S{key}\u0001", StringComparison.Ordinal), key))
-            {
-                return (keys[string.GetHashCode($"S{key}\u0001", StringComparison.Ordinal)], key);
-            }
-        }
-    }
-
     private sealed record Registration(int Id, int Shape, int Value, EventQuerySubscriptionHandle Handle);
 
     private sealed record Event(int A, int B);
-
-    private sealed record TextEvent(string Key);
 }

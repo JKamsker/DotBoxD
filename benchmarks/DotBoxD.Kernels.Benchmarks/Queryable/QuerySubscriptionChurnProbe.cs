@@ -9,7 +9,7 @@ internal static class QuerySubscriptionChurnProbe
 {
     public static void Run()
     {
-        Console.WriteLine("Subscription churn: registration/removal of N handles, three samples (one from 10,000), median [min, max], setup included. "
+        Console.WriteLine("Subscription churn: registration/removal of N handles, three samples (one from 10,000), median [min, max], setup included; retained is from the last sample. "
             + "bucket = one key, shared = one shape with distinct keys, many = 31 shapes.");
         foreach (var shape in new[] { "bucket", "shared", "many", "broad", "mixed" })
         {

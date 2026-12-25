@@ -3,25 +3,25 @@ using System.Numerics;
 namespace DotBoxD.Queryable.Authoring;
 
 /// <summary>
-/// An immutable, never-empty hash trie from composite key to bucket. Each branch consumes five hash bits,
+/// An immutable, never-empty hash trie from composite key to bucket. Each branch consumes six hash bits,
 /// so a change copies a few small nodes instead of the whole index, and older snapshots keep the rest.
 /// Unlike the framework's immutable dictionaries it can be probed with a span, which keeps publishing
 /// free of key allocations. A null reference is the empty map.
 /// </summary>
 internal sealed class EventQueryBucketNode<TEvent>
 {
-    private const int BitsPerLevel = 5;
+    private const int BitsPerLevel = 6;
     private const uint LevelMask = (1u << BitsPerLevel) - 1;
 
     // A branch sets only these two: bit n of the bitmap says that hash digit n has a child.
     private readonly EventQueryBucketNode<TEvent>[]? _children;
-    private readonly uint _bitmap;
+    private readonly ulong _bitmap;
 
     // A leaf holds one key, and links to any other keys that share its full 32-bit hash.
     private readonly uint _hash;
     private readonly EventQueryBucketNode<TEvent>? _nextCollision;
 
-    private EventQueryBucketNode(uint bitmap, EventQueryBucketNode<TEvent>[] children)
+    private EventQueryBucketNode(ulong bitmap, EventQueryBucketNode<TEvent>[] children)
     {
         _bitmap = bitmap;
         _children = children;
@@ -58,10 +58,11 @@ internal sealed class EventQueryBucketNode<TEvent>
         var node = this;
         if (node._children is not null)
         {
-            var remaining = Hash(key);
+            var hash = Hash(key);
+            var remaining = hash;
             while (node._children is { } children)
             {
-                var bit = 1u << (int)(remaining & LevelMask);
+                var bit = 1ul << (int)(remaining & LevelMask);
                 if ((node._bitmap & bit) == 0)
                 {
                     return null;
@@ -69,6 +70,12 @@ internal sealed class EventQueryBucketNode<TEvent>
 
                 node = children[ChildIndex(node._bitmap, bit)];
                 remaining >>= BitsPerLevel;
+            }
+
+            // Reject most misses without loading the key string.
+            if (node._hash != hash)
+            {
+                return null;
             }
         }
 
@@ -96,9 +103,9 @@ internal sealed class EventQueryBucketNode<TEvent>
 
     private static uint Hash(ReadOnlySpan<char> key) => (uint)string.GetHashCode(key, StringComparison.Ordinal);
 
-    private static uint Digit(uint hash, int shift) => 1u << (int)((hash >> shift) & LevelMask);
+    private static ulong Digit(uint hash, int shift) => 1ul << (int)((hash >> shift) & LevelMask);
 
-    private static int ChildIndex(uint bitmap, uint bit) => BitOperations.PopCount(bitmap & (bit - 1));
+    private static int ChildIndex(ulong bitmap, ulong bit) => BitOperations.PopCount(bitmap & (bit - 1));
 
     private static EventQueryBucketNode<TEvent> Add(
         EventQueryBucketNode<TEvent>? node, uint hash, int shift, string key, EventQuerySubscriptionEntry<TEvent> entry)

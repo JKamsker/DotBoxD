@@ -3,11 +3,15 @@ namespace DotBoxD.Queryable.Authoring;
 /// <summary>
 /// An immutable, never-empty sequence of subscriptions in registration order, stored as a wide tree.
 /// Appending or removing copies only the path to one leaf, so older snapshots keep every other node.
-/// Up to <see cref="MaxWidth"/> subscriptions stay in one flat leaf. A null reference is the empty sequence.
+/// The first <see cref="MaxWidth"/> subscriptions share one flat leaf, and removals merge sparse neighbours so
+/// that iteration stays mostly flat. A null reference is the empty sequence.
 /// </summary>
 internal sealed class EventQueryEntryNode<TEvent>
 {
     private const int MaxWidth = 32;
+
+    // Half of the maximum, so that a merged node does not overflow again on the next few appends.
+    private const int MaxMergedWidth = MaxWidth / 2;
 
     // Exactly one is set. All leaves are at the same depth.
     private readonly EventQuerySubscriptionEntry<TEvent>[]? _entries;
@@ -26,6 +30,8 @@ internal sealed class EventQueryEntryNode<TEvent>
     }
 
     public long FirstRegistrationOrder { get; }
+
+    private int Width => _children?.Length ?? _entries!.Length;
 
     /// <summary>The earliest run of subscriptions. Continue with <see cref="LeafAfter"/>.</summary>
     public EventQuerySubscriptionEntry<TEvent>[] FirstLeaf
@@ -132,11 +138,39 @@ internal sealed class EventQueryEntryNode<TEvent>
         var index = FindChild(_children, registrationOrder);
         if (_children[index].Remove(registrationOrder) is { } updated)
         {
-            return new(EventQueryArrays.Replace(_children, index, updated));
+            return ReplaceOrMerge(_children, index, updated);
         }
 
         return _children.Length == 1 ? null : new(EventQueryArrays.RemoveAt(_children, index));
     }
+
+    private static EventQueryEntryNode<TEvent> ReplaceOrMerge(
+        EventQueryEntryNode<TEvent>[] children, int index, EventQueryEntryNode<TEvent> updated)
+    {
+        if (index > 0 && children[index - 1].Width + updated.Width <= MaxMergedWidth)
+        {
+            index--;
+            updated = Concat(children[index], updated);
+        }
+        else if (index + 1 < children.Length && updated.Width + children[index + 1].Width <= MaxMergedWidth)
+        {
+            updated = Concat(updated, children[index + 1]);
+        }
+        else
+        {
+            return new(EventQueryArrays.Replace(children, index, updated));
+        }
+
+        var merged = EventQueryArrays.RemoveAt(children, index + 1);
+        merged[index] = updated;
+        return new(merged);
+    }
+
+    // Siblings have the same depth, so both are leaves or both are not.
+    private static EventQueryEntryNode<TEvent> Concat(EventQueryEntryNode<TEvent> left, EventQueryEntryNode<TEvent> right)
+        => left._children is { } children
+            ? new([.. children, .. right._children!])
+            : new([.. left._entries!, .. right._entries!]);
 
     private static int FindChild(EventQueryEntryNode<TEvent>[] children, long registrationOrder)
     {
