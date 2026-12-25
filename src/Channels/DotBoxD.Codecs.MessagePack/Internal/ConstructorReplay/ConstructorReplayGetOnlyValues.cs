@@ -23,28 +23,19 @@ internal sealed class ConstructorReplayGetOnlyValues
         var properties = new List<PropertyInfo>();
         for (var level = type; level is not null && level != typeof(object); level = level.BaseType)
         {
-            if (level.GetFields(Instance).Any(static field =>
-                (!field.IsPublic || field.IsInitOnly) &&
-                !field.IsDefined(typeof(CompilerGeneratedAttribute), false) &&
-                !ConstructorReplayMembers.IsIgnored(field)))
+            if (level.GetFields(Instance).Any(IsHiddenState))
             {
                 return new(null);
             }
 
             foreach (var property in level.GetProperties(Instance))
             {
-                if (property.GetSetMethod() is not null ||
-                    property.GetIndexParameters().Length != 0 ||
-                    property.Name == "EqualityContract" ||
-                    ConstructorReplayMembers.IsIgnored(property))
+                if (!IsSerializedGetOnly(property))
                 {
                     continue;
                 }
 
-                // A collection or nested object means that the bytes of settable members are checked as well.
-                if (property.GetGetMethod() is null ||
-                    !ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType) ||
-                    property.IsDefined(typeof(MessagePackFormatterAttribute), true))
+                if (!IsPublicScalar(property))
                 {
                     return new(null);
                 }
@@ -69,6 +60,23 @@ internal sealed class ConstructorReplayGetOnlyValues
             return false;
         }
     }
+
+    private static bool IsHiddenState(FieldInfo field) =>
+        (!field.IsPublic || field.IsInitOnly) &&
+        !field.IsDefined(typeof(CompilerGeneratedAttribute), false) &&
+        !ConstructorReplayMembers.IsIgnored(field);
+
+    private static bool IsSerializedGetOnly(PropertyInfo property) =>
+        property.GetSetMethod() is null &&
+        property.GetIndexParameters().Length == 0 &&
+        property.Name != "EqualityContract" &&
+        !ConstructorReplayMembers.IsIgnored(property);
+
+    // A collection or nested object means that the bytes of settable members are checked as well.
+    private static bool IsPublicScalar(PropertyInfo property) =>
+        property.GetGetMethod() is not null &&
+        ConstructorReplayValidatorCompiler.SupportsTypedEquality(property.PropertyType) &&
+        !property.IsDefined(typeof(MessagePackFormatterAttribute), true);
 
     private static bool AreEqual(Type type, object? left, object? right, MessagePackSerializerOptions options)
     {

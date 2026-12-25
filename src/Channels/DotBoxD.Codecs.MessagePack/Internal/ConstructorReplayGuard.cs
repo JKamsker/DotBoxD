@@ -28,13 +28,8 @@ internal sealed class ConstructorReplayGuard
         T value,
         MessagePackSerializerOptions options)
     {
-        if (value is null)
-        {
-            return false;
-        }
-
         var declaredType = typeof(T);
-        if (ShouldBypass(declaredType))
+        if (value is null || ShouldBypass(declaredType))
         {
             return false;
         }
@@ -45,9 +40,7 @@ internal sealed class ConstructorReplayGuard
             return false;
         }
 
-        var guard = runtimeType == declaredType
-            ? GetOrAddDeclaredTypeGuard<T>(declaredType)
-            : Guards.GetValue(runtimeType, Create);
+        var guard = GetGuard<T>(runtimeType);
         if (ReferenceEquals(guard, None))
         {
             return false;
@@ -59,18 +52,27 @@ internal sealed class ConstructorReplayGuard
             return false;
         }
 
-        if (runtimeType != declaredType && !dispatchesToRuntimeType && !guard.CoversDeclaredBase(declaredType, runtimeType, options, decision))
+        if (runtimeType != declaredType && !dispatchesToRuntimeType)
         {
-            // Only the base members are written, so check what the receiver does with them.
-            guard = GetOrAddDeclaredTypeGuard<T>(declaredType);
-            if (ReferenceEquals(guard, None))
-            {
-                return false;
-            }
+            guard = guard.GetBaseDeclaredGuard<T>(runtimeType, options, decision);
         }
 
-        return guard.TrySerializeInferred(writer, value, options, decision, dispatchesToRuntimeType);
+        return !ReferenceEquals(guard, None) && guard.TrySerializeInferred(writer, value, options, decision, dispatchesToRuntimeType);
     }
+
+    private static ConstructorReplayGuard GetGuard<T>(Type runtimeType) =>
+        runtimeType == typeof(T)
+            ? GetOrAddDeclaredTypeGuard<T>(runtimeType)
+            : Guards.GetValue(runtimeType, Create);
+
+    // Only the base members are written, so check what the receiver does with them.
+    private ConstructorReplayGuard GetBaseDeclaredGuard<T>(
+        Type runtimeType,
+        MessagePackSerializerOptions options,
+        ConstructorReplayDecision decision) =>
+        CoversDeclaredBase(typeof(T), runtimeType, options, decision)
+            ? this
+            : GetOrAddDeclaredTypeGuard<T>(typeof(T));
 
     // The runtime type's constructor stands in for the base only when it reads the same wire members.
     private bool CoversDeclaredBase(

@@ -73,15 +73,13 @@ internal sealed class ConstructorReplayShape
     /// <summary>Returns null when no formatter can change a get-only value.</summary>
     public static ConstructorReplayShape? TryCreate(Type type)
     {
-        if (!type.IsClass || type == typeof(string) ||
-            !type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(property => IsGetOnly(type, property)))
+        if (!HasGetOnlyProperty(type))
         {
             return null;
         }
 
         var hasPrivateState = DetectPrivateState(type);
-        if (hasPrivateState && (HasPrivateKey(type) ||
-                type.GetCustomAttributes<MessagePackObjectAttribute>().Any(static contract => contract.AllowPrivate)) ||
+        if (hasPrivateState && SerializesPrivateState(type) ||
             ConstructorReplayMembers.TryCreate(type) is not { } members ||
             !TryPredictConstructor(type, members, out var constructor, out var bound) ||
             LosesKeyedMember(type, members, bound))
@@ -89,13 +87,24 @@ internal sealed class ConstructorReplayShape
             return new(null, [], [], false, false, false, true, false, type, GetCollidingProperties(type));
         }
 
-        var properties = bound.OfType<PropertyInfo>().ToArray();
-        var boundProperties = properties.Where(property => IsGetOnly(type, property)).ToArray();
-        if (boundProperties.Length == 0 && !hasPrivateState)
-        {
-            return null;
-        }
+        var boundProperties = bound.OfType<PropertyInfo>().Where(property => IsGetOnly(type, property)).ToArray();
+        return boundProperties.Length == 0 && !hasPrivateState
+            ? null
+            : CreatePredicted(members, constructor, bound, boundProperties, hasPrivateState);
+    }
 
+    private static bool HasGetOnlyProperty(Type type) =>
+        type.IsClass && type != typeof(string) &&
+        type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(property => IsGetOnly(type, property));
+
+    private static ConstructorReplayShape CreatePredicted(
+        ConstructorReplayMembers members,
+        ConstructorInfo constructor,
+        MemberInfo[] bound,
+        PropertyInfo[] boundProperties,
+        bool hasPrivateState)
+    {
+        var properties = bound.OfType<PropertyInfo>().ToArray();
         var bindsField = properties.Length != bound.Length;
         return new(
             constructor,
@@ -189,6 +198,10 @@ internal sealed class ConstructorReplayShape
 
         return false;
     }
+
+    private static bool SerializesPrivateState(Type type) =>
+        HasPrivateKey(type) ||
+        type.GetCustomAttributes<MessagePackObjectAttribute>().Any(static contract => contract.AllowPrivate);
 
     // The source generator uses these members even when the contract does not allow private access.
     private static bool HasPrivateKey(Type type)

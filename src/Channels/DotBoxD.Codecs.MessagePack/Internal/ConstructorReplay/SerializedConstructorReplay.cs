@@ -32,15 +32,9 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         bool dispatchesToRuntimeType)
     {
         var isPredicted = shape.Constructor is not null && !(decision.AllowsPrivate && shape.HasPrivateState);
-        var writesRuntimeType = dispatchesToRuntimeType || typeof(T) == type;
-        // A base-declared value only writes the base members, which the direct check does not model. The
-        // check also needs formatters that hand the constructor the same values.
-        var directCheck = isPredicted && writesRuntimeType ? Volatile.Read(ref _directCheck) : null;
-        if (directCheck is not null && !decision.PreservesArguments(shape.ParameterProperties, options))
-        {
-            directCheck = null;
-        }
-
+        // A base-declared value only writes the base members, which the direct check does not model.
+        var allowsDirectCheck = isPredicted && (dispatchesToRuntimeType || typeof(T) == type);
+        var directCheck = allowsDirectCheck ? GetDirectCheck(decision, options) : null;
         if (directCheck is not null && Passes(directCheck, value!))
         {
             using var buffer = new PooledBufferWriter();
@@ -52,16 +46,33 @@ internal sealed class SerializedConstructorReplay(Type type, ConstructorReplaySh
         var serialized = new ArrayBufferWriter<byte>();
         MessagePackSerializer.Serialize(serialized, value, options);
         ValidateRoundTrip(value!, serialized, options, dispatchesToRuntimeType, isPredicted);
-        if (directCheck is not null)
+        if (allowsDirectCheck)
         {
-            CountDisagreement();
-        }
-        else if (isPredicted && writesRuntimeType)
-        {
-            CountSuccessfulReplay();
+            CountRoundTrip(disagrees: directCheck is not null);
         }
 
         writer.Write(serialized.WrittenSpan);
+    }
+
+    // The check needs formatters that hand the constructor the same values.
+    private Func<object, bool>? GetDirectCheck(ConstructorReplayDecision decision, MessagePackSerializerOptions options)
+    {
+        var directCheck = Volatile.Read(ref _directCheck);
+        return directCheck is not null && decision.PreservesArguments(shape.ParameterProperties, options)
+            ? directCheck
+            : null;
+    }
+
+    private void CountRoundTrip(bool disagrees)
+    {
+        if (disagrees)
+        {
+            CountDisagreement();
+        }
+        else
+        {
+            CountSuccessfulReplay();
+        }
     }
 
     // The round trip stays authoritative: the direct check only proves that nothing changed.

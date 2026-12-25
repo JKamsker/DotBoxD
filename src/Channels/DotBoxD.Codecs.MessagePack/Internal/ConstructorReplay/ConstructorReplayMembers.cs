@@ -48,6 +48,11 @@ internal sealed class ConstructorReplayMembers
                 candidates.Select(static info => new Member(info, null, info.Name)).ToArray());
         }
 
+        return TryGetKeyedMembers(candidates, isDataContract) is { } members ? CreateKeyed(members) : null;
+    }
+
+    private static List<Member>? TryGetKeyedMembers(List<MemberInfo> candidates, bool isDataContract)
+    {
         var members = new List<Member>();
         foreach (var info in candidates)
         {
@@ -62,6 +67,11 @@ internal sealed class ConstructorReplayMembers
             }
         }
 
+        return members;
+    }
+
+    private static ConstructorReplayMembers? CreateKeyed(List<Member> members)
+    {
         var bindsByPosition = members.Count == 0 || members[0].Position is not null;
         var hasMixedKeys = members.Any(member => (member.Position is not null) != bindsByPosition);
         var distinctKeys = bindsByPosition
@@ -126,13 +136,8 @@ internal sealed class ConstructorReplayMembers
         var names = new Dictionary<string, MemberInfo>(StringComparer.OrdinalIgnoreCase);
         for (var level = type; level is not null && level != typeof(object); level = level.BaseType)
         {
-            foreach (var member in level.GetProperties(DeclaredPublic).Concat<MemberInfo>(level.GetFields(DeclaredPublic)))
+            foreach (var member in GetDeclaredMembers(level))
             {
-                if (member is PropertyInfo property && property.GetIndexParameters().Length != 0)
-                {
-                    continue;
-                }
-
                 if (names.TryGetValue(member.Name, out var derived))
                 {
                     if (IsPlainOverride(derived, member))
@@ -161,6 +166,11 @@ internal sealed class ConstructorReplayMembers
 
         return true;
     }
+
+    private static IEnumerable<MemberInfo> GetDeclaredMembers(Type level) =>
+        level.GetProperties(DeclaredPublic)
+            .Where(static property => property.GetIndexParameters().Length == 0)
+            .Concat<MemberInfo>(level.GetFields(DeclaredPublic));
 
     private static bool IsPlainOverride(MemberInfo derived, MemberInfo overridden) =>
         derived is PropertyInfo property && overridden is PropertyInfo baseProperty &&

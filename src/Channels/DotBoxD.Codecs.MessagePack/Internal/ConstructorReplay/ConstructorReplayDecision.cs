@@ -136,14 +136,17 @@ internal sealed class ConstructorReplayDecision
                 type == typeof(DateTime?) ? NativeDateTimeOptions : BuiltinOptions));
         }
 
+        return IsLossless(type, formatter);
+    }
+
+    private static bool IsLossless(Type type, Type formatter) =>
         // Only the native format keeps DateTime.Kind, and MessagePack writes arrays without the element formatter.
-        return type == typeof(DateTime) ? formatter == typeof(NativeDateTimeFormatter)
+        type == typeof(DateTime) ? formatter == typeof(NativeDateTimeFormatter)
             : type == typeof(DateTime[]) ? formatter == typeof(NativeDateTimeArrayFormatter)
             : type == typeof(DateTime?) ? IsGeneric(formatter, typeof(NullableFormatter<>))
             : Infers(formatter) ||
                 formatter.Assembly == typeof(ConstructorReplayDecision).Assembly ||
                 formatter.Assembly == typeof(MessagePackSerializer).Assembly && !IsGeneric(formatter, typeof(IgnoreFormatter<>));
-    }
 
     private static bool DispatchesObjects(Type formatter) =>
         formatter == typeof(TypelessFormatter) ||
