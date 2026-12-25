@@ -30,7 +30,9 @@ public sealed class TlsServerTransport : IServerTransport
 
     /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
     /// <param name="endpoint">The interface and port to listen on.</param>
-    /// <param name="tls">The server certificate and the trust policy for client certificates.</param>
+    /// <param name="tls">
+    /// The server certificate and the trust policy for client certificates, with certificate downloads disabled.
+    /// </param>
     /// <param name="mapPrincipal">
     /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
     /// returns null to refuse it. The principal becomes the peer's <c>RemoteEndpoint</c>. Handshakes call
@@ -41,6 +43,13 @@ public sealed class TlsServerTransport : IServerTransport
         SslServerAuthenticationOptions tls,
         Func<X509Certificate2, string?> mapPrincipal)
     {
+        // Otherwise a client can name a URL in its certificate that this host fetches before refusing it, and a
+        // slow answer outlasts HandshakeTimeout.
+        if (tls.CertificateChainPolicy is not { DisableCertificateDownloads: true })
+        {
+            throw new ArgumentException("Set a CertificateChainPolicy with DisableCertificateDownloads.", nameof(tls));
+        }
+
         _listener = new TcpListener(endpoint);
         _tls = tls;
         _mapPrincipal = mapPrincipal;
@@ -71,8 +80,15 @@ public sealed class TlsServerTransport : IServerTransport
         return Task.CompletedTask;
     }
 
-    public async Task<IRpcChannel> AcceptAsync(CancellationToken ct = default) =>
-        await _authenticated.Reader.ReadAsync(ct).ConfigureAwait(false);
+    public async Task<IRpcChannel> AcceptAsync(CancellationToken ct = default)
+    {
+        if (_acceptLoop is null)
+        {
+            throw new InvalidOperationException("The transport was not started.");
+        }
+
+        return await _authenticated.Reader.ReadAsync(ct).ConfigureAwait(false);
+    }
 
     public Task StopAsync(CancellationToken ct = default)
     {

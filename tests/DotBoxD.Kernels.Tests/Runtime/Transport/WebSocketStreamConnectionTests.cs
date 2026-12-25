@@ -5,7 +5,7 @@ using System.Net.WebSockets;
 using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Transport;
 
-namespace DotBoxD.Kernels.Tests.Services.Transport;
+namespace DotBoxD.Kernels.Tests.Runtime.Transport;
 
 /// <summary>
 /// Backs the "WebSocket" documentation page: <see cref="StreamConnection"/> over the .NET 10

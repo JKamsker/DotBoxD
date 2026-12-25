@@ -18,7 +18,7 @@ static StreamConnection Wrap(WebSocket socket, string remoteEndpoint) =>
 ```
 
 `StreamConnection` reads the length of a frame first and refuses one above its `maxMessageSize` before it
-buffers the body. The [tests for this composition](https://github.com/JKamsker/DotBoxD/blob/main/tests/DotBoxD.Kernels.Tests/Services/Transport/WebSocketStreamConnectionTests.cs)
+buffers the body. The [tests for this composition](https://github.com/JKamsker/DotBoxD/blob/main/tests/DotBoxD.Kernels.Tests/Runtime/Transport/WebSocketStreamConnectionTests.cs)
 cover large frames, oversized frames and closing. The snippets below show how to use it and are not compiled in
 the repository.
 
@@ -34,8 +34,15 @@ app.Map("/rpc", async context =>
         return;
     }
 
+    var user = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+    if (user is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    await using var connection = Wrap(socket, context.User.Identity!.Name!);
+    await using var connection = Wrap(socket, user);
     var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     await using var peer = RpcPeer
         .Over(connection, new MessagePackRpcSerializer())

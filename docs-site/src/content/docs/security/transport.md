@@ -7,7 +7,7 @@ along, depends on the transport underneath:
 
 | Transport | Encrypted | Peer authenticated | Use it for |
 |---|---|---|---|
-| Named pipes (`NamedPipeServerTransport`) | Stays on the machine | Same OS user only (`PipeOptions.CurrentUserOnly`) | Plugins and sidecars on one machine |
+| Named pipes (`NamedPipeServerTransport`) | No, but local (see [Windows](#named-pipes)) | Same OS user only (`PipeOptions.CurrentUserOnly`) | Plugins and sidecars on one machine |
 | TCP (`TcpServerTransport`) | **No** | **No** | Loopback, or inside a tunnel that does both |
 | TLS (the recipe below) | Yes | Yes, with client certificates | Anything that crosses a network |
 
@@ -47,12 +47,14 @@ using System.Security.Cryptography.X509Certificates;
 var clientTrust = new X509ChainPolicy
 {
     TrustMode = X509ChainTrustMode.CustomRootTrust,
-    // Needs a CRL or OCSP endpoint in your certificates. With NoCheck, revoke by removing the hash below.
-    RevocationMode = X509RevocationMode.Online,
+    // Refuse to fetch URLs named in a stranger's certificate. Clients must send any intermediate certificates.
+    DisableCertificateDownloads = true,
+    // Certificates are revoked by removing their hash below, so no handshake waits for a revocation server.
+    RevocationMode = X509RevocationMode.NoCheck,
 };
 clientTrust.CustomTrustStore.Add(pluginAuthority);
 
-// Certificate hash -> principal. An unknown certificate is refused even if the CA issued it.
+// SHA-256 hash (uppercase hex, no separators) -> principal. Any other certificate is refused, even from this CA.
 var principals = new Dictionary<string, string> { [inventoryPluginSha256] = "inventory-plugin" };
 
 var transport = new TlsServerTransport(
@@ -129,7 +131,9 @@ public sealed class TlsServerTransport : IServerTransport
 
     /// <summary>Creates the listener; it accepts nothing before <see cref="StartAsync"/>.</summary>
     /// <param name="endpoint">The interface and port to listen on.</param>
-    /// <param name="tls">The server certificate and the trust policy for client certificates.</param>
+    /// <param name="tls">
+    /// The server certificate and the trust policy for client certificates, with certificate downloads disabled.
+    /// </param>
     /// <param name="mapPrincipal">
     /// Maps a certificate that passed <paramref name="tls"/> validation to an application principal, or
     /// returns null to refuse it. The principal becomes the peer's <c>RemoteEndpoint</c>. Handshakes call
@@ -140,6 +144,13 @@ public sealed class TlsServerTransport : IServerTransport
         SslServerAuthenticationOptions tls,
         Func<X509Certificate2, string?> mapPrincipal)
     {
+        // Otherwise a client can name a URL in its certificate that this host fetches before refusing it, and a
+        // slow answer outlasts HandshakeTimeout.
+        if (tls.CertificateChainPolicy is not { DisableCertificateDownloads: true })
+        {
+            throw new ArgumentException("Set a CertificateChainPolicy with DisableCertificateDownloads.", nameof(tls));
+        }
+
         _listener = new TcpListener(endpoint);
         _tls = tls;
         _mapPrincipal = mapPrincipal;
@@ -170,8 +181,15 @@ public sealed class TlsServerTransport : IServerTransport
         return Task.CompletedTask;
     }
 
-    public async Task<IRpcChannel> AcceptAsync(CancellationToken ct = default) =>
-        await _authenticated.Reader.ReadAsync(ct).ConfigureAwait(false);
+    public async Task<IRpcChannel> AcceptAsync(CancellationToken ct = default)
+    {
+        if (_acceptLoop is null)
+        {
+            throw new InvalidOperationException("The transport was not started.");
+        }
+
+        return await _authenticated.Reader.ReadAsync(ct).ConfigureAwait(false);
+    }
 
     public Task StopAsync(CancellationToken ct = default)
     {
@@ -337,6 +355,9 @@ public static class TlsClient
   handshake before the server has checked the client certificate, so the refusal shows up on the first call.
 - **Unauthenticated clients can still cost you something.** At most 64 handshakes run at once, each for at most
   `HandshakeTimeout`. Someone who keeps all 64 busy delays real clients, so limit who can reach the port.
+- **Removing a hash stops new connections only.** Also close the peer if it is connected at that moment.
+- **Online revocation checks can outlast `HandshakeTimeout`.** .NET does not cancel them. If you turn them on, set a
+  short `UrlRetrievalTimeout` on the chain policy.
 - **Give certificates the right purpose.** .NET checks the extended key usage, so a certificate issued only for
   servers is refused as a client certificate.
 - **On Windows, load certificates from a store or a PKCS#12 file.** Its TLS stack cannot use the in-memory key
@@ -347,12 +368,24 @@ If a proxy, service mesh or tunnel such as WireGuard already authenticates and e
 
 ## Named pipes
 
-`NamedPipeServerTransport` always uses `PipeOptions.CurrentUserOnly`, on Windows and on Unix, and there is no
-switch to turn it off. This separates OS users. It does not separate two processes of the same user.
+`NamedPipeServerTransport` and `NamedPipeClientTransport` always use `PipeOptions.CurrentUserOnly`, on Windows and on
+Unix, and there is no switch to turn it off. This separates OS users. It does not separate two processes of the
+same user, and on Windows an elevated host also admits other elevated administrators.
 
-If host and plugin run as different users, create the `NamedPipeServerStream` yourself with an access rule for
-exactly that account (`NamedPipeServerStreamAcl.Create` on Windows), wait for the connection, and pass
-`new SingleConnectionServerTransport(new StreamConnection(pipe), ownsConnection: true)` to the host.
+On Windows a named pipe can also be opened from another machine over SMB by the same account. DotBoxD does not
+encrypt that traffic. Block inbound SMB if the pipe must stay local.
+
+If host and plugin run as different users, neither class fits, because the client also refuses a pipe that another
+user owns. Create the pipe streams yourself on both ends:
+
+- The host creates a `NamedPipeServerStream` that admits exactly the plugin's account
+  (`NamedPipeServerStreamAcl.Create` on Windows), waits for the connection, and uses
+  `new SingleConnectionServerTransport(new StreamConnection(pipe), ownsConnection: true)`.
+- The plugin creates a `NamedPipeClientStream` without `CurrentUserOnly` and uses
+  `new SingleConnectionTransport(new StreamConnection(pipe), ownsConnection: true)`. It must check that the host's
+  account owns the pipe before it sends anything, or another user can pose as the host by creating the pipe first.
+
+This is not covered by tests here. [Mutual TLS](#mutual-tls) over loopback also works between users and is.
 
 ## A transport is not the sandbox
 

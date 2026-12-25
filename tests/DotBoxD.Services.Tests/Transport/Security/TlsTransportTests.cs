@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -87,10 +88,7 @@ public sealed class TlsTransportTests : IDisposable
     {
         var options = _authority.ServerOptions(_serverCertificate);
         options.ClientCertificateRequired = false;
-        await using var transport = new TlsServerTransport(new IPEndPoint(IPAddress.Loopback, 0), options, MapPrincipal)
-        {
-            ConnectionRefused = exception => _refused.Writer.TryWrite(exception)
-        };
+        await using var transport = CreateTransport(options);
         await transport.StartAsync();
         await AssertRefusedAsync(transport, certificate: null);
     }
@@ -120,38 +118,98 @@ public sealed class TlsTransportTests : IDisposable
     }
 
     [Fact]
-    public async Task Silent_client_neither_blocks_others_nor_outlives_the_handshake_timeout()
+    public async Task Certificate_cannot_make_the_host_fetch_a_url()
     {
-        await using var transport = await StartTransportAsync(TimeSpan.FromSeconds(2));
+        using var decoy = new TcpListener(IPAddress.Loopback, 0);
+        decoy.Start();
+        using var otherAuthority = new TestCertificateAuthority();
+        var certificate = otherAuthority.IssueClient("alice", $"http://{decoy.LocalEndpoint}/issuer.cer");
+        await using var transport = await StartTransportAsync();
+
+        await AssertRefusedAsync(transport, certificate);
+
+        Assert.False(decoy.Pending());
+    }
+
+    [Fact]
+    public void Options_that_allow_certificate_downloads_are_rejected()
+    {
+        var options = _authority.ServerOptions(_serverCertificate);
+        options.CertificateChainPolicy!.DisableCertificateDownloads = false;
+        Assert.Throws<ArgumentException>(() => CreateTransport(options));
+
+        options.CertificateChainPolicy = null;
+        Assert.Throws<ArgumentException>(() => CreateTransport(options));
+    }
+
+    [Fact]
+    public async Task Silent_client_does_not_block_others()
+    {
+        await using var transport = await StartTransportAsync(TimeSpan.FromMinutes(5));
         using var silent = new TcpClient();
         await silent.ConnectAsync(IPAddress.Loopback, transport.LocalEndpoint.Port);
 
         await using var connection = await ConnectAsync(transport, _alice);
         await using var accepted = await transport.AcceptAsync().WaitAsync(Timeout);
+
         Assert.Equal("alice", accepted.RemoteEndpoint);
+    }
+
+    [Fact]
+    public async Task Silent_client_is_closed_after_the_handshake_timeout()
+    {
+        await using var transport = await StartTransportAsync(TimeSpan.FromMilliseconds(200));
+        using var silent = new TcpClient();
+        await silent.ConnectAsync(IPAddress.Loopback, transport.LocalEndpoint.Port);
 
         await _refused.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
         await AssertClosedAsync(silent);
     }
 
     [Fact]
-    public async Task Stop_closes_pending_handshakes_and_connections_nobody_accepted()
+    public async Task Stop_closes_pending_handshakes()
     {
-        await using var transport = await StartTransportAsync();
+        await using var transport = await StartTransportAsync(TimeSpan.FromMinutes(5));
         using var silent = new TcpClient();
         await silent.ConnectAsync(IPAddress.Loopback, transport.LocalEndpoint.Port);
-        await using var unaccepted = await ConnectAsync(transport, _alice);
 
         await transport.StopAsync().WaitAsync(Timeout);
 
         await AssertClosedAsync(silent);
-        await AssertClosedAsync(unaccepted);
         await Assert.ThrowsAsync<ChannelClosedException>(() => transport.AcceptAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => transport.StartAsync());
     }
 
+    [Fact]
+    public async Task Stop_closes_connections_nobody_accepted()
+    {
+        await using var transport = await StartTransportAsync();
+        await using var first = await ConnectAsync(transport, _alice);
+        await using var second = await ConnectAsync(transport, _alice);
+        await using var accepted = await transport.AcceptAsync().WaitAsync(Timeout);
+
+        // The client is done before the server has queued the connection; let the second one get there.
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await transport.StopAsync().WaitAsync(Timeout);
+
+        // Either client may be the accepted one, so exactly one of them is closed.
+        var closed = await Task.WhenAny(AssertClosedAsync(first), AssertClosedAsync(second));
+        await closed;
+        Assert.True(accepted.IsConnected);
+    }
+
+    [Fact]
+    public async Task Accept_before_start_fails()
+    {
+        await using var transport = CreateTransport();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.AcceptAsync());
+    }
+
     private TlsServerTransport CreateTransport(TimeSpan? handshakeTimeout = null) =>
-        new(new IPEndPoint(IPAddress.Loopback, 0), _authority.ServerOptions(_serverCertificate), MapPrincipal)
+        CreateTransport(_authority.ServerOptions(_serverCertificate), handshakeTimeout);
+
+    private TlsServerTransport CreateTransport(SslServerAuthenticationOptions options, TimeSpan? handshakeTimeout = null) =>
+        new(new IPEndPoint(IPAddress.Loopback, 0), options, MapPrincipal)
         {
             HandshakeTimeout = handshakeTimeout ?? Timeout,
             ConnectionRefused = exception => _refused.Writer.TryWrite(exception)

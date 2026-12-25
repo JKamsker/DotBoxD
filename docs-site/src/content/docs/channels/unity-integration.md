@@ -360,7 +360,7 @@ var gameService = new GameService(gameState);
 // Game clients connect from other machines, so this binds every interface EXPLICITLY.
 // TcpServerTransport(Port) alone would listen on loopback (127.0.0.1) only. The TCP
 // transport has no authentication or encryption: authenticate players in your service
-// (ValidateToken above is only a placeholder) and run over a trusted network or a TLS tunnel.
+// (ValidateToken above is only a placeholder) and encrypt the connection, see "Exposing the TCP transport".
 await using var host = RpcHost
     .Listen(new TcpServerTransport(IPAddress.Any, Port), new MessagePackRpcSerializer())
     .ForEachPeer(peer => peer.ProvideGameService(gameService)); // Generated extension method

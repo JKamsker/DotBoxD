@@ -103,5 +103,5 @@ aggregate signal.
 ## Who can connect
 
 The server always uses `PipeOptions.CurrentUserOnly`: only processes of the same OS user can connect, and any of
-them can. See [transport security](/security/transport/) for what that means for a plugin host, and for running
+them can. See [transport security](https://dotboxd.kamsker.at/security/transport/) for what that means for a plugin host, and for running
 host and plugin as different users.

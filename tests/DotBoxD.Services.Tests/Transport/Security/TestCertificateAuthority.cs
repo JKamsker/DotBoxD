@@ -24,7 +24,11 @@ internal sealed class TestCertificateAuthority : IDisposable
 
     public X509Certificate2 IssueServer(string dnsName) => Issue(dnsName, ServerAuthentication);
 
-    public X509Certificate2 IssueClient(string name) => Issue(name, ClientAuthentication);
+    /// <summary>Issues a certificate that is valid only for TLS clients.</summary>
+    /// <param name="name">The certificate's subject.</param>
+    /// <param name="issuerUrl">Where the certificate claims its issuer can be downloaded.</param>
+    public X509Certificate2 IssueClient(string name, string? issuerUrl = null) =>
+        Issue(name, ClientAuthentication, issuerUrl);
 
     public SslServerAuthenticationOptions ServerOptions(X509Certificate2 certificate) => new()
     {
@@ -36,7 +40,10 @@ internal sealed class TestCertificateAuthority : IDisposable
     public SslClientAuthenticationOptions ClientOptions(X509Certificate2? certificate, string serverName = "localhost") => new()
     {
         TargetHost = serverName,
-        ClientCertificates = certificate is null ? null : [certificate],
+        // Offline, so the client does not itself download the issuer its certificate names.
+        ClientCertificateContext = certificate is null
+            ? null
+            : SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true),
         CertificateChainPolicy = TrustOnlyThisAuthority()
     };
 
@@ -51,18 +58,24 @@ internal sealed class TestCertificateAuthority : IDisposable
         var policy = new X509ChainPolicy
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
+            DisableCertificateDownloads = true,
             RevocationMode = X509RevocationMode.NoCheck // The throwaway CA publishes no revocation list.
         };
         policy.CustomTrustStore.Add(_root);
         return policy;
     }
 
-    private X509Certificate2 Issue(string name, string purpose)
+    private X509Certificate2 Issue(string name, string purpose, string? issuerUrl = null)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(purpose)], true));
+        if (issuerUrl is not null)
+        {
+            request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(null, [issuerUrl]));
+        }
+
         var names = new SubjectAlternativeNameBuilder();
         names.AddDnsName(name);
         request.CertificateExtensions.Add(names.Build());
