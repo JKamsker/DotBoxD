@@ -37,9 +37,10 @@ internal static class UnmarshalledMemberCapabilities
             return;
         }
 
-        for (var current = type; current is not null && !IsFrameworkType(current); current = current.BaseType)
+        AddMembers(type, capabilities, visited);
+        if (type.BaseType is { } baseType)
         {
-            AddMembers(current, capabilities, visited);
+            AddAll(baseType, capabilities, visited);
         }
 
         // An interface can declare the gated member, or name the element type of a custom collection.
@@ -67,7 +68,7 @@ internal static class UnmarshalledMemberCapabilities
     }
 
     private static bool IsFrameworkType(Type type)
-        => type.Namespace is { } name &&
+        => type.Assembly.GetName().Name is { } name &&
            (string.Equals(name, "System", StringComparison.Ordinal) ||
             name.StartsWith("System.", StringComparison.Ordinal));
 }

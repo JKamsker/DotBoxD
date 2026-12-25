@@ -38,14 +38,18 @@ internal static class PluginEventMemberCapabilities
             }
 
             var capabilities = new HashSet<string>(StringComparer.Ordinal);
+            UnmarshalledMemberCapabilities.AddAll(property.PropertyType, capabilities);
+            if (capabilities.Count == 0)
+            {
+                // Most events have no gate, and a custom adapter's type may be one the marshaller cannot handle.
+                continue;
+            }
+
             var hasMemberIndexes = MarshalsAs(property.PropertyType, parameter.Type);
             if (hasMemberIndexes)
             {
+                capabilities.Clear();
                 AddAll(property.PropertyType, capabilities);
-            }
-            else
-            {
-                UnmarshalledMemberCapabilities.AddAll(property.PropertyType, capabilities);
             }
 
             if (capabilities.Count > 0)
@@ -74,9 +78,6 @@ internal static class PluginEventMemberCapabilities
         }
     }
 
-    public static Type MemberType(MemberInfo member)
-        => member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
-
     private static void AddAll(Type type, ISet<string> capabilities, HashSet<Type> visited)
     {
         if (!visited.Add(type))
@@ -100,7 +101,7 @@ internal static class PluginEventMemberCapabilities
         foreach (var member in KernelRpcMarshaller.RecordMembers(type))
         {
             AddMember(member, capabilities);
-            AddAll(MemberType(member), capabilities, visited);
+            AddAll(KernelRpcMarshaller.RecordMemberType(member), capabilities, visited);
         }
     }
 
@@ -113,8 +114,11 @@ internal static class PluginEventMemberCapabilities
         {
             return KernelRpcMarshaller.SandboxTypeOf(type) == parameterType;
         }
-        catch (NotSupportedException)
+        catch (Exception exception) when (exception is
+            NotSupportedException or InvalidOperationException or InvalidProgramException or ArgumentException)
         {
+            // The marshaller compiles a getter per member, which fails in several ways for a type that only a custom
+            // adapter can project (a ref return, a pointer, a span).
             return false;
         }
     }

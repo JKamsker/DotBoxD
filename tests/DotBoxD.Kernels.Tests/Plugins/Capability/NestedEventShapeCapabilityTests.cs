@@ -100,6 +100,41 @@ public sealed class NestedEventShapeCapabilityTests
             new UnmarshallableEvent(new Region()),
             [Return(IsPositive(Get(Var("e_Region"), 1)))]));
 
+    [Fact]
+    public async Task Custom_adapter_over_members_without_a_boxed_getter_runs_without_gates()
+        => Assert.True(await RunAsync(
+            new Adapter<PacketEvent>(new Parameter("e_Packet", NameAndHealth), static _ => Creature("packet", 1)),
+            new PacketEvent(new Packet()),
+            [Return(IsPositive(Get(Var("e_Packet"), 1)))]));
+
+    [Fact]
+    public async Task Custom_adapter_over_members_without_a_boxed_getter_is_gated()
+        => await AssertHealthMissing(
+            new Adapter<GatedPacketEvent>(new Parameter("e_Packet", NameAndHealth), static _ => Creature("packet", 1)),
+            new GatedPacketEvent(new GatedPacket()),
+            IsPositive(Get(Var("e_Packet"), 1)));
+
+    [Fact]
+    public async Task Polymorphic_handle_key_needs_no_member_capability()
+        => Assert.True(await RunAsync(
+            ConventionEventAdapter<HandleEvent>.Create(),
+            new HandleEvent(new Handle(7, 3)),
+            [Return(new BinaryExpression(Var("e_Creature"), "==", new LiteralExpression(SandboxValue.FromInt64(7), Span), Span))]));
+
+    [Fact]
+    public async Task Override_can_replace_the_gate()
+    {
+        var exception = await Assert.ThrowsAsync<SandboxValidationException>(() => RunAsync(
+            ConventionEventAdapter<RegatedEvent>.Create(),
+            new RegatedEvent(new Ghost { Health = 3 }),
+            [Return(IsPositive(Get(Var("e_Creature"), 0)))]));
+
+        Assert.Contains(
+            "(missing: ShouldHandle: event.read.ghost.health).",
+            Assert.Single(exception.Diagnostics).Message,
+            StringComparison.Ordinal);
+    }
+
     private static async Task AssertHealthMissing<TEvent>(
         IPluginEventAdapter<TEvent> adapter,
         TEvent e,
@@ -178,6 +213,38 @@ public sealed class NestedEventShapeCapabilityTests
 
         public Nested<Nested<T>>? Child { get; init; }
     }
+
+    private class Packet
+    {
+        private int _position = 1;
+
+        public ref int Position => ref _position;
+
+        public ReadOnlyMemory<byte> Payload { get; init; }
+    }
+
+    private sealed class GatedPacket : Packet
+    {
+        [Capability(NestedEventShapeCapabilityTests.Health)]
+        public int Health { get; init; }
+    }
+
+    private sealed class Ghost : CreatureBase
+    {
+        [Capability("event.read.ghost.health")]
+        public override int Health { get; init; }
+    }
+
+    [PolymorphicHandle(nameof(Id))]
+    private sealed record Handle(long Id, [property: Capability(NestedEventShapeCapabilityTests.Health)] int Health);
+
+    private sealed record PacketEvent(Packet Packet);
+
+    private sealed record GatedPacketEvent(GatedPacket Packet);
+
+    private sealed record HandleEvent(Handle Creature);
+
+    private sealed record RegatedEvent(Ghost Creature);
 
     private sealed record OverridingEvent(Orc Creature);
 

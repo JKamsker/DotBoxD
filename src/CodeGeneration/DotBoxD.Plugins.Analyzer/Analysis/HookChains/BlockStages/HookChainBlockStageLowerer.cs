@@ -135,7 +135,8 @@ internal static class HookChainBlockStageLowerer
     {
         if (input.Variable is not null)
         {
-            // The stage that produced the variable already used the value whole.
+            // Either an earlier stage already used the value whole, or this lowers a standalone step, whose input is
+            // not an event parameter. The complete chain is lowered separately, without a variable.
             return;
         }
 

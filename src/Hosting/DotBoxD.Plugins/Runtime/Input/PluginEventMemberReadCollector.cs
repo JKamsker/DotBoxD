@@ -202,6 +202,6 @@ internal sealed class PluginEventMemberReadCollector
 
         var member = members[index.Value];
         PluginEventMemberCapabilities.AddMember(member, _capabilities);
-        return PluginEventMemberCapabilities.MemberType(member);
+        return KernelRpcMarshaller.RecordMemberType(member);
     }
 }

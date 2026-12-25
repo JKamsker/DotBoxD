@@ -51,7 +51,7 @@ internal static class EventIndexPathResolver
 
             var field = fields[index];
             parts.Add(field.Name);
-            currentType = field is PropertyInfo property ? property.PropertyType : ((FieldInfo)field).FieldType;
+            currentType = KernelRpcMarshaller.RecordMemberType(field);
         }
 
         path = string.Join('.', parts);

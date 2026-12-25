@@ -111,6 +111,30 @@ public sealed partial class RemoteRunLocalChainRuntimeTests
         }
     }
 
+    [Fact]
+    public void Generated_chain_that_tests_a_handle_does_not_declare_its_members()
+    {
+        var package = LowerToPackage(HostPrelude + """
+
+            [PolymorphicHandle(nameof(Id))]
+            [HandleSubtype(typeof(Knight), "knight", "being.knight", "being.knight.read")]
+            public abstract record Being(long Id, [property: Capability("event.read.armor")] int Armor);
+
+            public sealed record Knight(long Id, int Armor) : Being(Id, Armor);
+
+            public sealed record BeingEvent(string Zone, Being Leader);
+
+            public static class HandleUsage
+            {
+                public static void Configure(RemoteHookRegistry hooks)
+                    => hooks.On<BeingEvent>().Where(e => e.Leader is Knight).Select(e => e.Zone).RunLocal((v, ctx) => { });
+            }
+            """);
+
+        Assert.Contains("being.knight.read", package.Manifest.RequiredCapabilities);
+        Assert.Empty(EventReads(package));
+    }
+
     [Theory]
     [InlineData("e.Zone", "e.Monster.Name == \"orc\"")]
     [InlineData("e.Zone", "e.Monster.Health > 1", Health)]

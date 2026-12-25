@@ -76,9 +76,12 @@ public static partial class KernelRpcMarshaller
     /// The members a DTO marshals as record fields, in field-index order; empty for every other type.
     /// </summary>
     internal static IReadOnlyList<MemberInfo> RecordMembers(Type type)
-        => Nullable.GetUnderlyingType(type) is null && DtoShape(type) is { } shape
-            ? shape.Fields.Select(static field => field.Member).ToArray()
+        => Nullable.GetUnderlyingType(type) is null && !IsNonDtoShape(type)
+            ? RecordMemberDiscovery.Discover(type)
             : [];
+
+    internal static Type RecordMemberType(MemberInfo member)
+        => member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
 
     private static RecordShape? DtoShape(Type type)
         => DtoShapeCache.GetValue(type, static candidate => new OptionalRecordShape(FindDtoShape(candidate))).Value;
