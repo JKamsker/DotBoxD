@@ -38,7 +38,8 @@ internal static class EnumerableOperatorMatrix
             return EnumerableOperatorKind.Streaming;
         }
 
-        // An operator that is in neither list, such as one from a newer runtime, stays reported until it is classified.
+        // Everything else is a scan: the known scanning operators, Concat (a retained chain of them grows without
+        // bound), and any operator from a newer runtime, so that a new one is reported until it is classified.
         return MaterializationNames.Contains(method.Name)
             ? EnumerableOperatorKind.Materialization
             : EnumerableOperatorKind.Scan;

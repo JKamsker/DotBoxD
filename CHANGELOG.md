@@ -35,6 +35,9 @@ Services, Kernels, and Pushdown.
   steps with `Prefix` statements, so the same step can be written by hand. **Behaviour change:** on in-process
   pipelines a two-parameter lambda that returns `ValueTask<T>` is now awaited, and the next stage receives `T` instead of
   the task.
+- **Stricter LINQ check in plugin kernels:** `DBXK001` now also rejects `MinBy`, `Distinct`, `Take(Range)`, `ThenBy` and
+  `ThenByDescending`, which can scan or buffer a whole retained collection. `Take(int)` is still allowed. A LINQ operator
+  that the analyzer does not know, such as one from a newer runtime, is rejected as well.
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one

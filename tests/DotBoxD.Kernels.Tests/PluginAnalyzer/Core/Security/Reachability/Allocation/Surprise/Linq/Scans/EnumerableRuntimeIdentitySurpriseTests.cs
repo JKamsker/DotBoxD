@@ -98,6 +98,8 @@ public sealed class EnumerableRuntimeIdentitySurpriseTests
     [InlineData("OrderBy")]
     [InlineData("Reverse")]
     [InlineData("ToList")]
+    [InlineData("GroupBy")]
+    [InlineData("ToDictionary")]
     public async Task Source_defined_enumerable_lookalikes_are_not_framework_materializers(string name)
     {
         var diagnostics = await PluginAnalyzerCapacityTestHarness.AnalyzeAsync($$"""

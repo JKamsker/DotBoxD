@@ -39,6 +39,18 @@ public sealed class EnumerableOperatorCoverageTests
     }
 
     [Theory]
+    [InlineData("private readonly bool Found = Enumerable.Range(0, 9).Distinct().Any();", "Found")]
+    [InlineData("private static bool Find(List<int> values) => values.MinBy(static value => value) > 0;", "Find(Retained)")]
+    public async Task Reports_scanning_operators_in_initializers_and_helpers(string member, string expression)
+    {
+        var name = member.Contains("MinBy", StringComparison.Ordinal) ? "MinBy" : "Distinct";
+
+        Assert.Contains(
+            await ForbiddenApiDiagnosticsAsync(expression, member: member),
+            message => message.Contains("'System.Linq.Enumerable." + name + "'", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("Retained.Take(3).GetEnumerator().MoveNext()")]
     [InlineData("Retained.TakeWhile(static value => value > 0).GetEnumerator().MoveNext()")]
     [InlineData("Retained.Select(static value => value + 1).GetEnumerator().MoveNext()")]
@@ -57,6 +69,10 @@ public sealed class EnumerableOperatorCoverageTests
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
+        var unclassified = names.Where(static name => !Invocations.ContainsKey(name)).ToArray();
+        Assert.True(
+            unclassified.Length == 0,
+            "Classify these in EnumerableOperatorMatrix and add a call below: " + string.Join(", ", unclassified));
         var statements = string.Join(Environment.NewLine, names.Select(static name => Invocations[name]));
 
         var reported = await ForbiddenApiDiagnosticsAsync("true", statements);
@@ -145,7 +161,7 @@ public sealed class EnumerableOperatorCoverageTests
         ["Zip"] = "_ = Retained.Zip(Retained);",
     };
 
-    private static async Task<string[]> ForbiddenApiDiagnosticsAsync(string result, string statements = "")
+    private static async Task<string[]> ForbiddenApiDiagnosticsAsync(string result, string statements = "", string member = "")
     {
         var diagnostics = await PluginAnalyzerCapacityTestHarness.AnalyzeAsync($$"""
             using System;
@@ -158,6 +174,7 @@ public sealed class EnumerableOperatorCoverageTests
             {
                 private readonly List<int> Retained = new();
                 private readonly IOrderedEnumerable<int> Sorted = null!;
+                {{member}}
 
                 public bool ShouldHandle(string e, HookContext context)
                 {
