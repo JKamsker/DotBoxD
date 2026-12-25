@@ -43,10 +43,10 @@ class InventoryTests(unittest.TestCase):
         self.pack('App', ['Core'])
         self.pack('Core', ['Lib'])
 
-    def cache(self, name, license_xml):
-        directory = self.root / 'cache' / name.lower() / '1.0.0'
+    def cache(self, name, license_xml, version='1.0.0'):
+        directory = self.root / 'cache' / name.lower() / version
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / f'{name}.nuspec').write_text(nuspec(name, '1.0.0', license_xml), encoding='utf-8')
+        (directory / f'{name}.nuspec').write_text(nuspec(name, version, license_xml), encoding='utf-8')
         (directory / f'{name}.nupkg').write_bytes(name.encode())
 
     def restore(self, project, packages):
@@ -101,6 +101,23 @@ class InventoryTests(unittest.TestCase):
             refs['Lib']: [refs['Deep']], refs['Deep']: [], refs['Tool']: [],
         }, edges)
 
+    def test_every_target_framework_counts_as_shipped(self):
+        self.cache('Lib', expression('MIT'), '2.0.0')
+        assets_path = self.root / 'Core/obj/project.assets.json'
+        assets = json.loads(assets_path.read_text(encoding='utf-8'))
+        assets['libraries']['Lib/2.0.0'] = {'type': 'package', 'path': 'lib/2.0.0'}
+        assets['targets'] = {'net8.0': {'Lib/2.0.0': {'type': 'package'}}, **assets['targets']}
+        assets_path.write_text(json.dumps(assets), encoding='utf-8')
+        libs = {item['version']: item['scope'] for item in self.run_inventory()['components'] if item['name'] == 'Lib'}
+        self.assertEqual({'1.0.0': 'required', '2.0.0': 'required'}, libs)
+
+    def test_document_is_cyclonedx_1_6(self):
+        document = self.run_inventory()
+        self.assertEqual(('CycloneDX', '1.6', 1),
+                         (document['bomFormat'], document['specVersion'], document['version']))
+        self.assertRegex(document['serialNumber'], r'^urn:uuid:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+        self.assertIn('pkg:nuget/Lib@1.0.0', [item['purl'] for item in document['components']])
+
     def test_sbom_is_reproducible_and_bound_to_the_package_bytes(self):
         first = self.run_inventory()
         self.assertEqual(first, self.run_inventory())
@@ -133,9 +150,13 @@ class InventoryTests(unittest.TestCase):
             exception['buildOnly'] = flag
             self.assert_rejected('must be buildOnly')
         exception['buildOnly'] = True
-        self.run_inventory()
+        licenses = {item['name']: item['licenses'] for item in self.run_inventory()['components']}
+        self.assertEqual([{'expression': 'LicenseRef-Vendor'}], licenses['Tool'])
         self.pack('App', ['Core', 'Tool'])
         self.assert_rejected('licensed for build use only')
+        self.pack('App', ['Core'], license_xml='<license type="file">LICENSE.txt</license>')
+        self.policy['exceptions']['App/1.0.0'] = exception
+        self.assert_rejected('App/1.0.0: licensed for build use only')
 
     def test_unused_exception_is_rejected(self):
         self.policy['exceptions'] = {'Gone/1.0.0': {'license': 'MIT', 'reason': 'Was needed once'}}

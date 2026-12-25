@@ -231,6 +231,11 @@ if ($lineGuard -match "(?im)^\s*&?\s*dotnet\s+(tool\s+(install|restore|run)|new\
 }
 
 # 10. Both pack jobs must run the package-compatibility and license gates and ship the SBOM.
+foreach ($job in @($packJob, $ciPackJob, $attestJob)) {
+    if ($job -match "(?m)^\s{6,}(?:-\s+)?if:") {
+        throw "Pack and attestation steps must be unconditional; a skipped gate must not look like a passed one."
+    }
+}
 foreach ($job in @($packJob, $ciPackJob)) {
     if ($job -notmatch "(?m)^\s+run:\s+dotnet restore DotBoxD\.Packages\.slnx -p:DotBoxDValidatePackages=true\s*$" -or
         $job -notmatch "dotnet pack DotBoxD\.Packages\.slnx (?:[^\r\n]+\r?\n)+?\s+-p:DotBoxDValidatePackages=true\s*\r?\n") {
@@ -264,6 +269,9 @@ foreach ($job in @($attestJob, $releaseJob)) {
 foreach ($job in @($publishJob, $releaseJob)) {
     if ($job -notmatch "(?m)^\s{4}needs:\s+\[pack,\s*attest\]\s*$") {
         throw "Publish and GitHub release jobs must wait for attestation (needs: [pack, attest])."
+    }
+    if ($job -match "always\(\)|cancelled\(\)|failure\(\)") {
+        throw "Publish and GitHub release jobs must not run after a failed gate (no always(), cancelled() or failure())."
     }
 }
 

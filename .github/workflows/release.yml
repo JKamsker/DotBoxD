@@ -77,7 +77,8 @@ jobs:
           else
             # workflow_dispatch with no tag: fall back to the static prefix + run number so a
             # manual run still produces a uniquely-versioned, clearly-prerelease set.
-            ver="0.1.0-manual.${GITHUB_RUN_NUMBER}"
+            prefix="$(grep -oP '(?<=<VersionPrefix>)[^<]+' Directory.Build.props)"
+            ver="${prefix}-manual.${GITHUB_RUN_NUMBER}"
           fi
           echo "version=${ver}" >> "$GITHUB_OUTPUT"
           echo "Release version: ${ver}"

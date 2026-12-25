@@ -1,7 +1,8 @@
 <Project>
   <!-- The published packages every pack is compared with (see docs/release-integrity.md).
        No stable DotBoxD version exists yet, so this pins a published main prerelease. Replace it
-       with the last stable release once one ships. Bump it deliberately and never derive it from
+       with the last stable release once one ships, and raise VersionPrefix in Directory.Build.props
+       above it in the same change. Bump it deliberately and never derive it from
        "latest": a floating baseline would accept any break one build after it was published. -->
   <PropertyGroup>
     <DotBoxDPackageBaselineVersion>0.1.0-ci.6894</DotBoxDPackageBaselineVersion>

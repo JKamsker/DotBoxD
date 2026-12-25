@@ -135,14 +135,15 @@ def shipped_dependencies(name, metadata, assets, released, refs):
     """Resolve what a released package asks its consumers to install."""
     selected = {}
     for target in assets['targets'].values():
-        selected.update(packages_by_name(target))
+        for package, identity in packages_by_name(target).items():
+            selected.setdefault(package, set()).add(refs[identity.lower()])
     result = set()
     for node in metadata.iterfind('.//{*}dependency'):
         dependency = node.attrib['id'].lower()
         if dependency in released:
             result.add(released[dependency])
         elif dependency in selected:
-            result.add(refs[selected[dependency].lower()])
+            result |= selected[dependency]
         else:
             raise InventoryError(f'{name}: dependency {node.attrib["id"]} is not in its restored graph')
     return result
@@ -183,7 +184,8 @@ def inventory(root, package_directory, policy):
     release_refs = set(released.values())
     runtime = reachable(release_refs, edges)
     for identity in sorted(used_exceptions):
-        if policy['exceptions'][identity].get('buildOnly') is True and refs.get(identity.lower()) in runtime:
+        ref = refs.get(identity.lower()) or released[identity.rsplit('/', 1)[0].lower()]
+        if policy['exceptions'][identity].get('buildOnly') is True and ref in runtime:
             raise InventoryError(f'{identity}: licensed for build use only, but a released package depends on it')
     for ref, item in components.items():
         role = 'release-artifact' if ref in release_refs else 'runtime' if ref in runtime else 'build'

@@ -54,11 +54,12 @@ against the published version pinned in `eng/package-compatibility.props`, and p
 breaking change. The text baselines in `docs/api-baselines` show API changes in review. This gate
 additionally compares the compiled packages.
 
-Run it locally:
+Run it and the license check locally:
 
 ```sh
 dotnet restore DotBoxD.Packages.slnx -p:DotBoxDValidatePackages=true
 dotnet pack DotBoxD.Packages.slnx -c Release -o artifacts/packages -p:DotBoxDValidatePackages=true
+python3 eng/supply-chain/release_inventory.py
 ```
 
 - **Intended break:** add `-p:ApiCompatGenerateSuppressionFile=true` to the pack command and commit the
@@ -66,6 +67,8 @@ dotnet pack DotBoxD.Packages.slnx -c Release -o artifacts/packages -p:DotBoxDVal
 - **Moving the baseline:** pin a version that is already on NuGet.org and delete the suppressions it
   makes obsolete. Pack does not notice a deleted suppression file on an incremental run, so check from a
   clean `obj`. No stable version exists yet, so the baseline is a main prerelease. Once a stable
-  version ships, pin that.
+  version ships, pin that and raise `VersionPrefix` in `Directory.Build.props` to the next planned version
+  in the same pull request, because CI packs `<VersionPrefix>-ci.N`. Also remove `DotBoxDNewPackage` from
+  packages that exist at the new baseline.
 - **New package:** set `<DotBoxDNewPackage>true</DotBoxDNewPackage>` in its project until its first
   version is on NuGet.org and the baseline has moved to that version or a later one.
