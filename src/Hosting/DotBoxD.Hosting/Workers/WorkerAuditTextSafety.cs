@@ -30,12 +30,15 @@ internal static class WorkerAuditTextSafety
         var authorityEnd = resourceId.IndexOf('/', authorityStart);
         authorityEnd = authorityEnd < 0 ? resourceId.Length : authorityEnd;
         var portSeparator = resourceId.IndexOf(':', authorityStart, authorityEnd - authorityStart);
-        if (portSeparator < 0 ||
-            !ushort.TryParse(
-                resourceId.AsSpan(portSeparator + 1, authorityEnd - portSeparator - 1),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out _))
+        if (portSeparator < 0)
+        {
+            return false;
+        }
+
+        // TryParse ignores trailing NUL characters, so the digits are checked as well.
+        var port = resourceId.AsSpan(portSeparator + 1, authorityEnd - portSeparator - 1);
+        if (port.ContainsAnyExceptInRange('0', '9') ||
+            !ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out _))
         {
             return false;
         }

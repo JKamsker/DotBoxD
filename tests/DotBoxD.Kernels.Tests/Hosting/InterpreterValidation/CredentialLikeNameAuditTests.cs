@@ -209,7 +209,7 @@ public sealed class CredentialLikeNameAuditTests
         string[] parts =
         [
             "basic", "bearer", "authorization", "token", "api_key", "://", "a", "b c", "[redacted]",
-            " ", ":", "=", "@", "/", "/b,c", ",", ";", ".", "\n"
+            " ", ":", "=", "@", "/", "+token:a/b,c@h", ",", ";", ".", "\n"
         ];
         foreach (var first in parts)
             foreach (var second in parts)
@@ -223,7 +223,8 @@ public sealed class CredentialLikeNameAuditTests
 
     [Theory]
     [InlineData("https://token:8443/plan", true)]
-    [InlineData("https://token:8443", true)]
+    [InlineData("http://token:8443", true)]
+    [InlineData("https://host:8443\0/plan", false)]
     [InlineData("https://token:abc/plan", false)]
     [InlineData("https://token:8443/my token=abc", false)]
     [InlineData("https://user:123@host/plan", false)]

@@ -96,8 +96,8 @@ Services, Kernels, and Pushdown.
 - **Names that look like credentials in audit records:** a file path such as `basic plan.txt`, an HTTP path such as
   `/basic%20plan`, an HTTP host such as `token:8443`, or the policy id `basic` no longer turns an interpreted or worker
   run into `HostFailure` after its work was done. Each reads like a credential, and the host refused the record. File
-  and HTTP paths are now fully redacted when recorded, for compiled runs too, so that path is recorded as
-  `basic [redacted]`. Policy ids containing `accountkey:` or `privatekey:` are now recorded as `[redacted]`.
+  and HTTP paths are now fully redacted when recorded, for compiled runs too, so the file is recorded
+  as `basic [redacted]`. Policy ids containing `accountkey:` or `privatekey:` are now recorded as `[redacted]`.
 - **Race-safe required binding audits:** default in-memory audits now give every required-audit call a unique flow identity,
   including sync-declared bindings that return pending work and calls that fail during preflight. Terminal evidence is
   claimed by its originating invocation, fallback arbitration shares the destination event gate, and matching late writes
