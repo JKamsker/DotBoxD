@@ -152,17 +152,38 @@ public sealed partial class RpcHost
     }
     public Task StopAsync(CancellationToken ct = default)
     {
+        TaskCompletionSource<bool> published;
+        Task stopTask;
         lock (_lifecycleLock)
         {
             if (_cts is null)
             {
                 return Task.CompletedTask;
             }
-            return _stopTask ??= StopCoreAsync(_cts, _acceptTask, ct);
+
+            if (_stopTask is not null)
+            {
+                // The running stop awaits the listener, so a listener that joined it would deadlock.
+                return _listenerContext.IsStoppingListener ? Task.CompletedTask : _stopTask;
+            }
+
+            published = new TaskCompletionSource<bool>();
+            stopTask = StopCoreAsync(_cts, _acceptTask, published.Task, ct);
+            _stopTask = stopTask;
         }
+
+        published.SetResult(true);
+        return stopTask;
     }
-    private async Task StopCoreAsync(CancellationTokenSource cts, Task? acceptTask, CancellationToken ct)
+    private async Task StopCoreAsync(
+        CancellationTokenSource cts,
+        Task? acceptTask,
+        Task published,
+        CancellationToken ct)
     {
+        // Every later await can complete synchronously. Waiting here until _stopTask is assigned and the
+        // lifecycle lock is released lets CompleteStop clear it, and keeps the listener out of the lock.
+        await published.ConfigureAwait(false);
         var completed = false;
         Task? cancellation = null;
         var stopListenerBeforeCancel = acceptTask is not null && ct.IsCancellationRequested;
@@ -219,7 +240,7 @@ public sealed partial class RpcHost
 
         try
         {
-            await _listener.StopAsync(ct).ConfigureAwait(false);
+            await _listenerContext.StopListenerAsync(_listener, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -261,7 +282,7 @@ public sealed partial class RpcHost
             disposeTask = _disposeTask;
         }
 
-        if (_disposalContext.IsDisposingListener && !disposeTask.IsCompleted)
+        if (_listenerContext.IsDisposingListener && !disposeTask.IsCompleted)
         {
             return default;
         }
@@ -293,7 +314,7 @@ public sealed partial class RpcHost
             () => StopAsync(),
             _peers.CloseAllAsync,
             _peers.AwaitCleanupAsync,
-            () => _disposalContext.DisposeListenerAsync(_listener)).ConfigureAwait(false);
+            () => _listenerContext.DisposeListenerAsync(_listener)).ConfigureAwait(false);
     }
 
     private readonly record struct StartRecovery(CancellationTokenSource Cts, bool DisposeCts, Exception? Failure);
