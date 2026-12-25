@@ -53,8 +53,8 @@ internal static class ExampleWorkflowProbe
     {
         var handwrittenMs = summary.HandwrittenMilliseconds;
         var nativeHookMs = summary.NativeHook.Milliseconds;
-        var compiledMs = summary.Compiled.Milliseconds;
-        var interpretedMs = summary.Interpreted.Milliseconds;
+        var compiledMs = summary.Compiled.Run.Milliseconds;
+        var interpretedMs = summary.Interpreted.Run.Milliseconds;
         Console.WriteLine(
             $"{summary.Name,-20} {handwrittenMs,9:N1} ms {nativeHookMs,11:N1} ms {nativeHookMs / handwrittenMs,6:N1} {compiledMs,9:N1} ms {compiledMs / handwrittenMs,5:N1} {interpretedMs,12:N1} ms {interpretedMs / handwrittenMs,6:N1}");
     }
@@ -62,8 +62,8 @@ internal static class ExampleWorkflowProbe
     private static void WriteAllocations(WorkflowCaseSummary summary, int iterations)
     {
         var native = summary.NativeHook.AllocatedBytes / (double)iterations;
-        var compiled = summary.Compiled.AllocatedBytes / (double)iterations;
-        var interpreted = summary.Interpreted.AllocatedBytes / (double)iterations;
+        var compiled = summary.Compiled.Run.AllocatedBytes / (double)iterations;
+        var interpreted = summary.Interpreted.Run.AllocatedBytes / (double)iterations;
         Console.WriteLine($"{summary.Name,-28} {native,12:N1} B {compiled,10:N1} B {interpreted,10:N1} B");
     }
 
@@ -116,7 +116,7 @@ internal static class ExampleWorkflowProbe
 
         await PublishLoopAsync(server, primary, secondary, warmup);
         var run = await TimeAsync(() => PublishLoopAsync(server, primary, secondary, iterations));
-        return new KernelRunSummary(messages.Messages.Count, run.Milliseconds, run.AllocatedBytes, SummarizeObservations(kernel.ExecutionObservations));
+        return new KernelRunSummary(run, SummarizeObservations(kernel.ExecutionObservations));
     }
 
     private static async Task PublishLoopAsync(
@@ -249,14 +249,7 @@ internal static class ExampleWorkflowProbe
 
     internal sealed record DamageEvent(string DamageType, int Amount, string TargetId);
 
-    private readonly record struct KernelRunSummary(
-        int Messages,
-        double Milliseconds,
-        long AllocatedBytes,
-        string ObservationSummary)
-    {
-        public static KernelRunSummary Empty { get; } = new(0, 0, 0, "");
-    }
+    private readonly record struct KernelRunSummary(TimedRun Run, string ObservationSummary);
 
     private readonly record struct TimedRun(double Milliseconds, long AllocatedBytes);
 
