@@ -16,7 +16,8 @@ internal sealed class TestCertificateAuthority : IDisposable
     public TestCertificateAuthority()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=DotBoxD test CA", key, HashAlgorithmName.SHA256);
+        // A unique name, or chain building takes one test authority for another and stops looking for the issuer.
+        var request = new CertificateRequest($"CN=DotBoxD test CA {Guid.NewGuid():N}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
         _root = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(2));
