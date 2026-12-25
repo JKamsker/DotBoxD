@@ -14,10 +14,10 @@ public sealed class UiHandlerGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        Register(context, "DotBoxD.UI.Authoring.UiLocalHandlerAttribute", remote: false);
-        Register(context, "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute", remote: true);
-        RegisterUnsupportedTargets(context, "DotBoxD.UI.Authoring.UiLocalHandlerAttribute");
-        RegisterUnsupportedTargets(context, "DotBoxD.UI.Authoring.UiRemoteHandlerAttribute");
+        Register(context, UiHandlerAttributeResolver.LocalMetadataName, remote: false);
+        Register(context, UiHandlerAttributeResolver.RemoteMetadataName, remote: true);
+        RegisterUnsupportedTargets(context, UiHandlerAttributeResolver.LocalMetadataName);
+        RegisterUnsupportedTargets(context, UiHandlerAttributeResolver.RemoteMetadataName);
     }
 
     private static void Register(IncrementalGeneratorInitializationContext context, string attribute, bool remote)
@@ -55,9 +55,11 @@ public sealed class UiHandlerGenerator : IIncrementalGenerator
     private static Diagnostic? UnsupportedTargetDiagnostic(GeneratorSyntaxContext context, string attribute, CancellationToken token)
     {
         if (context.Node is not AttributeSyntax { Parent.Parent: SyntaxNode target } syntax ||
-            target is MethodDeclarationSyntax ||
-            context.SemanticModel.GetSymbolInfo(syntax, token).Symbol is not IMethodSymbol constructor ||
-            constructor.ContainingType.ToDisplayString() != attribute)
+            target is MethodDeclarationSyntax)
+        { return null; }
+        if (context.SemanticModel.GetSymbolInfo(syntax, token).Symbol is not IMethodSymbol constructor ||
+            UiHandlerAttributeResolver.Get(context.SemanticModel.Compilation, attribute) is not { } expectedAttribute ||
+            !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, expectedAttribute))
         { return null; }
         var name = (context.SemanticModel.GetDeclaredSymbol(target, token) as IMethodSymbol)?.Name ?? target.GetType().Name;
         return Diagnostic.Create(Unsupported, target.GetLocation(), name,

@@ -135,7 +135,7 @@ Your shared project needs these references:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="MessagePack" Version="2.5.187" />
+  <PackageReference Include="MessagePack" Version="3.1.13" />
   <ProjectReference Include="../DotBoxD.Services/DotBoxD.Services.csproj" />
   <ProjectReference Include="../DotBoxD.Services.SourceGenerator/DotBoxD.Services.SourceGenerator.csproj"
                     OutputItemType="Analyzer"

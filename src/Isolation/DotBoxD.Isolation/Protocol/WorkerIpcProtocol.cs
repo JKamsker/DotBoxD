@@ -15,13 +15,13 @@ public static class WorkerIpcProtocol
         Stream stream,
         WorkerIpcChallenge challenge,
         CancellationToken cancellationToken = default)
-        => WriteAsync(stream, challenge, cancellationToken);
+        => WriteAsync(stream, challenge, Validate, cancellationToken);
 
     public static ValueTask WriteProofAsync(
         Stream stream,
         WorkerIpcProof proof,
         CancellationToken cancellationToken = default)
-        => WriteAsync(stream, proof, cancellationToken);
+        => WriteAsync(stream, proof, Validate, cancellationToken);
 
     public static async ValueTask<WorkerIpcChallenge> ReadChallengeAsync(
         Stream stream,
@@ -43,8 +43,10 @@ public static class WorkerIpcProtocol
         return proof;
     }
 
-    private static async ValueTask WriteAsync<T>(Stream stream, T value, CancellationToken cancellationToken)
+    private static async ValueTask WriteAsync<T>(
+        Stream stream, T value, Action<T> validate, CancellationToken cancellationToken)
     {
+        validate(value);
         ArgumentNullException.ThrowIfNull(stream);
         var payload = JsonSerializer.SerializeToUtf8Bytes(value);
         if (payload.Length > DefaultMaxFrameBytes)

@@ -62,7 +62,7 @@ public sealed partial class MergeableIrStepGeneratorTests
 
         Assert.Contains(
             previewAttribute +
-            "\n    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.PreviewEvent, bool> CreateIRFunc()",
+            "\n    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.PreviewEvent, bool> CreateIRFunc()",
             generated,
             StringComparison.Ordinal);
         Assert.Contains(
@@ -72,7 +72,7 @@ public sealed partial class MergeableIrStepGeneratorTests
             StringComparison.Ordinal);
         Assert.DoesNotContain(
             previewAttribute +
-            "\n    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.PortableEvent, bool> CreateIRFunc()",
+            "\n    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.PortableEvent, bool> CreateIRFunc()",
             generated,
             StringComparison.Ordinal);
         Assert.DoesNotContain(
@@ -126,7 +126,7 @@ public sealed partial class MergeableIrStepGeneratorTests
         Assert.Empty(focusedDiagnostics);
         Assert.Contains(
             "[global::System.Runtime.Versioning.RequiresPreviewFeaturesAttribute]\n" +
-            "    public static global::DotBoxD.Abstractions.IRFunc<global::Sample.PreviewEvent, bool> CreateIRFunc()",
+            "    internal static global::DotBoxD.Abstractions.IRFunc<global::Sample.PreviewEvent, bool> CreateIRFunc()",
             GeneratedSource(result),
             StringComparison.Ordinal);
     }

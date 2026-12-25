@@ -29,7 +29,7 @@ public sealed partial class MergeableIrStepGeneratorTests
         Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         var generated = GeneratedSource(result);
         var expectedAttribute = PlatformAttribute("Supported", expectedPlatform);
-        Assert.Contains(expectedAttribute + "\n    public static global::DotBoxD.Abstractions.IRFunc", generated, StringComparison.Ordinal);
+        Assert.Contains(expectedAttribute + "\n    internal static global::DotBoxD.Abstractions.IRFunc", generated, StringComparison.Ordinal);
         Assert.Contains(expectedAttribute + "\n        public static global::Sample.StepPipeline", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("UnsupportedOSPlatformAttribute", generated, StringComparison.Ordinal);
     }
@@ -86,7 +86,7 @@ public sealed partial class MergeableIrStepGeneratorTests
         var generated = GeneratedSource(result);
         var attributes = PlatformAttribute("Supported", "ios12.0") + "\n    " +
             PlatformAttribute("Unsupported", "ios10.0") + "\n    " + PlatformAttribute("Unsupported", "ios15.0");
-        Assert.Contains(attributes + "\n    public static global::DotBoxD.Abstractions.IRFunc", generated, StringComparison.Ordinal);
+        Assert.Contains(attributes + "\n    internal static global::DotBoxD.Abstractions.IRFunc", generated, StringComparison.Ordinal);
         Assert.Contains(attributes.Replace("\n    ", "\n        ", StringComparison.Ordinal) +
             "\n        public static global::Sample.StepPipeline", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("maccatalyst", generated, StringComparison.Ordinal);
@@ -108,7 +108,7 @@ public sealed partial class MergeableIrStepGeneratorTests
         var generated = GeneratedSource(result);
         var expectedAttributes = PlatformAttribute("Supported", expectedIosPlatform) + "\n    " +
             PlatformAttribute("Unsupported", "maccatalyst");
-        Assert.Contains(expectedAttributes + "\n    public static global::DotBoxD.Abstractions.IRFunc", generated, StringComparison.Ordinal);
+        Assert.Contains(expectedAttributes + "\n    internal static global::DotBoxD.Abstractions.IRFunc", generated, StringComparison.Ordinal);
         Assert.Contains(expectedAttributes.Replace("\n    ", "\n        ", StringComparison.Ordinal) +
             "\n        public static global::Sample.StepPipeline", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("SupportedOSPlatformAttribute(\"maccatalyst", generated, StringComparison.Ordinal);

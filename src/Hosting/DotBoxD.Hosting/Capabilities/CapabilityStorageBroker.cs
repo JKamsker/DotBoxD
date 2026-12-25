@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using DotBoxD.Capabilities;
 using DotBoxD.Hosting.Capabilities.Storage;
 using DotBoxD.Kernels.Runtime.PinnedFiles;
@@ -12,15 +11,12 @@ namespace DotBoxD.Hosting.Capabilities;
 /// </summary>
 public sealed class CapabilityStorageBroker : IDisposable
 {
-    // Quota calculation and commit are one operation across broker instances in this process.
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> WriteLocks =
-        new(StringComparer.FromComparison(CapabilityResourcePaths.PathComparison));
-
     private readonly ICapabilityAuditSink? _defaultAudit;
     private readonly CapabilityOperationAdmission _admission;
     private readonly CapabilityStorageRootRegistry _roots;
     private readonly Dictionary<string, CapabilityUsage> _usage = new(StringComparer.Ordinal);
     private readonly object _usageGate = new();
+    private int _disposed;
 
     public CapabilityStorageBroker(ICapabilityAuditSink? defaultAudit)
         : this(defaultAudit, admission: null, roots: null)
@@ -43,6 +39,7 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     public ValueTask<byte[]> ReadAsync(CapabilityBrokerContext context, string path, CancellationToken cancellationToken)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return RunAsync(context, "file.read", cancellationToken, (operation, token) => ReadCoreAsync(context, path, operation, token));
@@ -50,6 +47,7 @@ public sealed class CapabilityStorageBroker : IDisposable
 
     public async ValueTask WriteAsync(CapabilityBrokerContext context, string path, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         await RunAsync(context, "file.write", cancellationToken, async (operation, token) =>
@@ -62,48 +60,34 @@ public sealed class CapabilityStorageBroker : IDisposable
     /// <summary>
     /// Removes temporary files left by interrupted writes from every writable directory grant root of
     /// the context's policy and recomputes stored usage. Each root is processed under its writer lock,
-    /// so no write is in flight there in this process. Only one broker process may own a root.
+    /// so no write under a policy that shares the root is in flight in this process. Only one broker process may own a root.
+    /// Like a read or write, it uses one operation slot, is bounded by the operation timeout and is audited
+    /// (as <c>file.reconcile</c>). Roots whose write grant expired before the call are skipped; if none is
+    /// left, or a grant expires during the call, it is denied. A denial or timeout can follow after some
+    /// files were removed; calling it again continues.
     /// </summary>
     public async ValueTask<CapabilityStorageReconcileResult> ReconcileAsync(
         CapabilityBrokerContext context, CancellationToken cancellationToken = default)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(context);
-        var result = new CapabilityStorageReconcileResult(0, 0, 0);
-        foreach (var root in CapabilityStorageRoots.GetWritableRoots(context.Policy))
+        return await RunAsync(context, "file.reconcile", cancellationToken, async (operation, token) =>
         {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
-
-            var canonical = CapabilityStorageRoots.Claim(_roots, context, root);
-            var writeLock = WriteLocks.GetOrAdd(canonical, static _ => new SemaphoreSlim(1, 1));
-            await writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                using var scope = PinnedDirectory.Pin(root);
-                EnsureSameRoot(scope, canonical);
-                var measured = CapabilityStorageQuota.Measure(scope, int.MaxValue, cancellationToken, removeTemporaries: true);
-                result = new CapabilityStorageReconcileResult(
-                    checked(result.RemovedTemporaryFiles + measured.Removed),
-                    checked(result.StoredBytes + measured.Bytes),
-                    checked(result.StoredFiles + measured.Files));
-            }
-            finally
-            {
-                writeLock.Release();
-            }
-        }
-
-        RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
-        return result;
+            operation.Admit();
+            var result = await StorageReconciler.ReconcileAsync(_roots, context, token).ConfigureAwait(false);
+            RecordUsage(context.Session.Identity.Id, 0, 0, result.StoredBytes, result.StoredFiles);
+            return result;
+        }).ConfigureAwait(false);
     }
 
     public void Dispose()
     {
-        lock (_usageGate)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            _usage.Clear();
+            lock (_usageGate)
+            {
+                _usage.Clear();
+            }
         }
     }
 
@@ -124,10 +108,14 @@ public sealed class CapabilityStorageBroker : IDisposable
         operation.Admit();
         var claimedRoot = CapabilityStorageRoots.ClaimGrantRoot(_roots, context, resolved);
         // Expiry and revocation are checked again immediately before the file is used.
-        resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.read", "read");
+        resolved = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         using var directory = PinnedDirectory.Pin(resolved.Directory);
         CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot, write: false);
         CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
+        // The grant may expire while the pinned directory is waiting to access its leaf.
+        _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
+        CapabilityStorageRoots.RecordLeafAccessForTests("read.open");
+        _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         using var handle = directory.OpenRead(resolved.Leaf);
         var length = RandomAccess.GetLength(handle);
         if (length > context.Limits.MaxBytesRead || length > Array.MaxLength)
@@ -144,6 +132,9 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
 
         token.ThrowIfCancellationRequested();
+        CapabilityStorageRoots.RecordLeafAccessForTests("read.completed");
+        // Do not return data from a read that completed after its grant expired.
+        _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.read", "read", token);
         operation.BytesRead = result.LongLength;
         RecordUsage(context.Session.Identity.Id, result.LongLength, 0);
         return result;
@@ -160,34 +151,48 @@ public sealed class CapabilityStorageBroker : IDisposable
 
         operation.Admit();
         var claimedRoot = CapabilityStorageRoots.ClaimGrantRoot(_roots, context, resolved);
-        var (scopePath, scopeIsGrant) = CapabilityStorageQuota.GetQuotaScope(context, resolved);
-        var scopeKey = scopeIsGrant ? CapabilityStorageRoots.Claim(_roots, context, scopePath) : CapabilityStorageRoots.Canonicalize(scopePath);
-        var writeLock = WriteLocks.GetOrAdd(scopeKey, static _ => new SemaphoreSlim(1, 1));
-        await writeLock.WaitAsync(token).ConfigureAwait(false);
-        try
+        var lockKeys = StorageWriteGrants.LockScopes(context.Policy, resolved.Directory);
+        using (await StorageWriteLocks.AcquireAsync(lockKeys, token).ConfigureAwait(false))
         {
             // Expiry and revocation are checked again after the lock wait, immediately before use.
-            resolved = CapabilityStoragePathResolver.Resolve(context, path, "file.write", "write");
-            using var scope = PinnedDirectory.Pin(scopePath);
-            EnsureSameRoot(scope, scopeKey);
+            resolved = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
+            // Only active grants define the quota, so files beneath an expired broader grant are not charged.
+            var activeRoot = StorageWriteGrants.Outermost(context.Policy, resolved.Directory, DateTimeOffset.UtcNow);
+            var scopeKey = activeRoot is null
+                ? CapabilityStorageRoots.Canonicalize(resolved.Directory)
+                : CapabilityStorageRoots.Claim(_roots, context, activeRoot);
+            using var scope = PinnedDirectory.Pin(activeRoot ?? resolved.Directory);
+            CapabilityStorageRoots.EnsureSameRoot(scope, scopeKey);
             using var directory = PinnedDirectory.Pin(resolved.Directory);
-            CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot ?? (scopeIsGrant ? scopeKey : null), write: true);
-            if (!CapabilityStorageRootRegistry.IsWithinOrEqual(directory.CanonicalPath, scopeKey))
+            CapabilityStorageRoots.EnsureOwned(_roots, context, directory, claimedRoot ?? (activeRoot is null ? null : scopeKey), write: true);
+            if (!CapabilityStorageRootRegistry.IsWithinOrEqual(directory.CanonicalPath, scopeKey) ||
+                !lockKeys.Contains(scopeKey, StringComparer.FromComparison(CapabilityResourcePaths.PathComparison)))
             {
                 throw new CapabilityStorageException("Storage path is outside its quota scope.");
             }
 
             var stored = CapabilityStorageQuota.Ensure(context, scope, directory, resolved.Leaf, contents.Length, token);
             CapabilityStorageRoots.BeforeLeafAccess(resolved.Directory);
+            // The grant may expire while the pinned directory is waiting to access its leaf.
+            _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
             var temporaryName = CapabilityStoragePathResolver.TemporaryPrefix + Guid.NewGuid().ToString("N");
+            CapabilityStorageRoots.RecordLeafAccessForTests("write.create-temporary");
+            _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
             using (var temporary = directory.CreateTemporary(temporaryName))
             {
                 var committed = false;
                 try
                 {
+                    CapabilityStorageRoots.RecordLeafAccessForTests("write.contents");
+                    _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
                     await RandomAccess.WriteAsync(temporary, contents, 0, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
+                    CapabilityStorageRoots.RecordLeafAccessForTests("write.written");
+                    // Reauthorize immediately before committing the write so expiry is observed
+                    // as close to the replacement as the filesystem primitive allows.
+                    _ = CapabilityStoragePathResolver.Reauthorize(context, path, "file.write", "write", token);
                     directory.Replace(temporary, temporaryName, resolved.Leaf);
+                    CapabilityStorageRoots.RecordLeafAccessForTests("write.replace");
                     committed = true;
                 }
                 finally
@@ -201,10 +206,6 @@ public sealed class CapabilityStorageBroker : IDisposable
 
             operation.BytesWritten = contents.Length;
             RecordUsage(context.Session.Identity.Id, 0, contents.Length, stored.StoredBytes, stored.StoredFiles);
-        }
-        finally
-        {
-            writeLock.Release();
         }
     }
 
@@ -249,14 +250,6 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
     }
 
-    private static void EnsureSameRoot(PinnedDirectory scope, string canonical)
-    {
-        if (!string.Equals(Path.TrimEndingDirectorySeparator(scope.CanonicalPath), canonical, CapabilityResourcePaths.PathComparison))
-        {
-            throw new CapabilityStorageException("Storage root changed during the operation.");
-        }
-    }
-
     private void RecordUsage(string pluginId, long bytesRead, long bytesWritten, long? storedBytes = null, int? storedFiles = null)
     {
         lock (_usageGate)
@@ -272,11 +265,15 @@ public sealed class CapabilityStorageBroker : IDisposable
         }
     }
 
+    private void ThrowIfDisposed()
+        => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
     private static void TryDeleteTemporary(PinnedDirectory directory, Microsoft.Win32.SafeHandles.SafeFileHandle temporary, string name)
     {
         try
         {
             directory.DeleteTemporary(temporary, name);
+            CapabilityStorageRoots.RecordLeafAccessForTests("write.delete-temporary");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CapabilityStorageException)
         {

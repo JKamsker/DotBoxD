@@ -53,6 +53,24 @@ internal static class CapabilityStoragePathResolver
             CapabilityResourcePaths.Normalize(grant.Resource).EndsWith("/*", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Authorizes the path again during an admitted operation. A revocation cancels the operation, so it
+    /// is not reported as a denial of the path.
+    /// </summary>
+    public static CapabilityStoragePath Reauthorize(
+        CapabilityBrokerContext context, string path, string capability, string action, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            return Resolve(context, path, capability, action);
+        }
+        catch (CapabilityStorageException denial) when (!CapabilityAuthorizer.IsCurrent(context.Policy, context.Session))
+        {
+            throw new OperationCanceledException("Storage authority was revoked during the operation.", denial);
+        }
+    }
+
     private static bool IsPortableBeneath(string fullPath, string grantDirectory)
     {
         var normalizedPath = CapabilityResourcePaths.Normalize(fullPath);

@@ -170,10 +170,10 @@ public sealed class PluginConnectionHostSingleConnectionTests
                     await waitTask.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+            catch (OperationCanceledException exception) when (timeoutCts.IsCancellationRequested)
             {
                 throw new TimeoutException(
-                    $"Transport accepted {Volatile.Read(ref _acceptedCount)} connection(s), expected {count}.");
+                    $"Transport accepted {Volatile.Read(ref _acceptedCount)} connection(s), expected {count}.", exception);
             }
         }
 

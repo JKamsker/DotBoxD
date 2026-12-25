@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using DotBoxD.Isolation;
 using DotBoxD.Isolation.TestWorker;
 
 // Each mode prints "name=result" lines and never cooperates with its limits.
@@ -9,8 +10,19 @@ return args switch
     ["syscalls"] => ProbeSyscalls(),
     ["network", var abstractName] => await ProbeNetworkAsync(abstractName),
     ["memfd"] => FillMemfd(),
+    ["handshake"] => await CompleteHandshakeAsync(),
     _ => 64,
 };
+
+static async Task<int> CompleteHandshakeAsync()
+{
+    var authenticator = WorkerIpcAuthenticator.FromToken(
+        Environment.GetEnvironmentVariable("DOTBOXD_WORKER_AUTH")!);
+    var challenge = await WorkerIpcProtocol.ReadChallengeAsync(Console.OpenStandardInput());
+    await WorkerIpcProtocol.WriteProofAsync(Console.OpenStandardOutput(), authenticator.CreateProof(challenge));
+    await Task.Delay(Timeout.InfiniteTimeSpan);
+    return 0;
+}
 
 static int ProbeSyscalls()
 {

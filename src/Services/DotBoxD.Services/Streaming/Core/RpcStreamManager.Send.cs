@@ -13,7 +13,7 @@ internal sealed partial class RpcStreamManager
         var state = GetSender(streamId);
         await state.WaitForCreditAsync(ct).ConfigureAwait(false);
         var frame = RpcRawFrame.RentFrame(streamId, MessageType.StreamItem, payload.Span);
-        await _frameSender.SendAsync(frame, ct).ConfigureAwait(false);
+        await SendItemFrameAsync(state, frame, ct).ConfigureAwait(false);
     }
 
     public async Task SendStreamItemAsync(int streamId, ReadOnlySequence<byte> payload, CancellationToken ct)
@@ -21,7 +21,7 @@ internal sealed partial class RpcStreamManager
         var state = GetSender(streamId);
         await state.WaitForCreditAsync(ct).ConfigureAwait(false);
         var frame = RpcRawFrame.RentFrame(streamId, MessageType.StreamItem, payload);
-        await _frameSender.SendAsync(frame, ct).ConfigureAwait(false);
+        await SendItemFrameAsync(state, frame, ct).ConfigureAwait(false);
     }
 
     public async Task SendStreamItemAsync<T>(
@@ -46,7 +46,23 @@ internal sealed partial class RpcStreamManager
             throw;
         }
 
-        await _frameSender.SendAsync(frame, ct).ConfigureAwait(false);
+        await SendItemFrameAsync(state, frame, ct).ConfigureAwait(false);
+    }
+
+    private ValueTask SendItemFrameAsync(RpcStreamSendState state, PooledBufferWriter frame, CancellationToken ct)
+    {
+        if (!state.FinishesStartedWrites)
+        {
+            return _frameSender.SendAsync(frame, ct);
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            frame.Dispose();
+            return new ValueTask(Task.FromCanceled(ct));
+        }
+
+        return _frameSender.SendAsync(frame, state.WriteToken);
     }
 
     public Task SendStreamCompleteAsync(int streamId, CancellationToken ct) =>
@@ -73,6 +89,19 @@ internal sealed partial class RpcStreamManager
         }
     }
 
+    // The caller still reads the stream when its grant expires, so it needs a terminal frame.
+    internal async Task SendGrantExpiredAsync(int streamId, CancellationToken ct)
+    {
+        try
+        {
+            await SendStreamErrorAsync(streamId, RpcErrors.CapabilityDenied(), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RpcDiagnostics.Report("Stream grant expiry notification failed", ex);
+        }
+    }
+
     private async Task SendCancelBestEffortAsync(int streamId)
     {
         try
@@ -91,9 +120,11 @@ internal sealed partial class RpcStreamManager
         await _frameSender.SendAsync(frame, ct).ConfigureAwait(false);
     }
 
-    public async Task SendStreamErrorAsync(int streamId, Exception error, CancellationToken ct)
+    public Task SendStreamErrorAsync(int streamId, Exception error, CancellationToken ct) =>
+        SendStreamErrorAsync(streamId, RpcErrors.FromException(error, _exceptionTransformer), ct);
+
+    private async Task SendStreamErrorAsync(int streamId, RpcError rpcError, CancellationToken ct)
     {
-        var rpcError = RpcErrors.FromException(error, _exceptionTransformer);
         var frame = MessageFramer.RentFrameMessage(
             _serializer,
             streamId,

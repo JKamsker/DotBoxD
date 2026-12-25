@@ -6,17 +6,19 @@ namespace DotBoxD.Kernels.Tests.PluginAnalyzer.Generated;
 
 public sealed class PluginAnalyzerHookChainStageIrTests
 {
-    [Fact]
-    public void Stage_interceptors_pass_generated_ir_func_companions()
+    [Theory]
+    [InlineData("public")]
+    [InlineData("internal")]
+    public void Stage_interceptors_pass_generated_ir_func_companions(string eventAccess)
     {
-        var (output, result) = RunGeneratorCore("""
+        var (output, result) = RunGeneratorCore($$"""
             using DotBoxD.Plugins;
             using DotBoxD.Plugins.Runtime;
             using DotBoxD.Abstractions;
 
             namespace Sample;
 
-            public sealed record MonsterAggroEvent(string MonsterId, int Distance, int MonsterLevel, int PlayerLevel);
+            {{eventAccess}} sealed record MonsterAggroEvent(string MonsterId, int Distance, int MonsterLevel, int PlayerLevel);
 
             public static class Usage
             {

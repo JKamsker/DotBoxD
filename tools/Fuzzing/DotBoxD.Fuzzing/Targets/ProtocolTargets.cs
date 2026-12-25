@@ -47,7 +47,7 @@ internal static class ProtocolTargets
         {
             value = Serializer.Deserialize<T>(bytes);
         }
-        catch (MessagePackSerializationException)
+        catch (MessagePackSerializationException exception)
         {
             // Both public deserialization paths must agree on acceptance.
             try
@@ -59,7 +59,7 @@ internal static class ProtocolTargets
                 return;
             }
 
-            throw new InvalidOperationException("Generic and runtime-type deserializers disagree on rejection.");
+            throw new InvalidOperationException("Generic and runtime-type deserializers disagree on rejection.", exception);
         }
 
         // Successful decoding must produce a stable, serializable envelope.

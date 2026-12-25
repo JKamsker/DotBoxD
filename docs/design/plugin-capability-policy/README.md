@@ -119,11 +119,16 @@ Shared identity, version, issuer, grants, actions and expiry participate in the 
 hash. Admission checks current session state on every run including prepared plans. Grant
 expiry uses real UTC time, independent of the IR logical clock. Authorization reports the
 matched grant's expiry. An RPC call admitted before expiry is cancelled at expiry, including its
-handler, response stream or `IAsyncEnumerable` and the producer behind it. Policy-bound peers
+handler, response stream or `IAsyncEnumerable` and the producer behind it. The caller gets the
+capability-denied error, as the response or as the end of the response stream, once the handler or
+producer has stopped. A frame that is already being written is finished first, so expiry does not
+close the connection. Policy-bound peers
 therefore always allocate request cancellation state. Installed kernels recheck their grants
 and expiry before every event delivery and callback. The storage and HTTP brokers recheck expiry
 after admission, scope-lock and DNS waits, immediately before the file is opened or the request
-is sent. An IR run admitted before expiry can finish within its wall-time budget. Explicit revoke and replacement signal
+is sent. They recheck it again before a write is committed and before read or response data is
+returned. An HTTPS request is cancelled when the first grant it needs expires, including the
+IP-literal and private-network grants. An IR run admitted before expiry can finish within its wall-time budget. Explicit revoke and replacement signal
 cancellation, start peer teardown, terminate the worker and revoke registered kernels. This
 removes kernel subscriptions, releases nested services and cancels cooperative producers.
 Policy-bound callbacks recheck the declared event and its grants before delivery. Pending pushes
@@ -185,14 +190,17 @@ scans count hard-linked files at their full size, which can over-count but never
 A crash can leave a temporary file. Quota scans include it until the host calls
 `CapabilityStorageBroker.ReconcileAsync` or `CapabilityBroker.ReconcileStorageAsync`. These remove
 temporary files from the policy's writable roots under each root's writer lock and recompute
-stored usage. Delete retired data according to host retention policy. Binary streaming,
+stored usage. A reconciliation uses one operation slot, is bounded by the operation timeout and is
+audited as `file.reconcile`. It skips roots whose write grant already expired. It is denied when
+none is left or when a grant expires during the call, because its result would be incomplete. Delete retired data according to host retention policy. Binary streaming,
 distributed quota coordination and host-managed credential services are separate extensions.
 
 The audit buffer drops its oldest entry at capacity and bounds its diagnostic text fields.
 Decisions include an operation, redacted resource, plugin ID, policy version, correlation ID,
 timestamp, outcome and observed bytes or duration when available. Bound downstream sinks too.
 Broker audit reasons are `granted`, `denied: <fixed reason>`, `failed`, `cancelled` (the
-caller's token), `timed out` (the operation deadline) or `revoked`. `Allowed` is true only for a
+caller's token), `timed out` (the operation deadline), `expired` (the admitted HTTP grant expired
+during the request) or `revoked`. `Allowed` is true only for a
 completed operation. Failures never include exception text, paths, URIs or payloads. A sink
 should not throw. If it does, the broker drops the event so it does not replace the
 operation's result or exception.

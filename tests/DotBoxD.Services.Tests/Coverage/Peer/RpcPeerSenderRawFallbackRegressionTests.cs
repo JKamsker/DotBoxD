@@ -12,7 +12,7 @@ public sealed class RpcPeerSenderRawFallbackRegressionTests
     public async Task Raw_only_channel_rejects_malformed_owned_frame_before_send_and_disposes_frame()
     {
         var channel = new RecordingRawChannel();
-        using var sender = new RpcPeerSender(channel, static () => false);
+        var sender = new RpcPeerSender(channel, static () => false);
         var frame = CreateMalformedFrame();
 
         Assert.Null(sender.ValidatedFrameSender);

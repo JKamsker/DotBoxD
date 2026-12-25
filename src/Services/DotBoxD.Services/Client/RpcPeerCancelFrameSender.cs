@@ -11,6 +11,7 @@ internal sealed class RpcPeerCancelFrameSender
     private readonly SemaphoreSlim _slots = new(MaxInFlightFrames, MaxInFlightFrames);
     private readonly HashSet<Task> _tasks = new();
     private readonly object _lock = new();
+    private readonly CancellationTokenSource _stopping = new();
     private bool _closed;
 
     public RpcPeerCancelFrameSender(Func<ReadOnlyMemory<byte>, CancellationToken, Task> sendAsync) =>
@@ -46,6 +47,9 @@ internal sealed class RpcPeerCancelFrameSender
             _closed = true;
             tasks = _tasks.ToArray();
         }
+
+        // A remote that stopped reading parks these writes, so waiting for them alone could take forever.
+        _stopping.Cancel();
 
         if (tasks.Length != 0)
         {
@@ -86,7 +90,7 @@ internal sealed class RpcPeerCancelFrameSender
                 messageId,
                 MessageType.Cancel,
                 ReadOnlySpan<byte>.Empty);
-            await _sendAsync(frame.Memory, CancellationToken.None).ConfigureAwait(false);
+            await _sendAsync(frame.Memory, _stopping.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -19,7 +19,7 @@ public sealed class RpcPeerSenderFrameChannelRegressionTests
     public async Task SendFrameValueAsync_DisposesFrame_WhenSendLockWaitIsCanceled()
     {
         var channel = new BlockingFrameChannel();
-        using var sender = new RpcPeerSender(channel, static () => false);
+        var sender = new RpcPeerSender(channel, static () => false);
 
         var first = CreateValidFrame();
         var heldSend = sender.SendFrameValueAsync(first, CancellationToken.None).AsTask();
@@ -42,7 +42,7 @@ public sealed class RpcPeerSenderFrameChannelRegressionTests
     public async Task SendFrameValueAsync_ValidatesFrame_BeforeFrameChannelTransfer()
     {
         var channel = new BlockingFrameChannel();
-        using var sender = new RpcPeerSender(channel, static () => false);
+        var sender = new RpcPeerSender(channel, static () => false);
         var frame = CreateLengthMismatchFrame();
 
         await Assert.ThrowsAsync<InvalidDataException>(
@@ -56,7 +56,7 @@ public sealed class RpcPeerSenderFrameChannelRegressionTests
     public async Task ThirdPartyValueTaskChannel_RawSendsRemainSerializedByPeer()
     {
         var channel = new BlockingValueTaskChannel();
-        using var sender = new RpcPeerSender(channel, static () => false);
+        var sender = new RpcPeerSender(channel, static () => false);
         var frameBytes = CreateValidFrameBytes();
 
         var first = sender.SendAsync(frameBytes, CancellationToken.None);
@@ -75,7 +75,7 @@ public sealed class RpcPeerSenderFrameChannelRegressionTests
     public async Task ThirdPartyValueTaskChannel_RawSendWaiterRemainsCancellable()
     {
         var channel = new BlockingValueTaskChannel();
-        using var sender = new RpcPeerSender(channel, static () => false);
+        var sender = new RpcPeerSender(channel, static () => false);
         var frameBytes = CreateValidFrameBytes();
         var first = sender.SendAsync(frameBytes, CancellationToken.None);
         await channel.SendEntered.Task.WaitAsync(Timeout);

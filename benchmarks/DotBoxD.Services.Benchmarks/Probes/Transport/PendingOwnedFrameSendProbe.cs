@@ -19,8 +19,8 @@ internal static class PendingOwnedFrameSendProbe
         using var pendingStream = new ControlledWriteStream(forcePending: true);
         var synchronousConnection = new StreamConnection(synchronousStream, ownsStream: false);
         var pendingConnection = new StreamConnection(pendingStream, ownsStream: false);
-        using var synchronousPeerSender = new RpcPeerSender(synchronousConnection, static () => false);
-        using var pendingPeerSender = new RpcPeerSender(pendingConnection, static () => false);
+        var synchronousPeerSender = new RpcPeerSender(synchronousConnection, static () => false);
+        var pendingPeerSender = new RpcPeerSender(pendingConnection, static () => false);
         var synchronousStreamSender = CreateStreamSender(synchronousConnection);
         var pendingStreamSender = CreateStreamSender(pendingConnection);
         var synchronousPeerStreamSender = CreatePeerStreamSender(synchronousPeerSender);

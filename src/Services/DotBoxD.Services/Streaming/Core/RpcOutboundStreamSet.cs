@@ -189,7 +189,13 @@ internal sealed class RpcOutboundStreamSet : IAsyncDisposable
         try
         {
             await attachment.PumpCoreAsync(_manager, _serializer, state.Token).ConfigureAwait(false);
-            terminal = _manager.SendStreamCompleteAsync(state.StreamId, state.Token);
+            if (state.IsCancellationRequested)
+            {
+                // A source that ends early because it was cancelled has not completed.
+                throw new OperationCanceledException(state.Token);
+            }
+
+            terminal = _manager.SendStreamCompleteAsync(state.StreamId, state.WriteToken);
             await RpcTaskWaiter.WaitAsync(terminal, state.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (state.IsCancellationRequested)
@@ -205,7 +211,7 @@ internal sealed class RpcOutboundStreamSet : IAsyncDisposable
             RpcDiagnostics.Report("Outbound stream pump failed", ex);
             try
             {
-                terminal = _manager.SendStreamErrorAsync(state.StreamId, ex, state.Token);
+                terminal = _manager.SendStreamErrorAsync(state.StreamId, ex, state.WriteToken);
                 await RpcTaskWaiter.WaitAsync(terminal, state.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (state.IsCancellationRequested)
@@ -220,17 +226,29 @@ internal sealed class RpcOutboundStreamSet : IAsyncDisposable
         {
             try
             {
-                // Acknowledge before removal so the stream id stays claimed until its terminal frame.
-                if (state.CompletePump(await state.WasTerminalSentAsync(terminal).ConfigureAwait(false)))
-                {
-                    await _manager.AcknowledgeRemoteCancelAsync(state.StreamId).ConfigureAwait(false);
-                }
+                // Before removal, so the stream id stays claimed until its terminal frame.
+                await SendMissingTerminalAsync(state, terminal).ConfigureAwait(false);
             }
             finally
             {
                 _manager.RemoveOutbound(state, completed: true);
                 attachment.ReleaseOutboundRegistration();
             }
+        }
+    }
+
+    private async Task SendMissingTerminalAsync(RpcStreamSendState state, Task? terminal)
+    {
+        var terminalSent = await state.WasTerminalSentAsync(terminal).ConfigureAwait(false);
+        if (!terminalSent && state.OwesGrantExpiredError)
+        {
+            await _manager.SendGrantExpiredAsync(state.StreamId, state.WriteToken).ConfigureAwait(false);
+            terminalSent = true;
+        }
+
+        if (state.CompletePump(terminalSent))
+        {
+            await _manager.AcknowledgeRemoteCancelAsync(state.StreamId).ConfigureAwait(false);
         }
     }
 

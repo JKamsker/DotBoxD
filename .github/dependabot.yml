@@ -29,6 +29,9 @@ updates:
       # generator baseline. Bump deliberately.
       - dependency-name: "Verify.*"
         update-types: ["version-update:semver-major"]
+      # 3.4.0 needs Verify 33, whose build asks for a sponsorship or licence-exemption declaration.
+      - dependency-name: "Verify.DiffPlex"
+        versions: [">=3.4.0"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

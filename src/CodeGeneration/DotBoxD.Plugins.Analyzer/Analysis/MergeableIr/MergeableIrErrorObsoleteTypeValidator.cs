@@ -17,7 +17,8 @@ internal static class MergeableIrErrorObsoleteTypeValidator
         return FindErrorObsoleteType(call.InputType, obsoleteAttribute)?.Name ??
                FindErrorObsoleteType(call.OutputType, obsoleteAttribute)?.Name ??
                FindErrorObsoleteType(call.Parameter.Type, obsoleteAttribute)?.Name ??
-               FindErrorObsoleteType(call.Method.ReturnType, obsoleteAttribute)?.Name;
+               FindErrorObsoleteType(call.Method.ReturnType, obsoleteAttribute)?.Name ??
+               FindErrorObsoleteType(call.Method.ContainingType, obsoleteAttribute)?.Name;
     }
 
     private static INamedTypeSymbol? FindErrorObsoleteType(
@@ -56,17 +57,22 @@ internal static class MergeableIrErrorObsoleteTypeValidator
     {
         for (var current = type; current is not null; current = current.ContainingType)
         {
-            foreach (var attribute in current.GetAttributes())
+            if (HasErrorObsolete(current, obsoleteAttribute))
             {
-                if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, obsoleteAttribute) &&
-                    attribute.ConstructorArguments.Length >= 2 &&
-                    attribute.ConstructorArguments[1].Value is true)
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
         return false;
     }
+
+    public static bool IsErrorObsolete(ISymbol symbol, Compilation compilation)
+        => compilation.GetTypeByMetadataName("System.ObsoleteAttribute") is { } obsoleteAttribute &&
+           HasErrorObsolete(symbol, obsoleteAttribute);
+
+    private static bool HasErrorObsolete(ISymbol symbol, INamedTypeSymbol obsoleteAttribute)
+        => symbol.GetAttributes().Any(attribute =>
+            SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, obsoleteAttribute) &&
+            attribute.ConstructorArguments.Length >= 2 &&
+            attribute.ConstructorArguments[1].Value is true);
 }

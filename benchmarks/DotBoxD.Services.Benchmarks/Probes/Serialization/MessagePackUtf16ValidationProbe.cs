@@ -182,11 +182,11 @@ internal static class MessagePackUtf16ValidationProbe
                 serializer.Serialize(writer, value);
                 throw new InvalidOperationException("A malformed UTF-16 payload was accepted.");
             }
-            catch (MessagePackSerializationException)
+            catch (MessagePackSerializationException exception)
             {
                 if (writer.WrittenCount != 0)
                 {
-                    throw new InvalidOperationException("Malformed UTF-16 wrote bytes before rejection.");
+                    throw new InvalidOperationException("Malformed UTF-16 wrote bytes before rejection.", exception);
                 }
             }
         }
