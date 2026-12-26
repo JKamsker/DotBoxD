@@ -134,11 +134,53 @@ public sealed class WorkerPlanPreparationTests
         }
     }
 
+    [Fact]
+    public async Task A_plan_waits_while_too_many_others_are_prepared()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var abandoned = new CancellationTokenSource();
+        using var impatient = new CancellationTokenSource();
+        var started = 0;
+        var (one, other) = (await PlanAsync(), await PlanAsync("other-policy"));
+        using var cache = new WorkerPreparedPlanCache();
+        using var host = Host((_, _) =>
+        {
+            Interlocked.Increment(ref started);
+            entered.Set();
+            release.Wait(Patience);
+        });
+        var preparations = new WorkerPlanPreparations(cache, maxRunning: 1);
+        try
+        {
+            var first = preparations.PrepareAsync(host, one, abandoned.Token);
+            Assert.True(entered.Wait(Patience), "preparation did not start");
+            abandoned.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Patience));
+
+            // Nobody waits for the first plan any more, but it still counts.
+            var givesUp = preparations.PrepareAsync(host, other, impatient.Token);
+            var waits = preparations.PrepareAsync(host, other, CancellationToken.None);
+            var joins = preparations.PrepareAsync(host, one, CancellationToken.None);
+            impatient.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp.WaitAsync(Patience));
+            Assert.Equal(1, Volatile.Read(ref started));
+
+            release.Set();
+            await Task.WhenAll(waits, joins).WaitAsync(Patience);
+            Assert.Equal(2, started);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
     private static ValueTask<SandboxExecutionResult> Execute(
         SandboxHostWorkerClient worker, ExecutionPlan plan, CancellationToken cancellationToken = default)
         => worker.ExecuteInWorkerAsync(plan, "main", SandboxValue.Unit, Options, cancellationToken);
 
-    private static async Task<ExecutionPlan> PlanAsync()
+    private static async Task<ExecutionPlan> PlanAsync(string policyId = "worker-preparation-policy")
     {
         using var host = Host(static (_, _) => { });
         var unused = new IfStatement(
@@ -155,7 +197,7 @@ public sealed class WorkerPlanPreparationTests
             [new SandboxFunction("main", IsEntrypoint: true, [], SandboxType.Unit, [unused, result])],
             new Dictionary<string, string>());
         var policy = new SandboxPolicy(
-            "worker-preparation-policy",
+            policyId,
             SandboxEffects.Pure | SandboxEffect.HostStateRead | SandboxEffect.Audit,
             [new CapabilityGrant(CapabilityId, new Dictionary<string, string>())],
             new ResourceLimits(MaxFuel: 1_000));

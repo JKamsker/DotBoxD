@@ -69,6 +69,25 @@ public sealed class CanonicalTextWriterTests
         Assert.Equal("E-IR-LIMIT", Assert.Single(refused.Diagnostics).Code);
     }
 
+    [Fact]
+    public void A_line_break_counts_towards_the_length_limit()
+    {
+        using var writer = CanonicalTextWriter.ForHash(CancellationToken.None);
+        var remaining = CanonicalRecord.MaxLength;
+        for (var levels = 26; levels > 5; levels--)
+        {
+            for (var record = Escaped(levels); remaining >= record.Length + 2_000; remaining -= record.Length)
+            {
+                writer.Write(record);
+            }
+        }
+
+        // What is left fits a text with its "s1234:" and ";" exactly, but not a line break after it.
+        var text = new string('a', (int)remaining - 7);
+        Assert.Equal(remaining, new CanonicalRecord(text).Length);
+        Assert.Throws<SandboxValidationException>(() => writer.WriteLine(text));
+    }
+
     private static CanonicalRecord Escaped(int levels)
     {
         var record = new CanonicalRecord("\\");

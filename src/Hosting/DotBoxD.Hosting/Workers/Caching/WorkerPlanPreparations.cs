@@ -7,24 +7,46 @@ namespace DotBoxD.Hosting;
 /// is cancelled, which also happens when the plan's wall time ends, but the preparation goes on and its result is kept.
 /// Otherwise a plan that takes longer to prepare than its wall time would start over and time out on every request.
 /// Preparation has size limits of its own, so work that nobody waits for any more still ends. Closing stops it.
+/// Only so many plans are prepared at once: a request for one more waits first, so requests that give up cannot leave
+/// ever more work behind.
 /// </summary>
-internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
+internal sealed class WorkerPlanPreparations(
+    WorkerPreparedPlanCache prepared,
+    int maxRunning = WorkerPlanPreparations.MaxRunning)
 {
+    private const int MaxRunning = 32;
+
     private readonly object _gate = new();
     private readonly Dictionary<WorkerPreparedPlanCache.CacheKey, Task<ExecutionPlan>> _running = new();
     private readonly CancellationTokenSource _closed = new();
+    private TaskCompletionSource _ended = NewSignal();
 
-    public Task<ExecutionPlan> PrepareAsync(SandboxHost host, ExecutionPlan source, CancellationToken cancellationToken)
-        => Running(host, source).WaitAsync(cancellationToken);
+    public async Task<ExecutionPlan> PrepareAsync(
+        SandboxHost host,
+        ExecutionPlan source,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            if (Running(host, source, out var ended) is { } running)
+            {
+                return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await ended.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Stops what is still being prepared; requests that wait for it see the client as disposed.</summary>
     public void Close() => _closed.Cancel();
 
-    private Task<ExecutionPlan> Running(SandboxHost host, ExecutionPlan source)
+    // Null when too many are running. The other task then completes as soon as one of them has ended.
+    private Task<ExecutionPlan>? Running(SandboxHost host, ExecutionPlan source, out Task ended)
     {
         var key = WorkerPreparedPlanCache.CacheKey.Create(source);
         lock (_gate)
         {
+            ended = _ended.Task;
             if (_running.TryGetValue(key, out var running))
             {
                 return running;
@@ -34,6 +56,11 @@ internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
             if (prepared.TryGet(source, out var plan))
             {
                 return Task.FromResult(plan);
+            }
+
+            if (_running.Count >= maxRunning)
+            {
+                return null;
             }
 
             // Waiting requests go on to run their kernel. Each must do that on a thread of its own, not one after the
@@ -85,6 +112,10 @@ internal sealed class WorkerPlanPreparations(WorkerPreparedPlanCache prepared)
         lock (_gate)
         {
             _running.Remove(key);
+            _ended.SetResult();
+            _ended = NewSignal();
         }
     }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

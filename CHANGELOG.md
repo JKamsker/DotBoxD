@@ -334,7 +334,7 @@ Services, Kernels, and Pushdown.
   hashing.
 - **`SandboxHostWorkerClient` prepares a plan once for all requests that wait for it:** a request whose token expires
   no longer waits for its preparation to end but throws `OperationCanceledException`, which hosts report as before, and
-  the preparation is kept for later requests.
+  the preparation is kept for later requests. At most 32 plans are prepared at once; a request for one more waits.
 - **A plugin package with more than one hook subscription is refused after checking the first:** each wrong one used to
   add a message that repeats the module's kernel name, so a package of 200 KB could take over 1 GB.
 - **Hashing a module no longer builds its canonical form in memory:** each backslash or control character in a string

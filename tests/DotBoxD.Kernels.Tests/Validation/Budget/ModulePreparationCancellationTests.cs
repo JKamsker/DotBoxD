@@ -74,6 +74,11 @@ public sealed class ModulePreparationCancellationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Run(async () =>
             await host.PrepareAsync(module, policy, cancellation.Token)));
 
+        // Preparing also checks after the hash. Hashing alone shows that it does not run to its end first.
+        using var hashing = new CancellationTokenSource();
+        AdversarialInput.CancelSoon(hashing);
+        Assert.ThrowsAny<OperationCanceledException>(() => CanonicalModuleHasher.Hash(module, hashing.Token));
+
         static SandboxFunction BoolFunction(Expression result)
             => new("main", IsEntrypoint: true, [], SandboxType.Bool, [new ReturnStatement(result, Span)]);
     }

@@ -37,6 +37,11 @@ internal sealed class ModuleBudgetValidator
         _budget.AddText(module.Id);
         foreach (var request in module.CapabilityRequests)
         {
+            if (_budget.Violation is not null)
+            {
+                break;
+            }
+
             _budget.AddNode();
             _budget.AddText(request?.Id);
             _budget.AddText(request?.Reason);
@@ -44,6 +49,11 @@ internal sealed class ModuleBudgetValidator
 
         foreach (var item in module.Metadata)
         {
+            if (_budget.Violation is not null)
+            {
+                break;
+            }
+
             _budget.AddNode();
             _budget.AddText(item.Key);
             _budget.AddText(item.Value);
@@ -72,6 +82,11 @@ internal sealed class ModuleBudgetValidator
         Push(function.ReturnType, depth: 1);
         foreach (var parameter in function.Parameters)
         {
+            if (_budget.Violation is not null)
+            {
+                break;
+            }
+
             _budget.AddNode();
             _budget.AddText(parameter?.Name);
             Push(parameter?.Type, depth: 1);

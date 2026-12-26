@@ -42,14 +42,15 @@ internal sealed class CanonicalTextWriter : IDisposable
     /// <summary>Writes one record and a line break.</summary>
     public void WriteLine(params CanonicalField[] fields)
     {
-        Write(new CanonicalRecord(fields));
+        var record = new CanonicalRecord(fields);
+        CountWritten(record.Length + 1);
+        WriteRecord(record, outerEscapes: 0);
         Append('\n');
     }
 
     public void Write(CanonicalRecord record)
     {
-        _written += record.Length;
-        CanonicalRecord.ThrowIfTooLong(_written);
+        CountWritten(record.Length);
         WriteRecord(record, outerEscapes: 0);
     }
 
@@ -98,6 +99,12 @@ internal sealed class CanonicalTextWriter : IDisposable
         }
 
         return (length, backslashes);
+    }
+
+    private void CountWritten(long length)
+    {
+        _written += length;
+        CanonicalRecord.ThrowIfTooLong(_written);
     }
 
     // outerEscapes counts the fields around this record: each of them escapes the record's text once more.
