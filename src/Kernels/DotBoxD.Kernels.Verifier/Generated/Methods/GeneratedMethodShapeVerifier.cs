@@ -79,7 +79,7 @@ internal static class GeneratedMethodShapeVerifier
         VerifyRuntimeCallOrder(methodName, analysis, diagnostics);
         var callDepth = GeneratedCallDepthVerifier.Verify(methodName, analysis, diagnostics);
         GeneratedReturnValidationProofVerifier.Verify(methodName, analysis, callDepth, diagnostics);
-        GeneratedUnchargedLiteralShapeVerifier.Verify(methodName, analysis, diagnostics);
+        GeneratedUnchargedLiteralShapeVerifier.Verify(methodName, GeneratedPaddingNops.Remove(analysis, StateFor), diagnostics);
         foreach (var instruction in analysis.Instructions.Where(i => i.IsLocalCall))
         {
             var state = analysis.EntryStates.TryGetValue(instruction.Offset, out var entryState)

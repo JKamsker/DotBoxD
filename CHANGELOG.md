@@ -340,6 +340,16 @@ Services, Kernels, and Pushdown.
   thread with a small stack. Module, function, parameter, local and call names are limited to 256 characters
   (`E-IR-ID`): they are copied into every path, message and key built from them, so one 64 KB name made the work
   after validation grow with name length times module size.
+- **Compiled and interpreted kernels agree in more cases:** a module function that reuses the id of a host binding
+  (for example `math.sqrt`) is now called everywhere, as validation already specified. Before, compiled fast paths
+  failed with a `ValidationError`, a local `time.nowUnixMillis` failed when interpreted, and a local `string.equals`
+  could make the event index skip events. A `forRange` over F64 values no longer marks its target as non-negative when
+  the range may be empty, so a later `math.sqrt` of a negative value charges the same host calls in both modes. An F64
+  loop with a short expression that ends the body of another loop now passes verification instead of losing the
+  compiled tier.
+- **Stricter verifier for uncharged literals:** the verifier follows an uncharged literal across branches and rejects
+  generated code that copies or returns it before it is charged. Compiler and verifier identities advance to
+  versions 18 and 16.
 - **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
   loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
   host's own loop) before the first deadline check.

@@ -64,6 +64,33 @@ public sealed class TrustedIndexPredicateExtractorTests
         Assert.Equal("int", predicate.ValueType);
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void Extract_ignores_string_equals_defined_by_the_module(bool moduleDefinesIt, int expected)
+    {
+        IReadOnlyList<Parameter> parameters = [new("e_Kind", SandboxType.String)];
+        var kindIsA = new CallExpression(
+            "string.equals",
+            [new VariableExpression("e_Kind", Span), new LiteralExpression(SandboxValue.FromString("a"), Span)],
+            null,
+            Span);
+        SandboxFunction[] extra = moduleDefinesIt
+            ? [new SandboxFunction(
+                "string.equals",
+                IsEntrypoint: false,
+                [new("a", SandboxType.String), new("b", SandboxType.String)],
+                SandboxType.Bool,
+                [new ReturnStatement(new LiteralExpression(SandboxValue.FromBool(true), Span), Span)])]
+            : [];
+
+        var predicates = TrustedIndexPredicateExtractor.Extract(
+            Package([new ReturnStatement(kindIsA, Span)], parameters, extra),
+            parameters);
+
+        Assert.Equal(expected, predicates.Count);
+    }
+
     private static IReadOnlyList<Parameter> EventParameters()
         => [new("e_Damage", SandboxType.I32)];
 
@@ -85,7 +112,8 @@ public sealed class TrustedIndexPredicateExtractorTests
 
     private static PluginPackage Package(
         IReadOnlyList<Statement> shouldHandleBody,
-        IReadOnlyList<Parameter>? parameters = null)
+        IReadOnlyList<Parameter>? parameters = null,
+        params SandboxFunction[] extraFunctions)
     {
         parameters ??= EventParameters();
         var shouldHandle = new SandboxFunction(
@@ -106,7 +134,7 @@ public sealed class TrustedIndexPredicateExtractorTests
             SemVersion.One,
             SemVersion.One,
             [],
-            [shouldHandle, handle],
+            [shouldHandle, handle, .. extraFunctions],
             new Dictionary<string, string>());
         var manifest = new PluginManifest(
             "test.index",

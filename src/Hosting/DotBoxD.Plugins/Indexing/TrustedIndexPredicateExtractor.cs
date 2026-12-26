@@ -4,6 +4,8 @@ namespace DotBoxD.Plugins.Indexing;
 
 internal static class TrustedIndexPredicateExtractor
 {
+    private const string StringEquals = "string.equals";
+
     public static IReadOnlyList<IndexedPredicate> Extract<TEvent>(
         PluginPackage package,
         IReadOnlyList<Parameter> eventParameters)
@@ -21,6 +23,12 @@ internal static class TrustedIndexPredicateExtractor
     {
         if (package.Module.Functions.FirstOrDefault(f =>
                 string.Equals(f.Id, package.Entrypoints.ShouldHandle, StringComparison.Ordinal)) is not { } shouldHandle)
+        {
+            return [];
+        }
+
+        // A module function takes precedence over the binding with the same id, so its calls prove nothing here.
+        if (package.Module.Functions.Any(f => string.Equals(f.Id, StringEquals, StringComparison.Ordinal)))
         {
             return [];
         }
@@ -147,7 +155,7 @@ internal static class TrustedIndexPredicateExtractor
         predicate = null!;
         if (expression is not CallExpression
             {
-                Name: "string.equals",
+                Name: StringEquals,
                 Arguments.Count: 2
             } call)
         {
