@@ -1152,13 +1152,19 @@ jobs:
           dotnet test tests/DotBoxD.Services.Tests/DotBoxD.Services.Tests.csproj -c Release --no-build --no-restore `
             --collect "XPlat Code Coverage" --results-directory artifacts/coverage
           if ($LASTEXITCODE -ne 0) { throw "Services coverage test run failed (exit $LASTEXITCODE)." }
-          # One instrumented Kernels testhost grows to ~15 GB (mostly runtime-generated code and in-memory
-          # assemblies, which a GC heap limit does not reclaim), the whole memory of a hosted runner. Three
-          # processes peak at ~9 GB each; check-coverage.ps1 merges their reports.
+          # Tests that compile C# load the results into the testhost, and nothing reclaims them, so an
+          # instrumented Kernels run in one process outgrows the ~16 GB of a hosted runner, which then shuts
+          # down without a failed test. Each batch is its own process; check-coverage.ps1 merges their
+          # reports. Together they must cover every test: "rest" excludes what the other batches include.
           $kernelsBatches = [ordered] @{
-            "analyzer" = "FullyQualifiedName~DotBoxD.Kernels.Tests.PluginAnalyzer"
-            "plugins" = "FullyQualifiedName~DotBoxD.Kernels.Tests.Plugins.|FullyQualifiedName~DotBoxD.Kernels.Tests.Samples."
-            "rest" = "FullyQualifiedName!~DotBoxD.Kernels.Tests.PluginAnalyzer&FullyQualifiedName!~DotBoxD.Kernels.Tests.Plugins.&FullyQualifiedName!~DotBoxD.Kernels.Tests.Samples."
+            "analyzer-core" = "FullyQualifiedName~DotBoxD.Kernels.Tests.PluginAnalyzer.Core"
+            "analyzer-hooks" = "FullyQualifiedName~DotBoxD.Kernels.Tests.PluginAnalyzer.Generated.PluginAnalyzerHook"
+            "analyzer-generated" = "FullyQualifiedName~DotBoxD.Kernels.Tests.PluginAnalyzer.Generated&FullyQualifiedName!~DotBoxD.Kernels.Tests.PluginAnalyzer.Generated.PluginAnalyzerHook"
+            "analyzer-other" = "FullyQualifiedName~DotBoxD.Kernels.Tests.PluginAnalyzer&FullyQualifiedName!~DotBoxD.Kernels.Tests.PluginAnalyzer.Core&FullyQualifiedName!~DotBoxD.Kernels.Tests.PluginAnalyzer.Generated"
+            "plugins-rpc" = "FullyQualifiedName~DotBoxD.Kernels.Tests.Plugins.Rpc."
+            "plugins-other" = "(FullyQualifiedName~DotBoxD.Kernels.Tests.Plugins.&FullyQualifiedName!~DotBoxD.Kernels.Tests.Plugins.Rpc.)|FullyQualifiedName~DotBoxD.Kernels.Tests.Samples."
+            "ui" = "FullyQualifiedName~DotBoxD.Kernels.Tests.UI."
+            "rest" = "FullyQualifiedName!~DotBoxD.Kernels.Tests.PluginAnalyzer&FullyQualifiedName!~DotBoxD.Kernels.Tests.Plugins.&FullyQualifiedName!~DotBoxD.Kernels.Tests.Samples.&FullyQualifiedName!~DotBoxD.Kernels.Tests.UI."
           }
           foreach ($batch in $kernelsBatches.GetEnumerator()) {
             dotnet test tests/DotBoxD.Kernels.Tests/DotBoxD.Kernels.Tests.csproj -c Release --no-build --no-restore `

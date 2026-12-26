@@ -24,21 +24,18 @@ internal static class RpcHostCancellation
         }
     }
 
-    internal static void DisposeAfterCancellation(CancellationTokenSource cts, Task cancellation)
-    {
-        if (cancellation.IsCompleted)
-        {
-            Dispose(cts);
-            return;
-        }
-
+    /// <summary>
+    /// Disposes the source in the background once <paramref name="cancellation"/> has ended. Disposing a linked
+    /// source waits for a callback that the start token is still running, and that callback may be waiting for
+    /// the host's current start or stop.
+    /// </summary>
+    internal static void DisposeInBackground(CancellationTokenSource cts, Task cancellation) =>
         _ = cancellation.ContinueWith(
             static (_, source) => Dispose((CancellationTokenSource)source!),
             cts,
             CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
+            TaskContinuationOptions.None,
             TaskScheduler.Default);
-    }
 
     private static void TryCancel(CancellationTokenSource cts)
     {
@@ -56,7 +53,7 @@ internal static class RpcHostCancellation
         }
     }
 
-    internal static void Dispose(CancellationTokenSource cts)
+    private static void Dispose(CancellationTokenSource cts)
     {
         try
         {
