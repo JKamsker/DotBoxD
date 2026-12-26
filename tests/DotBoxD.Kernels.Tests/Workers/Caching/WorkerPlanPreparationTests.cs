@@ -164,7 +164,9 @@ public sealed class WorkerPlanPreparationTests
             var joins = preparations.PrepareAsync(host, one, CancellationToken.None);
             impatient.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp.WaitAsync(Patience));
-            Assert.Equal(1, Volatile.Read(ref started));
+
+            // A preparation starts on another thread, so one that should not start needs a moment to show itself.
+            Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref started) > 1, TimeSpan.FromMilliseconds(300)));
 
             release.Set();
             await Task.WhenAll(waits, joins).WaitAsync(Patience);

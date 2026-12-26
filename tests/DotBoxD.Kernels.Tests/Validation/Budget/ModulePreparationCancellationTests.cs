@@ -74,7 +74,8 @@ public sealed class ModulePreparationCancellationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Run(async () =>
             await host.PrepareAsync(module, policy, cancellation.Token)));
 
-        // Preparing also checks after the hash. Hashing alone shows that it does not run to its end first.
+        // Preparing also checks after the hash, so this shows that the hash itself checks between its records. That it
+        // does so within a long record as well is covered by CanonicalTextWriterTests.
         using var hashing = new CancellationTokenSource();
         AdversarialInput.CancelSoon(hashing);
         Assert.ThrowsAny<OperationCanceledException>(() => CanonicalModuleHasher.Hash(module, hashing.Token));
