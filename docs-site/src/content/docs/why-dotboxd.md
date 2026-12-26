@@ -100,7 +100,7 @@ hand-written marshaling.
 ## Everything else in the box
 
 The rest of a plugin system is ceremony you should not have to build. DotBoxD ships it: transports
-([named pipes](/channels/named-pipe-transport/), TCP, [WebSocket](/channels/websocket-setup/)),
+([named pipes](/channels/named-pipe-transport/) and TCP),
 codecs, generated proxies and dispatchers, event registries, [policies and
 capabilities](/concepts/runtime/), and lifecycle such as unload-on-disconnect - see the
 [GameServer example](/examples/gameserver-walkthrough/) for all of it working together.

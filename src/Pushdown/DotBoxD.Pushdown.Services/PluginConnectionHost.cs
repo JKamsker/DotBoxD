@@ -21,6 +21,7 @@ namespace DotBoxD.Pushdown.Services;
 /// <see cref="RpcMessagePackIpc.Listen"/>'s own default is a trusted-peer profile with an unbounded inbound queue.
 /// </para>
 /// </summary>
+/// <remarks>The peer is not authenticated here: over plain TCP, whoever connects first takes the only slot.</remarks>
 /// <typeparam name="TConnection">The per-connection object <c>configure</c> returns (e.g. the control service).</typeparam>
 public sealed class PluginConnectionHost<TConnection> : IAsyncDisposable
 {
