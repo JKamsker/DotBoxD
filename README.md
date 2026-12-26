@@ -279,6 +279,10 @@ published as a standalone package.
 | [`DotBoxD.Plugins.Analyzer`](https://www.nuget.org/packages/DotBoxD.Plugins.Analyzer) | Generator + analyzer that turns `[Plugin]` kernels into package-backed plugins (`netstandard2.0`) |
 | [`DotBoxD.Pushdown.Services`](https://www.nuget.org/packages/DotBoxD.Pushdown.Services) | MessagePack IPC addon that composes kernels with services (**prerelease**) |
 
+Referencing `DotBoxD` or `DotBoxD.Plugins.Analyzer` adds the generated `DotBoxD.Plugins.Generated`
+namespace to `InterceptorsNamespaces`, so hook chains and server extensions need no manual MSBuild setup. Reference one of the two, not both:
+the meta-package already contains the analyzer, and running it twice fails the build with duplicate types.
+
 The `DotBoxD` meta-package also activates its compile-time `InvokeAsync` capture weaver automatically.
 Consumers do not install Fody or add a `FodyWeavers.xml` file. Projects that already define the inline
 MSBuild `WeaverConfiguration` property must include `<DotBoxD.Plugins />`; otherwise the build fails with
