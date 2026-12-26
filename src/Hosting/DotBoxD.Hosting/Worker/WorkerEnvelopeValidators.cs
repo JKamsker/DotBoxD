@@ -8,6 +8,7 @@ internal static class WorkerEnvelopeValidators
 {
     private const int MaxSafeMessageLength = 1_024;
     private const int MaxDiagnosticIdLength = 128;
+    private const string WithheldMessage = "execution failed; error text withheld";
 
     private static readonly BudgetField[] BudgetFields =
     [
@@ -47,6 +48,19 @@ internal static class WorkerEnvelopeValidators
            Enum.IsDefined(error.Code) &&
            IsSafeText(error.SafeMessage, MaxSafeMessageLength, allowColon: true) &&
            IsSafeOptionalDiagnosticId(error.DiagnosticId);
+
+    /// <summary>
+    /// Withholds error text that <see cref="ErrorMatches"/> would refuse, such as a message that names a binding with
+    /// "token" in its id, so that the error code and the audit trail can still be published.
+    /// </summary>
+    internal static SandboxError WithSafeText(SandboxError error)
+        => error with
+        {
+            SafeMessage = IsSafeText(error.SafeMessage, MaxSafeMessageLength, allowColon: true)
+                ? error.SafeMessage
+                : WithheldMessage,
+            DiagnosticId = IsSafeOptionalDiagnosticId(error.DiagnosticId) ? error.DiagnosticId : null
+        };
 
     internal static bool BudgetFieldsMatch(ExecutionPlan plan, SandboxAuditEvent summary)
     {

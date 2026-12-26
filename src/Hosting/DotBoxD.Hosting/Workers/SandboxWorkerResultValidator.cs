@@ -29,24 +29,27 @@ internal static class SandboxWorkerResultValidator
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        RunGrantWindow grantWindow,
         out SandboxError error)
-        => Validate(plan, entrypoint, options, result, validateDeterministicEvidence: true, out error);
+        => Validate(plan, entrypoint, options, result, grantWindow, validateDeterministicEvidence: true, out error);
 
     internal static bool ValidateInterpreterEnvelope(
         ExecutionPlan plan,
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        RunGrantWindow grantWindow,
         out SandboxError error)
         // Interpreter-only audit evidence is validated and sanitized before this shared envelope check.
         // Its deterministic binding evidence is checked against the sanitized publication result afterward.
-        => Validate(plan, entrypoint, options, result, validateDeterministicEvidence: false, out error);
+        => Validate(plan, entrypoint, options, result, grantWindow, validateDeterministicEvidence: false, out error);
 
     private static bool Validate(
         ExecutionPlan plan,
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        RunGrantWindow grantWindow,
         bool validateDeterministicEvidence,
         out SandboxError error)
     {
@@ -77,7 +80,7 @@ internal static class SandboxWorkerResultValidator
         }
 
         error = new SandboxError(SandboxErrorCode.HostFailure, "worker audit envelope was malformed");
-        if (!WorkerAuditMatches(plan, entrypoint, options, result))
+        if (!WorkerAuditMatches(plan, entrypoint, options, result, grantWindow))
         {
             return false;
         }
@@ -216,7 +219,8 @@ internal static class SandboxWorkerResultValidator
         ExecutionPlan plan,
         string entrypoint,
         SandboxExecutionOptions options,
-        SandboxExecutionResult result)
+        SandboxExecutionResult result,
+        RunGrantWindow grantWindow)
     {
         if (result.AuditEvents.Count == 0)
         {
@@ -229,7 +233,7 @@ internal static class SandboxWorkerResultValidator
             return false;
         }
 
-        if (!SandboxWorkerAuditEvidenceCollector.TryCollect(plan, entrypoint, options, result, runId, out var evidence) ||
+        if (!SandboxWorkerAuditEvidenceCollector.TryCollect(plan, entrypoint, options, result, runId, grantWindow, out var evidence) ||
             !AuditSummaryMatchesResult(result, evidence))
         {
             return false;

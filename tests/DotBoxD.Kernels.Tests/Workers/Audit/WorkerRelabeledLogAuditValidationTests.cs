@@ -10,11 +10,12 @@ namespace DotBoxD.Kernels.Tests.Workers;
 public sealed class WorkerRelabeledLogAuditValidationTests
 {
     [Theory]
-    [InlineData("BindingCall")]
-    [InlineData("PluginMessage")]
-    public async Task Worker_rejects_log_audit_relabelled_as_non_log_binding_event(string auditKind)
+    [InlineData("BindingCall", "log:info")]
+    [InlineData("BindingCall", "binding:log.info")]
+    [InlineData("PluginMessage", "log:info")]
+    public async Task Worker_rejects_log_audit_relabelled_as_non_log_binding_event(string auditKind, string resourceId)
     {
-        var worker = new ForgedRelabeledLogWorker(auditKind);
+        var worker = new ForgedRelabeledLogWorker(auditKind, resourceId);
         using var host = WorkerAuditValidationTestSupport.LogHost(worker);
         var module = await host.ImportJsonAsync(WorkerAuditValidationTestSupport.LogJson());
         var plan = await host.PrepareAsync(
@@ -37,7 +38,7 @@ public sealed class WorkerRelabeledLogAuditValidationTests
         Assert.Contains(result.AuditEvents, e => e.Kind == "WorkerIsolationFailed");
     }
 
-    private sealed class ForgedRelabeledLogWorker(string auditKind) : ISandboxWorkerClient
+    private sealed class ForgedRelabeledLogWorker(string auditKind, string resourceId) : ISandboxWorkerClient
     {
         public ValueTask<SandboxExecutionResult> ExecuteInWorkerAsync(
             ExecutionPlan plan,
@@ -78,7 +79,7 @@ public sealed class WorkerRelabeledLogAuditValidationTests
                 BindingId: "log.info",
                 CapabilityId: "log.write",
                 Effect: SandboxEffect.Audit,
-                ResourceId: "log:info",
+                ResourceId: resourceId,
                 Message: "too-long",
                 Fields: WorkerAuditValidationTestSupport.BindingFields(plan, "log")));
 

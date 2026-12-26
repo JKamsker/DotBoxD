@@ -13,6 +13,7 @@ internal sealed class InterpreterAuditEvidenceSanitizer
     private readonly SandboxExecutionOptions _options;
     private readonly SandboxExecutionResult _result;
     private readonly SandboxAuditEvent _summary;
+    private readonly RunGrantWindow _grantWindow;
     private readonly SandboxRunId _runId;
     private readonly InterpreterDebugTraceValidator _debugTraceValidator;
     private readonly InMemoryAuditSink _validationAudit = new();
@@ -31,13 +32,15 @@ internal sealed class InterpreterAuditEvidenceSanitizer
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
-        SandboxAuditEvent summary)
+        SandboxAuditEvent summary,
+        RunGrantWindow grantWindow)
     {
         _plan = plan;
         _entrypoint = entrypoint;
         _options = options;
         _result = result;
         _summary = summary;
+        _grantWindow = grantWindow;
         _runId = options.RunId ?? summary.RunId;
         _debugTraceValidator = new InterpreterDebugTraceValidator(plan, options, _runId);
         _deterministicRandom = SandboxWorkerBindingEvidence.DeterministicRandomAuditSequence.Create(plan);
@@ -127,7 +130,7 @@ internal sealed class InterpreterAuditEvidenceSanitizer
                 _plan,
                 _entrypoint,
                 auditEvent,
-                _plan.Policy.GrantClock))
+                _grantWindow))
         {
             return !_result.Succeeded;
         }
@@ -155,7 +158,7 @@ internal sealed class InterpreterAuditEvidenceSanitizer
                 ref _observedBindingBaseFuel,
                 ref _observedBytes,
                 ref _deterministicRandom,
-                _plan.Policy.GrantClock,
+                _grantWindow,
                 out var representsCall))
         {
             return false;

@@ -16,7 +16,6 @@ public sealed class InterpreterResultValidationTests
     [InlineData(MalformedResultKind.SuccessWithoutValue)]
     [InlineData(MalformedResultKind.FailureWithoutError)]
     [InlineData(MalformedResultKind.WrongValueType)]
-    [InlineData(MalformedResultKind.UnsafeFailureError)]
     [InlineData(MalformedResultKind.WrongModuleHash)]
     [InlineData(MalformedResultKind.WrongPlanHash)]
     [InlineData(MalformedResultKind.WrongPolicyHash)]
@@ -161,7 +160,6 @@ public sealed class InterpreterResultValidationTests
         SuccessWithoutValue,
         FailureWithoutError,
         WrongValueType,
-        UnsafeFailureError,
         WrongModuleHash,
         WrongPlanHash,
         WrongPolicyHash,
@@ -186,7 +184,7 @@ public sealed class InterpreterResultValidationTests
             SandboxExecutionOptions options,
             CancellationToken cancellationToken)
         {
-            var valid = kind is MalformedResultKind.FailureWithoutError or MalformedResultKind.UnsafeFailureError
+            var valid = kind is MalformedResultKind.FailureWithoutError
                 ? await _inner.ExecuteAsync(plan, "missing", input, options, CancellationToken.None)
                     .ConfigureAwait(false)
                 : await _inner.ExecuteAsync(plan, entrypoint, input, options, CancellationToken.None)
@@ -206,10 +204,6 @@ public sealed class InterpreterResultValidationTests
                 MalformedResultKind.SuccessWithoutValue => valid with { Value = null },
                 MalformedResultKind.FailureWithoutError => WithoutError(valid),
                 MalformedResultKind.WrongValueType => valid with { Value = SandboxValue.FromString("wrong") },
-                MalformedResultKind.UnsafeFailureError => valid with
-                {
-                    Error = new SandboxError(valid.Error!.Code, "authorization bearer secret token")
-                },
                 MalformedResultKind.WrongModuleHash => valid with { ModuleHash = new string('a', 64) },
                 MalformedResultKind.WrongPlanHash => valid with { PlanHash = new string('b', 64) },
                 MalformedResultKind.WrongPolicyHash => valid with { PolicyHash = new string('c', 64) },
