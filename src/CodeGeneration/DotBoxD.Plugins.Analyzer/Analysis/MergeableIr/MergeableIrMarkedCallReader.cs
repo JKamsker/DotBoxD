@@ -58,7 +58,7 @@ internal static class MergeableIrMarkedCallReader
 
         var (inputType, outputType) = IrFuncTypes(irBody, model.Compilation);
         var sourceParameter = SourceParameter(method, irBody);
-        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType);
+        ValidateSourceParameterShape(sourceParameter, irBody, inputType, outputType, model.Compilation);
         var sourceArgument = RequiredSourceArgument(invocation, model, sourceParameter);
 
         ValidateOptionalIrParameter(irBody.Parameter);
@@ -101,7 +101,8 @@ internal static class MergeableIrMarkedCallReader
         IParameterSymbol sourceParameter,
         MergeableIrBodyParameter irBody,
         ITypeSymbol inputType,
-        ITypeSymbol outputType)
+        ITypeSymbol outputType,
+        Compilation compilation)
     {
         if (sourceParameter.ContainingSymbol is not IMethodSymbol { Parameters.Length: 2 })
         {
@@ -111,7 +112,7 @@ internal static class MergeableIrMarkedCallReader
         {
             throw new NotSupportedException("the [IRBodyOf] parameter cannot reference itself.");
         }
-        if (DelegateTypes(sourceParameter.Type) is not { } delegateTypes)
+        if (DelegateTypes(sourceParameter.Type, compilation) is not { } delegateTypes)
         {
             throw new NotSupportedException("the [IRBodyOf] source parameter must be Func<TInput, TOutput>.");
         }
@@ -163,7 +164,7 @@ internal static class MergeableIrMarkedCallReader
             return null;
         }
 
-        if (DelegateTypes(parameter.Type, kind) is not { } types)
+        if (DelegateTypes(parameter.Type, model.Compilation, kind) is not { } types)
         {
             throw new NotSupportedException("the marked parameter must be Func<T, bool> or Func<T, TNext>.");
         }
@@ -181,9 +182,10 @@ internal static class MergeableIrMarkedCallReader
 
     private static (ITypeSymbol Input, ITypeSymbol Output)? DelegateTypes(
         ITypeSymbol type,
+        Compilation compilation,
         MergeableIrLoweredStepKind kind)
     {
-        if (DelegateTypes(type) is not { } types)
+        if (DelegateTypes(type, compilation) is not { } types)
         {
             return null;
         }
@@ -192,11 +194,15 @@ internal static class MergeableIrMarkedCallReader
         return types;
     }
 
-    private static (ITypeSymbol Input, ITypeSymbol Output)? DelegateTypes(ITypeSymbol type)
+    private static (ITypeSymbol Input, ITypeSymbol Output)? DelegateTypes(
+        ITypeSymbol type,
+        Compilation compilation)
     {
         if (type is not INamedTypeSymbol { Name: "Func", ContainingNamespace: { } ns } func ||
             !string.Equals(ns.ToDisplayString(), "System", StringComparison.Ordinal) ||
-            func.TypeArguments.Length != 2)
+            func.TypeArguments.Length != 2 ||
+            compilation.GetTypeByMetadataName("System.Func`2") is not { } expected ||
+            !SymbolEqualityComparer.Default.Equals(func.OriginalDefinition, expected))
         {
             return null;
         }
