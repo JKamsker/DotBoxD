@@ -141,7 +141,6 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         => InvokeHostHandler(handler);
     public SubscriptionPipeline<TEvent, TContext> RunLocal(Action<TEvent> handler)
         => InvokeHostHandler(handler);
-
     internal SubscriptionPipeline<TEvent, TContext> RunLocal(
         Func<TEvent, HookContext, TContext, ValueTask> handler)
     {
