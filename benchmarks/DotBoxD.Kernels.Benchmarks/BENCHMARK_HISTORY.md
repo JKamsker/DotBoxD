@@ -3560,3 +3560,39 @@ assignment continuation, bounded-cache overflow, shared-plan concurrency, and ta
 The combined local-call/straight-assignment suite passes 113/113 tests and architecture/quality gates pass 23/23.
 The complete solution builds under `GITHUB_ACTIONS=true` with zero warnings/errors; whitespace and diff verification
 also pass. No public API, compiler/verifier identity, generated ABI, persisted artifact, or wire format changes.
+
+## Audited `host.message.send` and event-value validation allocations
+
+Follow-up to #20 and #305. Baseline is `88be52ff` with only the two probe changes below applied. Three alternating
+process pairs; allocation is the same in every pair up to a few bytes per event, times are medians.
+
+`host.message.send` built a field dictionary that `SandboxAuditEvent` copied again, and flowed its audit invocation
+through an AsyncLocal. It now uses the immutable `BindingAuditFieldMap` (which gained `messageLength`) and takes the
+call's audit sink explicitly, as host-service bindings do since #1639. As those do, it now checks the run's deadline
+before it writes the success audit, so a send that outlasts the deadline records only the timeout failure.
+`--probe-compiled-binding-fast-path` gained a lane with the real `InMemoryAuditSink`; it retains every event, so its
+figures include the growth of the event list.
+
+```text
+200,000 sends                 baseline ms   candidate ms     B/send baseline→candidate
+CallBinding2, counting sink         124.5           59.4                 912.0→264.0
+CallBinding2, in-memory sink        509.8          166.4               1,197.0→349.0
+```
+
+Profiling dispatch then showed `PluginEventAdapterValueValidator` building its mismatch message for every event value,
+including valid ones. The message is now built only for a rejected value.
+
+`--probe-examples` no longer ran: its default `InMemoryPluginMessageSink` holds 4,096 messages and the probe sends more.
+The probe now sizes the sink, and also reports process-wide allocation per event:
+
+```text
+50,000 events       compiled ms   compiled B/event   interpreted B/event
+mixed fire/ice    1,046.7→825.1      2,634→1,186       20,430→18,990
+predicate miss       65.7→47.4       1,056→72          13,081→12,097
+predicate hit       355.6→324.4      4,085→2,173       27,758→25,869
+```
+
+The compiled timings are noisy (`predicate hit` ranged 306-433 ms), so allocation is the claim. These figures supersede
+the 638 ms in #305. What is left per compiled hit is mostly per-run state: context, meter, result, usage snapshot,
+wall-time token and its timer. Interpreted dispatch is dominated by result validation in
+`InterpreterResultValidator`, not by evaluation. Interpreted timings did not improve.

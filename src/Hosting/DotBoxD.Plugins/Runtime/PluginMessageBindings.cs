@@ -1,4 +1,3 @@
-using System.Globalization;
 using DotBoxD.Hosting.Execution;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
@@ -86,18 +85,29 @@ public static class PluginMessageBindings
             : "[redacted]";
     }
 
-    private static void WriteAudit(SandboxContext context, string targetId, string message)
+    private static SandboxValue CompleteSend(
+        SandboxContext context,
+        IAuditSink audit,
+        string targetId,
+        string message,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Redacting kernel-controlled text can take a while, so it runs before the deadline check: a dispatcher
+        // relies on nothing but the append following that check (see IExplicitAuditBindingInvoker).
+        var resourceId = $"target:{SanitizeResourceTargetId(targetId)}";
+        var auditMessage = AuditTextSanitizer.SanitizeAndRedact(message);
+        context.Checkpoint();
+
         var timestamp = DateTimeOffset.UtcNow;
-        var fields = BindingAuditFields.CreateMutable(
-            "plugin-message",
+        var fields = BindingAuditFields.CreateForPluginMessage(
             timestamp,
             context.ModuleHash,
             context.PolicyHash,
             context.Policy.Deterministic,
-            extraCapacity: 1);
-        fields["messageLength"] = message.Length.ToString(CultureInfo.InvariantCulture);
-        context.Audit.Write(new SandboxAuditEvent(
+            message.Length);
+        // The event is created for this one write, so the in-memory sink can number it without copying it.
+        OwnedAuditWrites.Write(audit, new SandboxAuditEvent(
             context.RunId,
             BindingAuditKinds.PluginMessage,
             timestamp,
@@ -105,23 +115,45 @@ public static class PluginMessageBindings
             BindingId: SendBindingId,
             CapabilityId: CapabilityId,
             Effect: SandboxEffect.HostStateWrite,
-            ResourceId: $"target:{SanitizeResourceTargetId(targetId)}",
-            Message: AuditTextSanitizer.SanitizeAndRedact(message),
+            ResourceId: resourceId,
+            Message: auditMessage,
             Fields: fields));
+        return SandboxValue.Unit;
     }
 
-    private sealed class PluginMessageSendInvoker(IPluginMessageSink sink) : ITwoArgumentBindingInvoker
+    // Takes the call's audit sink explicitly (see IExplicitAuditBindingInvoker), so the runtime need not flow the
+    // binding invocation through an AsyncLocal on every send.
+    private sealed class PluginMessageSendInvoker(IPluginMessageSink sink)
+        : ITwoArgumentBindingInvoker, IExplicitAuditBindingInvoker
     {
         public ValueTask<SandboxValue> Invoke(
             SandboxContext context,
             IReadOnlyList<SandboxValue> args,
             CancellationToken cancellationToken)
-            => Invoke(context, args[0], args[1], cancellationToken);
+            => Invoke(context, args[0], args[1], context.Audit, cancellationToken);
 
         public ValueTask<SandboxValue> Invoke(
             SandboxContext context,
             SandboxValue arg0,
             SandboxValue arg1,
+            CancellationToken cancellationToken)
+            => Invoke(context, arg0, arg1, context.Audit, cancellationToken);
+
+        // The dispatchers check the argument count first, so a one-argument call never reaches a two-argument binding.
+        public ValueTask<SandboxValue> Invoke(
+            SandboxContext context,
+            SandboxValue arg0,
+            IAuditSink audit,
+            CancellationToken cancellationToken)
+            => throw new SandboxRuntimeException(new SandboxError(
+                SandboxErrorCode.ValidationError,
+                "host.message.send requires a target ID and a message"));
+
+        public ValueTask<SandboxValue> Invoke(
+            SandboxContext context,
+            SandboxValue arg0,
+            SandboxValue arg1,
+            IAuditSink audit,
             CancellationToken cancellationToken)
         {
             var targetId = ((StringValue)arg0).Value;
@@ -161,28 +193,23 @@ public static class PluginMessageBindings
             var send = sink.SendAsync(targetId, message, cancellationToken);
             if (!send.IsCompletedSuccessfully)
             {
-                return AwaitSendAsync(send, context, targetId, message, cancellationToken);
+                return AwaitSendAsync(send, context, audit, targetId, message, cancellationToken);
             }
 
             send.GetAwaiter().GetResult();
-            cancellationToken.ThrowIfCancellationRequested();
-            context.CancellationToken.ThrowIfCancellationRequested();
-            WriteAudit(context, targetId, message);
-            return ValueTask.FromResult(SandboxValue.Unit);
+            return ValueTask.FromResult(CompleteSend(context, audit, targetId, message, cancellationToken));
         }
 
         private static async ValueTask<SandboxValue> AwaitSendAsync(
             ValueTask send,
             SandboxContext context,
+            IAuditSink audit,
             string targetId,
             string message,
             CancellationToken cancellationToken)
         {
             await send.ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            context.CancellationToken.ThrowIfCancellationRequested();
-            WriteAudit(context, targetId, message);
-            return SandboxValue.Unit;
+            return CompleteSend(context, audit, targetId, message, cancellationToken);
         }
     }
 }
