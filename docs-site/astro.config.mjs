@@ -131,6 +131,7 @@ export default defineConfig({
               label: 'Changelog',
               link: 'https://github.com/JKamsker/DotBoxD/blob/main/CHANGELOG.md',
             },
+            { label: 'Compatibility and support', slug: 'reference/compatibility' },
             { label: 'Diagnostics (DBXS / DBXK)', slug: 'reference/diagnostics' },
             { label: 'Consumer testing kit', slug: 'reference/testing' },
             { label: 'Schemas', slug: 'reference/schemas' },

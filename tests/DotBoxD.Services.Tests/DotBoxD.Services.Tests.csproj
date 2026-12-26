@@ -35,6 +35,22 @@
     <ProjectReference Include="..\DotBoxD.Services.TestContracts\DotBoxD.Services.TestContracts.csproj" />
     <ProjectReference Include="..\DotBoxD.Services.Tests.GeneratedFixtures\DotBoxD.Services.Tests.GeneratedFixtures.csproj" />
     <ProjectReference Include="..\..\src\Channels\DotBoxD.Transports.NamedPipes\DotBoxD.Transports.NamedPipes.csproj" />
+    <!-- Built first but not referenced: it depends on the published DotBoxD packages, whose assemblies
+         share their names with the current ones. The target below copies it to its own folder. -->
+    <ProjectReference Include="..\DotBoxD.Services.Tests.PreviousRelease\DotBoxD.Services.Tests.PreviousRelease.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="PreviousReleasePeer" />
   </ItemGroup>
+
+  <Target Name="CopyPreviousReleasePeer" AfterTargets="CopyFilesToOutputDirectory">
+    <PropertyGroup>
+      <_PreviousReleaseDirectory>@(PreviousReleasePeer->'%(RootDir)%(Directory)')</_PreviousReleaseDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PreviousReleaseFile Include="$(_PreviousReleaseDirectory)*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PreviousReleaseFile)" DestinationFolder="$(OutDir)previous-release" SkipUnchangedFiles="true">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 
 </Project>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The N-1 side of the wire compatibility tests: the shared peer source compiled against the last
+       published packages. It must never reference a project from this repository. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <!-- The tests load this folder into its own AssemblyLoadContext, so it needs every dependency. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- When to move this: see tests/DotBoxD.Services.Tests/Protocol/Compatibility/README.md. -->
+    <PreviousDotBoxDVersion>0.1.0-ci.6894</PreviousDotBoxDVersion>
+    <!-- A pinned release keeps its old dependencies, so a new advisory must not fail the build here.
+         The projects that ship are still audited. -->
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DotBoxD.Services" VersionOverride="[$(PreviousDotBoxDVersion)]" />
+    <PackageReference Include="DotBoxD.Codecs.MessagePack" VersionOverride="[$(PreviousDotBoxDVersion)]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="PreviousDotBoxDVersion" Value="$(PreviousDotBoxDVersion)" />
+    <Compile Include="..\DotBoxD.Services.Tests.GeneratedFixtures\Compatibility\*.cs" LinkBase="Compatibility" />
+  </ItemGroup>
+
+</Project>

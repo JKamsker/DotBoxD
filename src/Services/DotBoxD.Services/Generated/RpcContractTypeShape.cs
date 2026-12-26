@@ -36,7 +36,8 @@ internal static class RpcContractTypeShape
             return $"enum:{Name(type)}:{Name(Enum.GetUnderlyingType(type))}{{{string.Join(",", values)}}}";
         }
 
-        if (IsScalar(type))
+        // A plain Task return carries no payload, and the runtime's own Task members differ between .NET versions.
+        if (IsScalar(type) || type == typeof(Task))
         {
             return Name(type);
         }

@@ -16,10 +16,10 @@ The communication substrate is deliberately separated from Services and Kernels:
 - **Codecs** - wire serialization behind a codec abstraction:
   - `DotBoxD.Codecs.MessagePack` - compact binary with hardened DotBoxD envelope formatters.
 
-All of these target **netstandard2.1**. The current wire does **not** negotiate protocol version,
-framing limits, codec, or contracts: both peers must be configured compatibly before connecting. Use
-`RpcContractManifest.Fingerprint` in an application-level readiness exchange when deployments need an
-explicit contract check.
+All of these target **netstandard2.1**. By default the wire does **not** negotiate
+protocol version, framing limits, codec, or contracts: both peers must be configured compatibly before
+connecting. Deployments that want these checked can opt in on both ends; see
+[Compatibility and support](/reference/compatibility/#negotiate-before-the-first-frame).
 
 ## Why the stack is transport/codec-neutral (and when to pick each transport)
 
