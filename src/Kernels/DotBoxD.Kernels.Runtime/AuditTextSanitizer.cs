@@ -65,17 +65,16 @@ public static partial class AuditTextSanitizer
             }
         }
 
-        var sanitized = new string(chars);
-        sanitized = UriCredentialRegex.Replace(sanitized, "${prefix}[redacted]@");
+        var sanitized = UriCredentialRegex.Replace(new string(chars), "${prefix}[redacted]@");
         sanitized = AuthorizationHeaderRegex.Replace(
             sanitized,
             match => match.Groups["key"].Value +
                      (match.Groups["scheme"].Success ? match.Groups["scheme"].Value + " " : "") +
                      "[redacted]");
         sanitized = SecretRegex.Replace(sanitized, match => match.Groups["key"].Value + "[redacted]");
-        return AuthSchemeRegex.Replace(
-            sanitized,
-            match => match.Groups["scheme"].Value + " " + Redacted);
+        sanitized = AuthSchemeRegex.Replace(sanitized, match => match.Groups["scheme"].Value + " " + Redacted);
+        // The passes above can remove a '/' that kept a URI credential from matching. Redacted text must be stable.
+        return UriCredentialRegex.Replace(sanitized, "${prefix}[redacted]@");
     }
 
     /// <summary>
