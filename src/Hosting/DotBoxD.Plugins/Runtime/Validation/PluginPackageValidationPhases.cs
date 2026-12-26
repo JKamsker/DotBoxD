@@ -82,9 +82,11 @@ internal static class PluginPackageValidationPhases
             return;
         }
 
-        foreach (var subscription in subscriptions)
+        // More than one is already an error. Checking them all would add a message with the module's kernel name for each,
+        // so a small package could make the messages take more than a gigabyte.
+        if (subscriptions.Count > 0)
         {
-            ValidateSubscription(subscription, metadataKernel, diagnostics);
+            ValidateSubscription(subscriptions[0], metadataKernel, diagnostics);
         }
     }
 

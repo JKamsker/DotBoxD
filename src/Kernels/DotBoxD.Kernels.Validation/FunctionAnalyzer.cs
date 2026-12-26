@@ -14,6 +14,7 @@ internal sealed partial class FunctionAnalyzer
     private readonly CollectionCallAnalyzer _collections;
     private readonly NumericConversionCallAnalyzer _numericConversions;
     private readonly IReadOnlySet<string> _declaredOpaqueIdTypes;
+    private readonly CancellationToken _cancellationToken;
     private readonly Dictionary<string, FunctionAnalysis> _analyzed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _analyzing = new(StringComparer.Ordinal);
 
@@ -21,11 +22,13 @@ internal sealed partial class FunctionAnalyzer
         SandboxModule module,
         IBindingCatalog bindings,
         List<SandboxDiagnostic> diagnostics,
-        IReadOnlySet<string> declaredOpaqueIdTypes)
+        IReadOnlySet<string> declaredOpaqueIdTypes,
+        CancellationToken cancellationToken)
     {
         _bindings = bindings;
         _diagnostics = diagnostics;
         _declaredOpaqueIdTypes = declaredOpaqueIdTypes;
+        _cancellationToken = cancellationToken;
         _functions = new Dictionary<string, SandboxFunction>(module.Functions.Count, StringComparer.Ordinal);
         foreach (var function in module.Functions)
         {
@@ -99,7 +102,19 @@ internal sealed partial class FunctionAnalyzer
         ref SandboxEffect effects,
         ref bool canReorder)
     {
-        ValidateGenericType(call);
+        // The call is refused if its generic type is unknown. Letting the type through would make every later use of the
+        // result walk it again.
+        var isKnown = ValidateGenericType(call);
+        var type = AnalyzeCallTarget(call, scope, ref effects, ref canReorder);
+        return isKnown ? type : SandboxType.Unit;
+    }
+
+    private SandboxType AnalyzeCallTarget(
+        CallExpression call,
+        FunctionScope scope,
+        ref SandboxEffect effects,
+        ref bool canReorder)
+    {
         if (_numericConversions.TryAnalyze(
                 call,
                 scope,
@@ -158,14 +173,16 @@ internal sealed partial class FunctionAnalyzer
         return SandboxType.Unit;
     }
 
-    private void ValidateGenericType(CallExpression call)
+    /// <summary>Returns false for an unknown generic type.</summary>
+    private bool ValidateGenericType(CallExpression call)
     {
         if (call.GenericType is null)
         {
-            return;
+            return true;
         }
 
-        if (!call.GenericType.IsKnown(_declaredOpaqueIdTypes))
+        var isKnown = call.GenericType.IsKnown(_declaredOpaqueIdTypes);
+        if (!isKnown)
         {
             _diagnostics.Add(new SandboxDiagnostic("E-TYPE-UNKNOWN", $"unknown or forbidden type '{call.GenericType.ToDisplayString()}'", Span: call.Span));
         }
@@ -174,6 +191,8 @@ internal sealed partial class FunctionAnalyzer
         {
             _diagnostics.Add(new SandboxDiagnostic("E-CALL-GENERIC", $"call '{call.Name}' does not accept genericType", Span: call.Span));
         }
+
+        return isKnown;
     }
 
     private void CheckArguments(

@@ -45,11 +45,13 @@ public interface ISandboxWorkerClient
 public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
 {
     private readonly WorkerPreparedPlanCache _preparedPlans = new();
+    private readonly WorkerPlanPreparations _preparations;
     private Lazy<SandboxHost>? _workerHost;
 
     public SandboxHostWorkerClient(Func<SandboxHost> hostFactory)
     {
         ArgumentNullException.ThrowIfNull(hostFactory);
+        _preparations = new WorkerPlanPreparations(_preparedPlans);
         _workerHost = new Lazy<SandboxHost>(
             () => hostFactory() ?? throw new InvalidOperationException("worker host factory returned null"),
             LazyThreadSafetyMode.ExecutionAndPublication);
@@ -98,6 +100,7 @@ public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
             return;
         }
 
+        _preparations.Close();
         _preparedPlans.Dispose();
         if (workerHost.IsValueCreated)
         {
@@ -109,18 +112,9 @@ public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
         SandboxHost workerHost,
         ExecutionPlan plan,
         CancellationToken cancellationToken)
-    {
-        if (_preparedPlans.TryGet(plan, out var cached))
-        {
-            return cached;
-        }
-
-        var prepared = await workerHost
-            .PrepareAsync(plan.Module, plan.Policy, cancellationToken)
-            .ConfigureAwait(false);
-        _preparedPlans.TryAdd(plan, prepared);
-        return prepared;
-    }
+        => _preparedPlans.TryGet(plan, out var cached)
+            ? cached
+            : await _preparations.PrepareAsync(workerHost, plan, cancellationToken).ConfigureAwait(false);
 
     private SandboxHost WorkerHost()
     {

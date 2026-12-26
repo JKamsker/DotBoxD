@@ -13,6 +13,7 @@ internal sealed partial class FunctionAnalyzer
         ref bool canReorder,
         int loopDepth)
     {
+        ModuleWalk.Enter(_cancellationToken);
         switch (statement)
         {
             case AssignmentStatement assignment:

@@ -12,7 +12,8 @@ internal static class StructuralValidator
     public static void Validate(
         SandboxModule module,
         List<SandboxDiagnostic> diagnostics,
-        IReadOnlySet<string> declaredOpaqueIdTypes)
+        IReadOnlySet<string> declaredOpaqueIdTypes,
+        CancellationToken cancellationToken)
     {
         CheckIdentifier(module.Id, "module id", diagnostics);
         CheckRequiredVersion(module.Version, "module version", diagnostics);
@@ -56,7 +57,7 @@ internal static class StructuralValidator
         {
             if (function is not null)
             {
-                ValidateFunction(function, diagnostics, declaredOpaqueIdTypes);
+                ValidateFunction(function, diagnostics, declaredOpaqueIdTypes, cancellationToken);
             }
         }
     }
@@ -72,9 +73,17 @@ internal static class StructuralValidator
     private static void ValidateFunction(
         SandboxFunction function,
         List<SandboxDiagnostic> diagnostics,
-        IReadOnlySet<string> declaredOpaqueIdTypes)
+        IReadOnlySet<string> declaredOpaqueIdTypes,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         CheckIdentifier(function.Id, "function id", diagnostics);
+        if (function.Id?.Length > DangerousReferenceDetector.MaxIdentifierLength)
+        {
+            // Every message below contains the id, so an over-long one would be copied once per parameter.
+            return;
+        }
+
         CheckType(function.ReturnType, $"function '{function.Id}' return type", diagnostics, declaredOpaqueIdTypes);
         CheckDeclaredEffects(function, diagnostics);
         var hasNullParameters = CheckNullEntries(function.Parameters, "parameters", function.Id, diagnostics);
@@ -85,6 +94,7 @@ internal static class StructuralValidator
             StructuralDuplicateValidator.CheckParameters(function, diagnostics);
             foreach (var parameter in function.Parameters)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 CheckIdentifier(parameter.Name, "parameter name", diagnostics);
                 CheckType(
                     parameter.Type,
@@ -101,8 +111,8 @@ internal static class StructuralValidator
                 continue;
             }
 
-            IrNullValidator.Scan(statement, diagnostics);
-            DangerousReferenceDetector.Scan(statement, diagnostics);
+            IrNullValidator.Scan(statement, diagnostics, cancellationToken);
+            DangerousReferenceDetector.Scan(statement, diagnostics, cancellationToken);
         }
     }
 

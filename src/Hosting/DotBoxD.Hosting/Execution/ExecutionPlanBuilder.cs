@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
+using DotBoxD.Kernels.Validation;
 
 namespace DotBoxD.Hosting.Execution;
 
@@ -13,11 +14,12 @@ internal static class ExecutionPlanBuilder
         BindingRegistry bindings,
         IReadOnlyDictionary<string, FunctionAnalysis> functions,
         IReadOnlyDictionary<string, IReadOnlySet<string>> bindingReferences,
-        byte[] planSigningKey)
+        byte[] planSigningKey,
+        CancellationToken cancellationToken = default)
     {
-        var moduleHash = CanonicalModuleHasher.Hash(module);
+        var moduleHash = HashModule(module, cancellationToken);
         var planHash = Hash("plan-v1", moduleHash, policy.Hash, bindings.ManifestHash);
-        var planSeal = Seal(planSigningKey, moduleHash, planHash, policy, bindings.ManifestHash, functions, bindingReferences);
+        var planSeal = Seal(planSigningKey, moduleHash, planHash, policy, bindings.ManifestHash, functions, bindingReferences, cancellationToken);
         return new ExecutionPlan(
             moduleHash,
             planHash,
@@ -32,6 +34,18 @@ internal static class ExecutionPlanBuilder
             bindingReferences);
     }
 
+    private static string HashModule(SandboxModule module, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return CanonicalModuleHasher.Hash(module, cancellationToken);
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            throw new SandboxValidationException([ModuleValidator.TooDeep()]);
+        }
+    }
+
     private static string Hash(params string[] parts)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', parts)))).ToLowerInvariant();
 
@@ -42,9 +56,13 @@ internal static class ExecutionPlanBuilder
         SandboxPolicy policy,
         string bindingManifestHash,
         IReadOnlyDictionary<string, FunctionAnalysis> functions,
-        IReadOnlyDictionary<string, IReadOnlySet<string>> bindingReferences)
+        IReadOnlyDictionary<string, IReadOnlySet<string>> bindingReferences,
+        CancellationToken cancellationToken)
     {
-        var parts = new List<string> {
+        using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, planSigningKey);
+        var parts = new SealParts(hash, cancellationToken);
+        foreach (var part in new[]
+        {
             "plan-seal-v1",
             moduleHash,
             planHash,
@@ -67,7 +85,11 @@ internal static class ExecutionPlanBuilder
             policy.ResourceLimits.MaxStringLength.ToString(System.Globalization.CultureInfo.InvariantCulture),
             policy.ResourceLimits.MaxTotalStringBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
             policy.ResourceLimits.MaxWallTime?.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""
-        };
+        })
+        {
+            parts.Add(part);
+        }
+
         foreach (var item in functions.OrderBy(item => item.Key, StringComparer.Ordinal))
         {
             parts.Add(item.Key);
@@ -84,22 +106,31 @@ internal static class ExecutionPlanBuilder
             }
         }
 
-        return Convert
-            .ToHexString(HMACSHA256.HashData(planSigningKey, Encoding.UTF8.GetBytes(Encode(parts))))
-            .ToLowerInvariant();
+        parts.Flush();
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
-    private static string Encode(IReadOnlyList<string> parts)
+    /// <summary>Hashes length-prefixed parts as they are added; all of them together can be very long.</summary>
+    private sealed class SealParts(IncrementalHash hash, CancellationToken cancellationToken)
     {
-        var builder = new StringBuilder();
-        foreach (var part in parts)
+        private const int FlushLength = 16 * 1024;
+
+        private readonly StringBuilder _pending = new();
+
+        public void Add(string part)
         {
-            builder.Append(part.Length);
-            builder.Append(':');
-            builder.Append(part);
-            builder.Append('|');
+            _pending.Append(part.Length).Append(':').Append(part).Append('|');
+            if (_pending.Length >= FlushLength)
+            {
+                Flush();
+            }
         }
 
-        return builder.ToString();
+        public void Flush()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            hash.AppendData(Encoding.UTF8.GetBytes(_pending.ToString()));
+            _pending.Clear();
+        }
     }
 }

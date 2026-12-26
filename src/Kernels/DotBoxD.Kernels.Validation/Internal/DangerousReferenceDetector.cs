@@ -10,40 +10,42 @@ internal static class DangerousReferenceDetector
     public static bool IsDangerousReference(string value)
         => SandboxDescriptorGuards.ContainsForbiddenDescriptor(value);
 
-    public static void Scan(Statement statement, List<SandboxDiagnostic> diagnostics)
+    public static void Scan(Statement statement, List<SandboxDiagnostic> diagnostics, CancellationToken cancellationToken)
     {
+        ModuleWalk.Enter(cancellationToken);
         switch (statement)
         {
             case AssignmentStatement assignment:
                 Check(assignment.Name, diagnostics, assignment.Span);
-                Scan(assignment.Value, diagnostics);
+                Scan(assignment.Value, diagnostics, cancellationToken);
                 break;
             case ReturnStatement ret:
-                Scan(ret.Value, diagnostics);
+                Scan(ret.Value, diagnostics, cancellationToken);
                 break;
             case ExpressionStatement expr:
-                Scan(expr.Value, diagnostics);
+                Scan(expr.Value, diagnostics, cancellationToken);
                 break;
             case IfStatement branch:
-                Scan(branch.Condition, diagnostics);
-                ScanStatements(branch.Then, diagnostics);
-                ScanStatements(branch.Else, diagnostics);
+                Scan(branch.Condition, diagnostics, cancellationToken);
+                ScanStatements(branch.Then, diagnostics, cancellationToken);
+                ScanStatements(branch.Else, diagnostics, cancellationToken);
                 break;
             case WhileStatement loop:
-                Scan(loop.Condition, diagnostics);
-                ScanStatements(loop.Body, diagnostics);
+                Scan(loop.Condition, diagnostics, cancellationToken);
+                ScanStatements(loop.Body, diagnostics, cancellationToken);
                 break;
             case ForRangeStatement range:
                 Check(range.LocalName, diagnostics, range.Span);
-                Scan(range.Start, diagnostics);
-                Scan(range.End, diagnostics);
-                ScanStatements(range.Body, diagnostics);
+                Scan(range.Start, diagnostics, cancellationToken);
+                Scan(range.End, diagnostics, cancellationToken);
+                ScanStatements(range.Body, diagnostics, cancellationToken);
                 break;
         }
     }
 
-    private static void Scan(Expression expression, List<SandboxDiagnostic> diagnostics)
+    private static void Scan(Expression expression, List<SandboxDiagnostic> diagnostics, CancellationToken cancellationToken)
     {
+        ModuleWalk.Enter(cancellationToken);
         switch (expression)
         {
             case LiteralExpression literal:
@@ -53,32 +55,32 @@ internal static class DangerousReferenceDetector
                 Check(variable.Name, diagnostics, variable.Span);
                 break;
             case UnaryExpression unary:
-                Scan(unary.Operand, diagnostics);
+                Scan(unary.Operand, diagnostics, cancellationToken);
                 break;
             case BinaryExpression binary:
-                Scan(binary.Left, diagnostics);
-                Scan(binary.Right, diagnostics);
+                Scan(binary.Left, diagnostics, cancellationToken);
+                Scan(binary.Right, diagnostics, cancellationToken);
                 break;
             case CallExpression call:
                 Check(call.Name, diagnostics, call.Span);
-                ScanExpressions(call.Arguments, diagnostics);
+                ScanExpressions(call.Arguments, diagnostics, cancellationToken);
                 break;
         }
     }
 
-    private static void ScanStatements(IReadOnlyList<Statement> statements, List<SandboxDiagnostic> diagnostics)
+    private static void ScanStatements(IReadOnlyList<Statement> statements, List<SandboxDiagnostic> diagnostics, CancellationToken cancellationToken)
     {
         for (var i = 0; i < statements.Count; i++)
         {
-            Scan(statements[i], diagnostics);
+            Scan(statements[i], diagnostics, cancellationToken);
         }
     }
 
-    private static void ScanExpressions(IReadOnlyList<Expression> expressions, List<SandboxDiagnostic> diagnostics)
+    private static void ScanExpressions(IReadOnlyList<Expression> expressions, List<SandboxDiagnostic> diagnostics, CancellationToken cancellationToken)
     {
         for (var i = 0; i < expressions.Count; i++)
         {
-            Scan(expressions[i], diagnostics);
+            Scan(expressions[i], diagnostics, cancellationToken);
         }
     }
 

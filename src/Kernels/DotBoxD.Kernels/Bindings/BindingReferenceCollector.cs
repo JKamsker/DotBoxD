@@ -1,3 +1,6 @@
+using System.Numerics;
+using DotBoxD.Kernels.Model;
+
 namespace DotBoxD.Kernels.Bindings;
 
 public static class BindingReferenceCollector
@@ -29,23 +32,31 @@ public static class BindingReferenceCollector
     public static IReadOnlyDictionary<string, IReadOnlySet<string>> CollectByFunction(
         SandboxModule module,
         IBindingCatalog bindings)
+        => CollectByFunction(module, bindings, long.MaxValue, CancellationToken.None);
+
+    /// <summary>Refuses a module whose functions reach more than the maximum in total.</summary>
+    internal static IReadOnlyDictionary<string, IReadOnlySet<string>> CollectByFunction(
+        SandboxModule module,
+        IBindingCatalog bindings,
+        long maxReferences,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(bindings);
 
-        var collector = new ModuleBindingReferenceCollector(module, bindings);
-        return collector.Collect();
+        var collector = new ModuleBindingReferenceCollector(module, bindings, cancellationToken);
+        return collector.Collect(maxReferences);
     }
 
-    private static Dictionary<string, SandboxFunction> FunctionDictionary(IReadOnlyList<SandboxFunction> functions)
+    private static Dictionary<string, int> FunctionIndexes(IReadOnlyList<SandboxFunction> functions)
     {
-        var dictionary = new Dictionary<string, SandboxFunction>(functions.Count, StringComparer.Ordinal);
+        var indexes = new Dictionary<string, int>(functions.Count, StringComparer.Ordinal);
         for (var i = 0; i < functions.Count; i++)
         {
-            dictionary.Add(functions[i].Id, functions[i]);
+            indexes.Add(functions[i].Id, i);
         }
 
-        return dictionary;
+        return indexes;
     }
 
     private static bool IsCollectionCall(string name)
@@ -55,91 +66,107 @@ public static class BindingReferenceCollector
     private sealed class ModuleBindingReferenceCollector
     {
         private readonly IBindingCatalog _bindings;
-        private readonly Dictionary<string, SandboxFunction> _functions;
-        private readonly Dictionary<string, HashSet<string>> _directBindings;
-        private readonly Dictionary<string, List<string>> _callersByTarget = new(StringComparer.Ordinal);
+        private readonly CancellationToken _cancellationToken;
+        private readonly IReadOnlyList<SandboxFunction> _functions;
+        private readonly Dictionary<string, int> _functionIndexes;
+        private readonly Dictionary<string, int> _bindingIndexes = new(StringComparer.Ordinal);
+        private readonly List<string> _bindingIds = [];
 
-        public ModuleBindingReferenceCollector(SandboxModule module, IBindingCatalog bindings)
+        public ModuleBindingReferenceCollector(
+            SandboxModule module,
+            IBindingCatalog bindings,
+            CancellationToken cancellationToken)
         {
+            _cancellationToken = cancellationToken;
             _bindings = bindings;
-            _functions = FunctionDictionary(module.Functions);
-            _directBindings = new Dictionary<string, HashSet<string>>(_functions.Count, StringComparer.Ordinal);
+            _functions = module.Functions;
+            _functionIndexes = FunctionIndexes(module.Functions);
         }
 
-        public IReadOnlyDictionary<string, IReadOnlySet<string>> Collect()
+        public IReadOnlyDictionary<string, IReadOnlySet<string>> Collect(long maxReferences)
         {
-            foreach (var function in _functions.Values)
+            var direct = new int[_functions.Count][];
+            var callees = new int[_functions.Count][];
+            for (var i = 0; i < _functions.Count; i++)
             {
-                AnalyzeFunction(function);
+                var found = new Found([], []);
+                CollectBlock(_functions[i].Body, found);
+                direct[i] = [.. found.Bindings];
+                callees[i] = [.. found.Callees];
             }
 
-            var references = CopyDirectBindings();
-            var pending = new Queue<string>(_functions.Keys);
-            while (pending.Count > 0)
+            var resolved = new BindingReferenceResolver(
+                direct, callees, _bindingIds.Count, maxReferences, _cancellationToken).Resolve();
+            var references = new Dictionary<string, IReadOnlySet<string>>(_functions.Count, StringComparer.Ordinal);
+            for (var i = 0; i < _functions.Count; i++)
             {
-                var target = pending.Dequeue();
-                if (!references.TryGetValue(target, out var targetReferences) ||
-                    targetReferences.Count == 0 ||
-                    !_callersByTarget.TryGetValue(target, out var callers))
-                {
-                    continue;
-                }
-
-                foreach (var caller in callers)
-                {
-                    if (references[caller].IsSupersetOf(targetReferences))
-                    {
-                        continue;
-                    }
-
-                    references[caller].UnionWith(targetReferences);
-                    pending.Enqueue(caller);
-                }
+                _cancellationToken.ThrowIfCancellationRequested();
+                references.Add(_functions[i].Id, BindingIds(resolved[i]));
             }
 
-            return CopyReferences(references);
+            return references;
         }
 
-        private void AnalyzeFunction(SandboxFunction function)
+        private HashSet<string> BindingIds(ulong[] references)
         {
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            _directBindings.Add(function.Id, ids);
-            CollectBlock(function, function.Body, ids);
+            for (var word = 0; word < references.Length; word++)
+            {
+                for (var bits = references[word]; bits != 0; bits &= bits - 1)
+                {
+                    ids.Add(_bindingIds[(word * 64) + BitOperations.TrailingZeroCount(bits)]);
+                }
+            }
+
+            return ids;
         }
 
-        private bool CollectStatement(SandboxFunction function, Statement statement, HashSet<string> ids)
+        private int BindingIndex(string id)
         {
+            if (!_bindingIndexes.TryGetValue(id, out var index))
+            {
+                index = _bindingIds.Count;
+                _bindingIndexes.Add(id, index);
+                _bindingIds.Add(id);
+            }
+
+            return index;
+        }
+
+        private bool CollectStatement(Statement statement, Found found)
+        {
+            ModuleWalk.Enter(_cancellationToken);
             switch (statement)
             {
                 case AssignmentStatement assignment:
-                    CollectExpression(function, assignment.Value, ids);
+                    CollectExpression(assignment.Value, found);
                     return false;
                 case ReturnStatement ret:
-                    CollectExpression(function, ret.Value, ids);
+                    CollectExpression(ret.Value, found);
                     return true;
                 case ExpressionStatement expression:
-                    CollectExpression(function, expression.Value, ids);
+                    CollectExpression(expression.Value, found);
                     return false;
                 case IfStatement branch:
-                    CollectExpression(function, branch.Condition, ids);
-                    var thenReturns = CollectBlock(function, branch.Then, ids);
-                    var elseReturns = CollectBlock(function, branch.Else, ids);
+                    CollectExpression(branch.Condition, found);
+                    var thenReturns = CollectBlock(branch.Then, found);
+                    var elseReturns = CollectBlock(branch.Else, found);
                     return thenReturns && elseReturns;
                 case WhileStatement loop:
-                    CollectExpression(function, loop.Condition, ids);
-                    CollectBlock(function, loop.Body, ids);
+                    CollectExpression(loop.Condition, found);
+                    CollectBlock(loop.Body, found);
                     return false;
                 case ForRangeStatement range:
-                    CollectExpression(function, range.Start, ids);
-                    CollectExpression(function, range.End, ids);
-                    CollectBlock(function, range.Body, ids);
+                    CollectExpression(range.Start, found);
+                    CollectExpression(range.End, found);
+                    CollectBlock(range.Body, found);
                     return false;
                 default:
                     return false;
             }
         }
 
-        private bool CollectBlock(SandboxFunction function, IReadOnlyList<Statement> statements, HashSet<string> ids)
+        private bool CollectBlock(IReadOnlyList<Statement> statements, Found found)
         {
             var alwaysReturns = false;
             foreach (var statement in statements)
@@ -149,19 +176,20 @@ public static class BindingReferenceCollector
                     continue;
                 }
 
-                alwaysReturns = CollectStatement(function, statement, ids);
+                alwaysReturns = CollectStatement(statement, found);
             }
 
             return alwaysReturns;
         }
 
-        private void CollectExpression(SandboxFunction function, Expression expression, HashSet<string> ids)
+        private void CollectExpression(Expression expression, Found found)
         {
+            ModuleWalk.Enter(_cancellationToken);
             if (expression is CallExpression call)
             {
                 foreach (var argument in call.Arguments)
                 {
-                    CollectExpression(function, argument, ids);
+                    CollectExpression(argument, found);
                 }
 
                 if (IsCollectionCall(call.Name))
@@ -169,58 +197,27 @@ public static class BindingReferenceCollector
                     return;
                 }
 
-                if (_functions.ContainsKey(call.Name))
+                if (_functionIndexes.TryGetValue(call.Name, out var callee))
                 {
-                    RecordCall(function.Id, call.Name);
+                    found.Callees.Add(callee);
                 }
                 else if (_bindings.TryGet(call.Name, out _))
                 {
-                    ids.Add(call.Name);
+                    found.Bindings.Add(BindingIndex(call.Name));
                 }
             }
             else if (expression is UnaryExpression unary)
             {
-                CollectExpression(function, unary.Operand, ids);
+                CollectExpression(unary.Operand, found);
             }
             else if (expression is BinaryExpression binary)
             {
-                CollectExpression(function, binary.Left, ids);
-                CollectExpression(function, binary.Right, ids);
+                CollectExpression(binary.Left, found);
+                CollectExpression(binary.Right, found);
             }
         }
 
-        private void RecordCall(string caller, string target)
-        {
-            if (!_callersByTarget.TryGetValue(target, out var callers))
-            {
-                callers = [];
-                _callersByTarget.Add(target, callers);
-            }
-
-            callers.Add(caller);
-        }
-
-        private Dictionary<string, HashSet<string>> CopyDirectBindings()
-        {
-            var copy = new Dictionary<string, HashSet<string>>(_directBindings.Count, StringComparer.Ordinal);
-            foreach (var item in _directBindings)
-            {
-                copy.Add(item.Key, new HashSet<string>(item.Value, StringComparer.Ordinal));
-            }
-
-            return copy;
-        }
-
-        private static IReadOnlyDictionary<string, IReadOnlySet<string>> CopyReferences(
-            IReadOnlyDictionary<string, HashSet<string>> references)
-        {
-            var copy = new Dictionary<string, IReadOnlySet<string>>(references.Count, StringComparer.Ordinal);
-            foreach (var item in references)
-            {
-                copy.Add(item.Key, new HashSet<string>(item.Value, StringComparer.Ordinal));
-            }
-
-            return copy;
-        }
+        /// <summary>What one function calls itself, by index.</summary>
+        private readonly record struct Found(HashSet<int> Bindings, HashSet<int> Callees);
     }
 }
