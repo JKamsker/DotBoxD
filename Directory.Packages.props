@@ -14,7 +14,7 @@
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="10.0.16" />
 
     <!-- Serialization (aligned across both families) -->
-    <PackageVersion Include="MessagePack" Version="3.1.13" />
+    <PackageVersion Include="MessagePack" Version="4.1.2" />
     <PackageVersion Include="MessagePackAnalyzer" Version="3.1.13" />
 
     <!-- Roslyn. Central = 4.8.0 so the shipped generators load in the widest range of

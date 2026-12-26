@@ -17,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="DotBoxD.Services" VersionOverride="[$(PreviousDotBoxDVersion)]" />
     <PackageReference Include="DotBoxD.Codecs.MessagePack" VersionOverride="[$(PreviousDotBoxDVersion)]" />
+    <PackageReference Include="MessagePack" />
   </ItemGroup>
 
   <ItemGroup>
