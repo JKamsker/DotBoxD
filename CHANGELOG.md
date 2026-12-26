@@ -31,6 +31,9 @@ Services, Kernels, and Pushdown.
   signatures depend on the .NET version. This changes the fingerprint of every contract with such a method.
   Saved baselines report those methods as changed once, and endpoints that compare fingerprints with each
   other must upgrade together.
+- **Release gates:** CI and release packaging now fail on binary breaking changes against a pinned published
+  version and on dependencies without an approved license. Tagged releases include an attested CycloneDX SBOM. See
+  [release integrity](docs/release-integrity.md).
 - **Meta-packages:** `DotBoxD` (net10.0, full stack) and `DotBoxD.Services.All` (netstandard2.1,
   Unity/IL2CPP service bundle).
 - **Serializer-owned Services DTO materialization:** the Services source generator no longer rejects
