@@ -117,6 +117,7 @@ export default defineConfig({
           items: [
             { label: 'Sandbox caveats', slug: 'security/sandbox-caveats' },
             { label: 'Transport security', slug: 'security/transport' },
+            { label: 'Signed plugins & upgrades', slug: 'security/signed-plugins' },
             {
               label: 'Security policy',
               link: 'https://github.com/JKamsker/DotBoxD/blob/main/SECURITY.md',
