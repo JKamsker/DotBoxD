@@ -58,4 +58,13 @@ internal static class ConstructorReplayTestSupport
             ?? throw new InvalidOperationException("Constructor replay validator field was not found.");
         return (Func<object, bool>?)field.GetValue(GetGuard(runtimeType));
     }
+
+    public static bool HasDirectCheck<T>()
+    {
+        var field = typeof(ConstructorReplayGuard).GetField(
+            "_serializedReplay",
+            BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Serialized constructor replay field was not found.");
+        return ((SerializedConstructorReplay)field.GetValue(GetGuard(typeof(T)))!).HasDirectCheck;
+    }
 }
