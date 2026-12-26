@@ -9,33 +9,6 @@ internal static class CollectionMaterializationPolicy
     private const string ImmutableDictionaryTypeName = "System.Collections.Immutable.ImmutableDictionary";
     private const string ImmutableListTypeName = "System.Collections.Immutable.ImmutableList";
     private const string ListTypeName = "System.Collections.Generic.List<T>";
-    private static readonly HashSet<string> EnumerableMaterializationMethodNames = new(StringComparer.Ordinal)
-    {
-        "AggregateBy",
-        "Chunk",
-        "Except",
-        "ExceptBy",
-        "GroupJoin",
-        "Intersect",
-        "IntersectBy",
-        "Join",
-        "LeftJoin",
-        "Order",
-        "OrderBy",
-        "OrderByDescending",
-        "OrderDescending",
-        "Reverse",
-        "RightJoin",
-        "Shuffle",
-        "SkipLast",
-        "TakeLast",
-        "ToArray",
-        "ToHashSet",
-        "ToList",
-        "ToLookup",
-        "Union",
-        "UnionBy"
-    };
     private static readonly IReadOnlyDictionary<string, string> ListDisplayNames =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -106,6 +79,6 @@ internal static class CollectionMaterializationPolicy
 
     private static bool IsEnumerableMaterialization(IMethodSymbol method, string typeName)
         => method is { IsStatic: true } && FrameworkCollectionIdentity.IsFrameworkType(method.ContainingType) &&
-           EnumerableMaterializationMethodNames.Contains(method.Name) &&
-           string.Equals(typeName, EnumerableTypeName, StringComparison.Ordinal);
+           string.Equals(typeName, EnumerableTypeName, StringComparison.Ordinal) &&
+           EnumerableOperatorMatrix.Classify(method) == EnumerableOperatorKind.Materialization;
 }

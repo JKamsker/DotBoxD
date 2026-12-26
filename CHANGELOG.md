@@ -55,6 +55,9 @@ Services, Kernels, and Pushdown.
   event interface that inherits a gated property. Ids on event members must start with `event.read.` unless a host
   binding that the kernel calls requires the same id; rename others before you regenerate. The event
   index now numbers record fields like the marshaller, so inherited members resolve to the right path (issue #261).
+- **Stricter LINQ check in plugin kernels:** `DBXK001` now also rejects `MinBy`, `Distinct`, `Take(Range)`, `ThenBy` and
+  `ThenByDescending`, which can scan or buffer a whole retained collection. `Take(int)` is still allowed. A LINQ operator
+  that the analyzer does not know, such as one from a newer runtime, is rejected as well.
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one
