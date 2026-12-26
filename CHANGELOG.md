@@ -335,6 +335,8 @@ Services, Kernels, and Pushdown.
 - **`SandboxHostWorkerClient` prepares a plan once for all requests that wait for it:** a request whose token expires
   no longer waits for its preparation to end but throws `OperationCanceledException`, which hosts report as before, and
   the preparation is kept for later requests.
+- **A plugin package with more than one hook subscription is refused after checking the first:** each wrong one used to
+  add a message that repeats the module's kernel name, so a package of 200 KB could take over 1 GB.
 - **Hashing a module no longer builds its canonical form in memory:** each backslash or control character in a string
   doubles per level of nested expressions in that form, so a JSON module of under 1 KB could take gigabytes. It is now
   hashed as it is written, with the same result, and refused past 1,073,741,824 characters (`E-IR-LIMIT`).
