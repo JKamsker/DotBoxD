@@ -93,16 +93,51 @@ internal static class MergeableIrStepInterceptorEmitter
             .Append(interception.IRFuncType).Append("? ")
             .Append(Identifier(interception.IRParameterName)).AppendLine(" = null)");
 
-        builder.Append("            => receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
+        if (string.Equals(interception.IRParameterRefKind, "in ", StringComparison.Ordinal))
+        {
+            var localName = GeneratedIRLocalName(interception);
+            builder.AppendLine("        {");
+            builder.Append("            var ").Append(Identifier(localName)).Append(" = ")
+                .Append(interception.StepFullName).AppendLine(".CreateIRFunc();");
+            builder.Append("            return ");
+            AppendIRFuncInvocation(builder, interception, ArgumentValue("in ", localName));
+            builder.AppendLine(";");
+            builder.AppendLine("        }");
+            return;
+        }
+
+        builder.Append("            => ");
+        AppendIRFuncInvocation(builder, interception, interception.StepFullName + ".CreateIRFunc()");
+        builder.AppendLine(";");
+    }
+
+    private static void AppendIRFuncInvocation(
+        StringBuilder builder,
+        MergeableIrStepInterception interception,
+        string irArgument)
+    {
+        builder.Append("receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
             .Append('(')
             .Append(ArgumentName(interception.SourceParameterName))
             .Append(": ")
             .Append(ArgumentValue(interception.SourceParameterRefKind, interception.SourceParameterName))
             .Append(", ")
-            .Append(ArgumentName(interception.IRParameterName))
+            .Append(ArgumentName(interception.IRParameterName!))
             .Append(": ")
-            .Append(ArgumentValue(string.Empty, interception.StepFullName + ".CreateIRFunc()"))
-            .AppendLine(");");
+            .Append(irArgument)
+            .Append(')');
+    }
+
+    private static string GeneratedIRLocalName(MergeableIrStepInterception interception)
+    {
+        var localName = "__dotBoxDGeneratedIr";
+        while (string.Equals(localName, interception.SourceParameterName, StringComparison.Ordinal) ||
+               string.Equals(localName, interception.IRParameterName, StringComparison.Ordinal))
+        {
+            localName += "_";
+        }
+
+        return localName;
     }
 
     private static string ArgumentName(string parameterName) => "@" + parameterName;
