@@ -141,6 +141,15 @@ public class SubscriptionPipeline<TEvent, TContext> : ISubscriptionPipeline<TEve
         => InvokeHostHandler(handler);
     public SubscriptionPipeline<TEvent, TContext> RunLocal(Action<TEvent> handler)
         => InvokeHostHandler(handler);
+
+    internal SubscriptionPipeline<TEvent, TContext> RunLocal(
+        Func<TEvent, HookContext, TContext, ValueTask> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        _handlerSet.Add(handler);
+        return this;
+    }
+
     /// <summary>Projects the flowing element with an async lambda, which can await the server's own calls.</summary>
     [OverloadResolutionPriority(1)]
     public SubscriptionStage<TEvent, TNext, TContext> Select<TNext>(
