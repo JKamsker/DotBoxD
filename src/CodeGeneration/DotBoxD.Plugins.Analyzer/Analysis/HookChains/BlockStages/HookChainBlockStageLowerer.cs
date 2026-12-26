@@ -67,6 +67,7 @@ internal static class HookChainBlockStageLowerer
         var isRead = uses.Select(PropertyName).ToArray();
         var needsWhole = isRead.Contains(null);
         AddCapabilities(input.EventProperties, needsWhole ? null : isRead, capabilities);
+        AddNestedCapabilities(stage, input, needsWhole ? null : uses, capabilities, cancellationToken);
         if (input.Variable is { } variable)
         {
             return new ElementAccess(
@@ -122,6 +123,33 @@ internal static class HookChainBlockStageLowerer
             {
                 capabilities.Add(capability);
             }
+        }
+    }
+
+    private static void AddNestedCapabilities(
+        HookChainBoundBlock stage,
+        HookChainBlockInput input,
+        IEnumerable<IdentifierNameSyntax>? propertyReads,
+        ICollection<string> capabilities,
+        CancellationToken cancellationToken)
+    {
+        if (input.Variable is not null)
+        {
+            // Either an earlier stage already used the value whole, or this lowers a standalone step, whose input is
+            // not an event parameter. The complete chain is lowered separately, without a variable.
+            return;
+        }
+
+        if (propertyReads is null)
+        {
+            EventMemberCapabilities.AddWholeEvent((INamedTypeSymbol)stage.InputType, stage.Model.Compilation, capabilities);
+            return;
+        }
+
+        foreach (var read in propertyReads)
+        {
+            EventMemberCapabilities.AddRead(
+                (MemberAccessExpressionSyntax)read.Parent!, stage.Model, capabilities, cancellationToken);
         }
     }
 

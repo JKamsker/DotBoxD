@@ -19,6 +19,18 @@ public sealed class LiveSettingAttribute : Attribute;
 /// <see cref="Id"/> to the manifest's required capabilities, so a kernel that touches the property
 /// only installs under a policy granting it. Unannotated properties stay ungated (default-allow).
 /// </summary>
+/// <remarks>
+/// The host requires the capability of every gated property of the event itself, also when the kernel does not read
+/// it. A generated package declares only what it reads, so add the id of an unread one by hand.
+/// It also gates properties of the records an event property holds, directly or in a list or map. Reading one
+/// member (<c>e.Monster.Name</c>) needs only the capabilities on that path. Using the record, list or map as a
+/// value (copying, returning, comparing, or passing it on) needs every capability inside it. An override of a gated
+/// property keeps the gate unless it declares its own. A gate on an interface property does not apply to the class
+/// that implements it. Both are stricter when a custom event adapter changes the shape of the record: every gate
+/// found on its type, base types and interfaces then counts.
+/// Start the id with <c>event.read.</c>. The host accepts another id only if a host binding that the kernel calls
+/// requires the same one.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class CapabilityAttribute : Attribute
 {

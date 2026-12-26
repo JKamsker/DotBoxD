@@ -48,6 +48,14 @@ internal static class LocalCallbackProjection
     }
 
     /// <summary>
+    /// True when the host sends accepted events to the plugin whole: a local result handler, or a local
+    /// terminal without a projection.
+    /// </summary>
+    public static bool PushesWholeEvent(PluginManifest manifest)
+        => manifest.Subscriptions.Any(static subscription =>
+            subscription.ResultLocalTerminal || (subscription.LocalTerminal && subscription.ProjectedType is null));
+
+    /// <summary>
     /// Fail-fast install-time check: a whole-event chain needs a value-writer adapter so the host can build
     /// the event record to push. The framework's convention adapter is always a value-writer, so this only
     /// trips on a hand-written adapter that does not write event values.

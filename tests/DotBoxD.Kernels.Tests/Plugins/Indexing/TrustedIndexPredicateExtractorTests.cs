@@ -13,6 +13,18 @@ public sealed class TrustedIndexPredicateExtractorTests
 
     private sealed record NestedDamageEvent(NestedDamage Damage);
 
+    private class DamageBase
+    {
+        public int Level { get; init; }
+    }
+
+    private sealed class InheritedDamage : DamageBase
+    {
+        public int Secret { get; init; }
+    }
+
+    private sealed record InheritedDamageEvent(InheritedDamage Damage);
+
     [Fact]
     public void Extract_stops_after_assignment_to_event_backed_parameter()
     {
@@ -42,6 +54,23 @@ public sealed class TrustedIndexPredicateExtractorTests
         Assert.Equal(IndexPredicateOperator.GreaterThanOrEqual, predicate.Operator);
         Assert.Equal(5, predicate.Value);
         Assert.Equal("int", predicate.ValueType);
+    }
+
+    [Fact]
+    public void Extract_counts_inherited_members_like_the_marshaller()
+    {
+        Parameter[] parameters = [new("e_Damage", SandboxType.Record([SandboxType.I32, SandboxType.I32]))];
+        var package = Package(
+        [
+            new ReturnStatement(
+                new BinaryExpression(RecordGet(new VariableExpression("e_Damage", Span), 0), ">=", Int(5), Span),
+                Span)
+        ],
+            parameters);
+
+        var predicate = Assert.Single(TrustedIndexPredicateExtractor.Extract<InheritedDamageEvent>(package, parameters));
+
+        Assert.Equal("Damage.Level", predicate.Path);
     }
 
     [Fact]

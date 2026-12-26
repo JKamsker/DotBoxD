@@ -45,6 +45,16 @@ Services, Kernels, and Pushdown.
   sent with changed values. DTOs whose property names differ only by case can now be sent when they arrive intact.
   Frequently sent DTOs whose members are all constructor arguments, including
   arrays and lists of simple values, also skip the serialize-and-compare round trip.
+- **`[Capability]` on nested event members is enforced:** the host now finds gated members of the records, lists and
+  maps an event carries by checking the verified IR, and rejects a kernel that can read one without declaring it
+  (`DBXK044`). Reading one member needs only the capabilities on its path; using a record, list or map as a value needs
+  every capability inside it. If a custom event adapter changes a record's shape, any use of that parameter needs
+  every capability inside it. **Behaviour change:** regenerate packages whose events carry nested gated members.
+  Regenerated packages can declare more than before, also for list and map items read by key and `[KernelMethod]` arguments,
+  so the install policy may need more grants. An override of a gated property now keeps the gate, and so does an
+  event interface that inherits a gated property. Ids on event members must start with `event.read.` unless a host
+  binding that the kernel calls requires the same id; rename others before you regenerate. The event
+  index now numbers record fields like the marshaller, so inherited members resolve to the right path (issue #261).
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one
