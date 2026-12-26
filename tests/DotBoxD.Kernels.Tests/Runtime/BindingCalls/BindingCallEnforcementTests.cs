@@ -106,10 +106,9 @@ public sealed class BindingCallEnforcementTests
     }
 
     [Theory]
-    [InlineData(ExecutionMode.Compiled, SandboxErrorCode.PermissionDenied)]
-    // The interpreter's post-run audit validation also rejects the first call's evidence once the grant has expired.
-    [InlineData(ExecutionMode.Interpreted, SandboxErrorCode.HostFailure)]
-    public async Task Grant_that_expires_during_a_host_call_denies_the_next_call(ExecutionMode mode, SandboxErrorCode expected)
+    [InlineData(ExecutionMode.Compiled)]
+    [InlineData(ExecutionMode.Interpreted)]
+    public async Task Grant_that_expires_during_a_host_call_denies_the_next_call(ExecutionMode mode)
     {
         var world = new World { OnFirstCall = () => Thread.Sleep(700) };
         using var host = Host(world);
@@ -119,13 +118,14 @@ public sealed class BindingCallEnforcementTests
         var result = await RunAsync(
             host, granted with { Grants = [.. granted.Grants.Select(g => g with { ExpiresAt = expiresAt })] }, mode);
 
-        AssertStopped(result, world, expected, "first:a");
+        AssertStopped(result, world, SandboxErrorCode.PermissionDenied, "first:a");
+        Assert.Equal([true, false], BindingAudits(result).Select(audit => audit.Success));
     }
 
     [Theory]
-    [InlineData(ExecutionMode.Compiled, SandboxErrorCode.PermissionDenied)]
-    [InlineData(ExecutionMode.Interpreted, SandboxErrorCode.HostFailure)] // As above: the evidence is revoked too.
-    public async Task Shared_policy_replaced_by_a_host_call_denies_the_next_call(ExecutionMode mode, SandboxErrorCode expected)
+    [InlineData(ExecutionMode.Compiled)]
+    [InlineData(ExecutionMode.Interpreted)]
+    public async Task Shared_policy_replaced_by_a_host_call_denies_the_next_call(ExecutionMode mode)
     {
         var identity = new PluginIdentity("binding.calls", "1");
         using var store = new CapabilityPolicyStore();
@@ -139,7 +139,8 @@ public sealed class BindingCallEnforcementTests
         var session = new CapabilitySession(identity, shared.Version) { PolicyToken = shared.RevocationToken };
         var result = await RunAsync(host, Granted().WithCapabilityPolicy(shared).Build(), mode, session);
 
-        AssertStopped(result, world, expected, "first:a");
+        AssertStopped(result, world, SandboxErrorCode.PermissionDenied, "first:a");
+        Assert.Equal([true, false], BindingAudits(result).Select(audit => audit.Success));
     }
 
     [Theory]

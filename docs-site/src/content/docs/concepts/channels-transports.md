@@ -16,10 +16,10 @@ The communication substrate is deliberately separated from Services and Kernels:
 - **Codecs** - wire serialization behind a codec abstraction:
   - `DotBoxD.Codecs.MessagePack` - compact binary with hardened DotBoxD envelope formatters.
 
-All of these target **netstandard2.1**. The current wire does **not** negotiate protocol version,
-framing limits, codec, or contracts: both peers must be configured compatibly before connecting. Use
-`RpcContractManifest.Fingerprint` in an application-level readiness exchange when deployments need an
-explicit contract check.
+All of these target **netstandard2.1**. By default the wire does **not** negotiate
+protocol version, framing limits, codec, or contracts: both peers must be configured compatibly before
+connecting. Deployments that want these checked can opt in on both ends; see
+[Compatibility and support](/reference/compatibility/#negotiate-before-the-first-frame).
 
 ## Why the stack is transport/codec-neutral (and when to pick each transport)
 
@@ -63,11 +63,10 @@ Grounded aspects:
   responses flow back over the same pipe and one read loop can demux both directions. The
   "client = get-only / server = provide-only" asymmetry is peer configuration, not a channel or
   transport property - see [peer-model](https://github.com/JKamsker/DotBoxD/blob/main/docs/channels/design/peer-model.md).
-- **Adding a transport = implement three interfaces, change zero contracts.** The
-  [WebSocket guide](/channels/websocket-setup/) is proof by construction: it is not a shipped
-  package but a walkthrough that implements `ITransport`, `IServerTransport`, and `IRpcChannel` - the
-  same `[RpcService]` interfaces and generated proxies then run over a transport the framework never
-  shipped.
+- **Adding a transport changes zero contracts.** Any duplex `Stream` becomes a channel through
+  `StreamConnection`, and a listener is one `IServerTransport` implementation. The
+  [TLS recipe](/security/transport/) is proof by construction: the framework ships no TLS transport, yet the
+  same `[RpcService]` interfaces and generated proxies run over it.
 - **Codec neutrality is the same trick applied to bytes.** `RpcPeer`/`RpcHost` take an `ISerializer`;
   swapping codecs is passing a different one. The
   [MessagePack codec](https://github.com/JKamsker/DotBoxD/blob/main/src/Channels/DotBoxD.Codecs.MessagePack/MessagePackRpcSerializer.cs)
@@ -81,8 +80,8 @@ Grounded aspects:
 | Transport | Reach for it when | Notes |
 |---|---|---|
 | **Named pipes** (`DotBoxD.Transports.NamedPipes`) | Same machine, cross-process IPC | Separate package so TCP-only hosts take no pipe dependency; duplex, so one pipe can both serve and call. See [named-pipe transport](/channels/named-pipe-transport/). |
-| **TCP** (`DotBoxD.Transports.Tcp`) | Cross-host / over the network | Default [quick-start](/channels/quick-start/) transport. **No authentication or encryption**: `TcpServerTransport(port)` binds to loopback only, and binding to other interfaces (`TcpServerTransport(IPAddress.Any, port)`) is an explicit opt-in that requires the application to authenticate peers and run over a trusted network or a TLS tunnel. Because it may face untrusted networks, `TcpConnection` ships a slow-loris defense (`DefaultFrameReadIdleTimeout`, 30s). |
-| **WebSocket** (you implement it) | Browser clients, Unity WebGL, or HTTP-based connectivity | Not shipped - implement the three interfaces from the [WebSocket guide](/channels/websocket-setup/). |
+| **TCP** (`DotBoxD.Transports.Tcp`) | Cross-host / over the network | Default [quick-start](/channels/quick-start/) transport. **No authentication or encryption**: `TcpServerTransport(port)` binds to loopback only, and binding to other interfaces (`TcpServerTransport(IPAddress.Any, port)`) is an explicit opt-in that requires the application to authenticate peers and encrypt the connection; use the [mutual-TLS recipe](/security/transport/). Because it may face untrusted networks, `TcpConnection` ships a slow-loris defense (`DefaultFrameReadIdleTimeout`, 30s). |
+| **WebSocket** (you implement it) | Browser clients, Unity WebGL, or HTTP-based connectivity | Not shipped. On .NET 10, [`WebSocketStream` plus `StreamConnection`](/channels/websocket-setup/) is enough; other platforms need their own `IRpcChannel`. |
 | **In-process** (`InMemoryRpcChannel`) | Tests and benchmarks, no OS transport | Shipped in `DotBoxD.Services.Testing`, with `FaultInjectingRpcChannel` for deterministic failures. |
 
 Backpressure and the near-zero-allocation `ValueTask<T>` path are peer options, orthogonal to the

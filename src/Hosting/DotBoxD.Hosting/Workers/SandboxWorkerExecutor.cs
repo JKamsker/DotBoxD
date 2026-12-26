@@ -53,6 +53,7 @@ internal sealed class SandboxWorkerExecutor(ConfiguredSandboxWorker? worker) : I
         });
         using var timeout = CreateWorkerTimeoutSource(cancellationToken, plan.Budget.EffectiveWallTime,
             options.CapabilitySession?.RevocationToken ?? default);
+        var dispatchedAt = plan.Policy.BindingGrantClock;
         Task<SandboxExecutionResult>? pending = null;
         try
         {
@@ -74,7 +75,7 @@ internal sealed class SandboxWorkerExecutor(ConfiguredSandboxWorker? worker) : I
                     WorkerCancellationOrTimeoutError(cancellationToken));
             }
 
-            return ValidateResult(plan, entrypoint, options, result, timeout.Token, cancellationToken);
+            return ValidateResult(plan, entrypoint, options, result, dispatchedAt, timeout.Token, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -114,10 +115,17 @@ internal sealed class SandboxWorkerExecutor(ConfiguredSandboxWorker? worker) : I
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        DateTimeOffset dispatchedAt,
         CancellationToken timeoutToken,
         CancellationToken callerToken)
     {
-        var resultIsValid = SandboxWorkerResultValidator.Validate(plan, entrypoint, options, result, out var error);
+        var resultIsValid = SandboxWorkerResultValidator.Validate(
+            plan,
+            entrypoint,
+            options,
+            result,
+            RunGrantWindow.Since(dispatchedAt, plan.Policy),
+            out var error);
         if (timeoutToken.IsCancellationRequested)
         {
             return Execution.SandboxHost.WorkerIsolationFailedResult(

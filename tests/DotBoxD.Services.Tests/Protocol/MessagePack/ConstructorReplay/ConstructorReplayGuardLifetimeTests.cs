@@ -106,8 +106,14 @@ public sealed class ConstructorReplayGuardLifetimeTests
     private static void SerializeTyped<T>(MessagePackRpcSerializer serializer, object value, int iterations)
     {
         var writer = new ArrayBufferWriter<byte>();
+        serializer.Serialize(writer, (T)value);
+        writer.Clear();
+        var guard = value is CollectibleReplayPayload.Value ? ConstructorReplayTestSupport.GetGuard(value.GetType()) : null;
         for (var i = 0; i < iterations; i++)
         {
+            // The explicit formatter owns construction, so drive the inferred guard directly.
+            guard?.TrySerializeInferred(
+                writer, (T)value, serializer.Options, ConstructorReplayDecision.Unresolved, dispatchesToRuntimeType: false);
             serializer.Serialize(writer, (T)value);
             Assert.Equal(1, writer.WrittenCount);
             Assert.Equal(MessagePackCode.Nil, writer.WrittenSpan[0]);

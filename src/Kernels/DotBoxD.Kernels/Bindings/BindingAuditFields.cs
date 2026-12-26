@@ -25,6 +25,29 @@ public static class BindingAuditFields
         long? bytesWritten = null)
         => CreateMap(resourceKind, startedAt, deterministic, bytesRead, bytesWritten, moduleHash: null, policyHash: null);
 
+    /// <summary>The fields of one sent plugin message: the standard binding fields plus <c>messageLength</c>.</summary>
+    internal static IReadOnlyDictionary<string, string> CreateForPluginMessage(
+        DateTimeOffset startedAt,
+        string moduleHash,
+        string policyHash,
+        bool deterministic,
+        int messageLength)
+    {
+        ArgumentNullException.ThrowIfNull(moduleHash);
+        ArgumentNullException.ThrowIfNull(policyHash);
+        ArgumentOutOfRangeException.ThrowIfNegative(messageLength);
+
+        return CreateMap(
+            "plugin-message",
+            startedAt,
+            deterministic,
+            bytesRead: null,
+            bytesWritten: null,
+            moduleHash,
+            policyHash,
+            messageLength);
+    }
+
     // One immutable object per audit event instead of a dictionary that SandboxAuditEvent would copy again.
     private static BindingAuditFieldMap CreateMap(
         string resourceKind,
@@ -33,14 +56,15 @@ public static class BindingAuditFields
         long? bytesRead,
         long? bytesWritten,
         string? moduleHash,
-        string? policyHash)
+        string? policyHash,
+        int? messageLength = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceKind);
         RequireNonNegativeBytes(bytesRead, "bytesRead");
         RequireNonNegativeBytes(bytesWritten, "bytesWritten");
         var durationMs = deterministic ? 0 : ElapsedMs(startedAt);
         return new BindingAuditFieldMap(
-            resourceKind, durationMs, deterministic, bytesRead, bytesWritten, moduleHash, policyHash);
+            resourceKind, durationMs, deterministic, bytesRead, bytesWritten, moduleHash, policyHash, messageLength);
     }
 
     private static void RequireNonNegativeBytes(long? bytes, string key)

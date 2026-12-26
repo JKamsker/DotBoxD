@@ -5,25 +5,25 @@ namespace DotBoxD.Queryable.Authoring;
 
 internal sealed class EventQueryDispatcherSnapshot<TEvent>
 {
-    public static readonly EventQueryDispatcherSnapshot<TEvent> Empty = new([], [], 0);
+    public static readonly EventQueryDispatcherSnapshot<TEvent> Empty = new(null, [], 0);
 
     private const string Separator = "\u0001";
     private const int MaxRetainedKeyCapacity = 1024;
 
-    private readonly EventQuerySubscriptionEntry<TEvent>[] _broad;
+    private readonly EventQueryEntryNode<TEvent>? _broad;
     private readonly EventQueryRoutingGroup<TEvent>[] _groups;
     private readonly long _nextOrder;
 
-    private EventQueryDispatcherSnapshot(EventQuerySubscriptionEntry<TEvent>[] broad, EventQueryRoutingGroup<TEvent>[] groups, long nextOrder)
+    private EventQueryDispatcherSnapshot(EventQueryEntryNode<TEvent>? broad, EventQueryRoutingGroup<TEvent>[] groups, long nextOrder)
     {
         _broad = broad;
         _groups = groups;
         _nextOrder = nextOrder;
     }
 
-    public bool IsEmpty => _broad.Length == 0 && _groups.Length == 0;
+    public bool IsEmpty => _broad is null && _groups.Length == 0;
 
-    public EventQuerySubscriptionEntry<TEvent>[] Broad => _broad;
+    public EventQueryEntryNode<TEvent>? Broad => _broad;
     public EventQueryRoutingGroup<TEvent>[] Groups => _groups;
     public EventQueryDispatcherSnapshot<TEvent> With(
         EventQuerySubscriptionEntry<TEvent> entry, ReadOnlySpan<EventQueryRoutingKey> keys)
@@ -31,26 +31,24 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         entry.RegistrationOrder = _nextOrder;
         if (keys.IsEmpty)
         {
-            return new([.. _broad, entry], _groups, _nextOrder + 1);
+            return new(EventQueryEntryNode<TEvent>.Append(_broad, entry), _groups, _nextOrder + 1);
         }
 
         var (paths, key) = Route(keys);
         var index = FindGroupIndex(paths);
         if (index < 0)
         {
-            return new(_broad, [.. _groups, new EventQueryRoutingGroup<TEvent>(paths).With(key, entry)], _nextOrder + 1);
+            return new(_broad, [.. _groups, EventQueryRoutingGroup<TEvent>.Create(paths, key, entry)], _nextOrder + 1);
         }
 
-        var groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
-        groups[index] = groups[index].With(key, entry);
-        return new(_broad, groups, _nextOrder + 1);
+        return new(_broad, EventQueryArrays.Replace(_groups, index, _groups[index].With(key, entry)), _nextOrder + 1);
     }
 
     public EventQueryDispatcherSnapshot<TEvent> Without(EventQuerySubscriptionEntry<TEvent> entry)
     {
         if (entry.RegisteredRoute is not { } route)
         {
-            return new(RemoveAt(_broad, Array.IndexOf(_broad, entry)), _groups, _nextOrder);
+            return new(EventQueryEntryNode<TEvent>.Remove(_broad!, entry), _groups, _nextOrder);
         }
 
         var index = FindGroupIndex(route.Paths);
@@ -58,12 +56,11 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         EventQueryRoutingGroup<TEvent>[] groups;
         if (updated is null)
         {
-            groups = RemoveAt(_groups, index);
+            groups = EventQueryArrays.RemoveAt(_groups, index);
         }
         else
         {
-            groups = (EventQueryRoutingGroup<TEvent>[])_groups.Clone();
-            groups[index] = updated;
+            groups = EventQueryArrays.Replace(_groups, index, updated);
             if (updated.FirstRegistrationOrder != _groups[index].FirstRegistrationOrder)
             {
                 Array.Sort(groups, static (left, right) => left.FirstRegistrationOrder.CompareTo(right.FirstRegistrationOrder));
@@ -85,19 +82,6 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         }
 
         return -1;
-    }
-
-    private static T[] RemoveAt<T>(T[] source, int index)
-    {
-        if (source.Length == 1)
-        {
-            return [];
-        }
-
-        var result = new T[source.Length - 1];
-        Array.Copy(source, result, index);
-        Array.Copy(source, index + 1, result, index, result.Length - index);
-        return result;
     }
 
     private static (EventQueryRoutingPath[] Paths, string Key) Route(ReadOnlySpan<EventQueryRoutingKey> keys)
@@ -124,7 +108,7 @@ internal sealed class EventQueryDispatcherSnapshot<TEvent>
         TEvent e,
         MemberValueReader reader,
         CancellationToken cancellationToken,
-        out List<EventQuerySubscriptionEntry<TEvent>> bucket)
+        out EventQueryEntryNode<TEvent> bucket)
     {
         var reuseThreadBuilder = !_eventKeyBuilderInUse;
         var builder = reuseThreadBuilder ? _eventKeyBuilder ??= new StringBuilder() : new StringBuilder();

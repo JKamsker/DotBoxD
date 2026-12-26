@@ -120,8 +120,9 @@ for the hook chains (the §3.3 return-type resolution works across the boundary)
 graft fires on `IMonster` with the correct capability set. No cross-assembly blocker in the normal case.
 (P2.5's whole-compilation scan remains the known weak spot for the *multi-server* / fallback case - §3.3.)
 
-**SDK packaging** - flowing `InterceptorsNamespaces` so a single `PackageReference` enables interception is
-tracked separately in [#89](https://github.com/JKamsker/DotBoxD/issues/89).
+**SDK packaging** - the `DotBoxD` and `DotBoxD.Plugins.Analyzer` packages both flow `InterceptorsNamespaces`
+through `buildTransitive` targets, so a single `PackageReference` enables interception
+([#89](https://github.com/JKamsker/DotBoxD/issues/89)).
 
 ---
 

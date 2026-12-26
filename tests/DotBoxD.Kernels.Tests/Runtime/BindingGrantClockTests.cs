@@ -75,11 +75,10 @@ public sealed class BindingGrantClockTests
         Assert.False(result.Succeeded);
         Assert.Equal(mode, result.ActualMode);
 
-        // The interpreter's post-run audit validation also rejects the first call's evidence (its grant has expired
-        // by then) and reports a host failure; either way the run fails closed.
+        Assert.Equal(SandboxErrorCode.PermissionDenied, result.Error?.Code);
         Assert.Equal(
-            mode == ExecutionMode.Compiled ? SandboxErrorCode.PermissionDenied : SandboxErrorCode.HostFailure,
-            result.Error?.Code);
+            [true, false],
+            result.AuditEvents.Where(e => e.BindingId == "test.clock.read").Select(e => e.Success));
     }
 
     private static TimeSpan Max(TimeSpan left, TimeSpan right) => left > right ? left : right;

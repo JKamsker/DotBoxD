@@ -130,6 +130,15 @@ public static Task<PluginConnectionHost<GamePluginControlService>> StartAsync(
 
 Two `[RpcService]` implementations are provided per connection (the control plane and the world surface), and the reverse `IPluginEventCallback` proxy is fetched from the peer.
 
+:::caution[This plugin is trusted with the whole world]
+`peer.ProvideGameWorldAccess(...)` lets the connected plugin call every world method directly, including `KillAsync`.
+`[HostBinding]` capabilities and `ServerPolicy` gate the *kernels* a plugin installs, not these RPC calls. The
+sample can afford that because it launches its own plugin over a same-user pipe. For a plugin you do not trust,
+provide only narrow services that check each call, and install its kernels under a fixed policy that you choose:
+`ServerPolicy.ForKernel` grants every world capability a kernel asks for, including killing monsters. Before moving this host to TCP, read
+[transport security](/security/transport/): whoever connects first gets the plugin session.
+:::
+
 The control-plane implementation is [`Ipc/GamePluginControlService.cs`](https://github.com/JKamsker/DotBoxD/blob/main/samples/GameServer/Examples.GameServer.Server/Ipc/GamePluginControlService.cs). It never sees kernel *source* - the plugin ships opaque verified IR as `packageJson`, and the service installs and wires it through its owning `PluginSession`:
 
 ```csharp

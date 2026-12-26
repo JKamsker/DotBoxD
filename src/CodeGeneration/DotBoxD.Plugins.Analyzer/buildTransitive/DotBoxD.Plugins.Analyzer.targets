@@ -1,0 +1,9 @@
+<Project>
+  <!-- Targets rather than props: this is evaluated after the consumer's project body, so a project that
+       assigns InterceptorsNamespaces without appending to it still gets the generated namespace. The
+       condition avoids a duplicate when the project already added it. -->
+  <PropertyGroup>
+    <DotBoxDGeneratedInterceptorsNamespace Condition="'$(DotBoxDGeneratedInterceptorsNamespace)' == ''">DotBoxD.Plugins.Generated</DotBoxDGeneratedInterceptorsNamespace>
+    <InterceptorsNamespaces Condition="!$([System.String]::Copy(';$(InterceptorsNamespaces);').Contains(';$(DotBoxDGeneratedInterceptorsNamespace);'))">$(InterceptorsNamespaces);$(DotBoxDGeneratedInterceptorsNamespace)</InterceptorsNamespaces>
+  </PropertyGroup>
+</Project>

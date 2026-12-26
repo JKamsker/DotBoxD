@@ -68,8 +68,10 @@ The `tests/DotBoxD.Architecture.Tests` project additionally enforces layer depen
 conventions, and that the analyzer configuration is not silently weakened; it runs as part of the
 test matrix.
 
-**Package validation** - after build/test and gates pass, CI packs every product package, runs
+**Package validation** - after build/test and gates pass, CI packs every product package, compares it
+with the pinned published version, checks dependency licenses, generates the SBOM, runs
 `check-package-metadata.ps1`, runs the package consumer smoke test, and uploads the package artifact.
+[Release integrity](docs/release-integrity.md) explains these gates and how to approve an intended break.
 When that run is a push to `main` in `JKamsker/DotBoxD`, `release.yml` then publishes its
 `0.1.0-ci.<run>` prerelease packages to NuGet.org through trusted publishing (no stored API key).
 
@@ -80,7 +82,7 @@ Additional workflows: **CodeQL** (`codeql.yml`, C# static analysis on push/PR + 
 `run-mutation-tests`), and **benchmarks** (`benchmarks.yml`, scheduled and on PRs labeled
 `benchmark`). Mutation testing commands and the first measured baselines are documented in
 [`.config/stryker/README.md`](.config/stryker/README.md). The **release**
-workflow reuses the full `ci` workflow before packing, attesting provenance, and publishing.
+workflow reuses the full `ci` workflow before packing, attesting provenance and the SBOM, and publishing.
 
 If you change a public API on purpose, update the baseline with
 `./eng/scripts/check-api-compat-baseline.ps1 -Update` and review the diff.

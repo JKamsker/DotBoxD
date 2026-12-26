@@ -8,6 +8,8 @@ public sealed partial class SandboxHost
 {
     private ConcurrentDictionary<string, RevokedCapability>? _revokedCapabilities;
 
+    internal Kernels.Bindings.BindingRegistry Bindings => _bindings;
+
     public void RevokeCapability(string capabilityId, string reason = "")
     {
         ThrowIfDisposed();

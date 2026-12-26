@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using DotBoxD.Codecs.MessagePack;
 using MessagePack;
-using MessagePack.Formatters;
+using MessagePack.Resolvers;
 
 namespace DotBoxD.AotSmoke;
 
@@ -12,9 +12,9 @@ public static class AotConstructorReplaySmoke
     // reflection path because dynamic code compilation is unavailable there.
     private const int ReplayCount = 8193;
 
-    // A generated/static formatter does not itself promise reflection metadata. Root this smoke's
-    // public replay shape explicitly so NativeAOT exercises the reflective validator rather than
-    // trimming the constructor/properties and bypassing the guard as an unsupported shape.
+    // The source-generated formatters infer the constructor, so replay applies to them. They do
+    // not themselves promise reflection metadata. Root this smoke's public replay shape explicitly so
+    // NativeAOT exercises the reflective validator rather than trimming the constructor/properties.
     [DynamicDependency(
         DynamicallyAccessedMemberTypes.PublicConstructors |
         DynamicallyAccessedMemberTypes.PublicProperties,
@@ -25,13 +25,16 @@ public static class AotConstructorReplaySmoke
         typeof(ReplayDerivedDto))]
     public static bool Run()
     {
-        var serializer = MessagePackRpcSerializer.CreateWithResolver(ReplayResolver.Instance);
+        var serializer = MessagePackRpcSerializer.CreateWithResolver(
+            CompositeResolver.Create(GeneratedMessagePackResolver.Instance, BuiltinResolver.Instance));
         var value = new ReplayDerivedDto(42, changesValue: false);
         ReplayBaseDto asBase = value;
         var writer = new ArrayBufferWriter<byte>();
         for (var i = 0; i < ReplayCount; i++)
         {
             serializer.Serialize(writer, asBase);
+            writer.Clear();
+            serializer.Serialize(writer, value);
             writer.Clear();
         }
 
@@ -44,14 +47,37 @@ public static class AotConstructorReplaySmoke
             serializer,
             writer,
             new ReplayDerivedDto(42, changesValue: true),
-            initialBytes);
-        return exactRoundTrip.Id == value.Id && changingValueFailed;
+            initialBytes) &&
+            FailsWithoutWriting(serializer, writer, new ReplayCollectionDto([]), initialBytes);
+        return exactRoundTrip.Id == value.Id && changingValueFailed && RunFormatterReplay(serializer);
     }
 
-    private static bool FailsWithoutWriting(
+    // A collection needs the formatter round trip, and a union asks for the formatter of the runtime type.
+    // Neither may depend on code that only a JIT can create, however often the value is sent.
+    [DynamicDependency(
+        DynamicallyAccessedMemberTypes.PublicConstructors |
+        DynamicallyAccessedMemberTypes.PublicProperties,
+        typeof(ReplayCollectionDto))]
+    private static bool RunFormatterReplay(MessagePackRpcSerializer serializer)
+    {
+        var value = new ReplayCollectionDto([1, 2, 3]);
+        IReplayContract asUnion = value;
+        var writer = new ArrayBufferWriter<byte>();
+        for (var i = 0; i < ReplayCount; i++)
+        {
+            writer.Clear();
+            serializer.Serialize(writer, value);
+            writer.Clear();
+            serializer.Serialize(writer, asUnion);
+        }
+
+        return serializer.Deserialize<IReplayContract>(writer.WrittenMemory) is ReplayCollectionDto { Values.Length: 3 };
+    }
+
+    private static bool FailsWithoutWriting<T>(
         MessagePackRpcSerializer serializer,
         ArrayBufferWriter<byte> writer,
-        ReplayDerivedDto value,
+        T value,
         byte[] initialBytes)
     {
         try
@@ -61,11 +87,12 @@ public static class AotConstructorReplaySmoke
         }
         catch (MessagePackSerializationException exception)
         {
-            return exception.Message.Contains(nameof(ReplayDerivedDto), StringComparison.Ordinal) &&
+            return exception.Message.Contains(typeof(T).Name, StringComparison.Ordinal) &&
                 writer.WrittenSpan.SequenceEqual(initialBytes);
         }
     }
 
+    [MessagePackObject]
     public class ReplayBaseDto
     {
         public ReplayBaseDto(int id, bool changesValue)
@@ -74,11 +101,14 @@ public static class AotConstructorReplaySmoke
             ChangesValue = changesValue;
         }
 
+        [Key(0)]
         public int Id { get; }
 
+        [Key(1)]
         public bool ChangesValue { get; }
     }
 
+    [MessagePackObject]
     public sealed class ReplayDerivedDto : ReplayBaseDto
     {
         public ReplayDerivedDto(int id, bool changesValue)
@@ -87,63 +117,14 @@ public static class AotConstructorReplaySmoke
         }
     }
 
-    private sealed class ReplayResolver : IFormatterResolver
+    [Union(0, typeof(ReplayCollectionDto))]
+    public interface IReplayContract;
+
+    [MessagePackObject]
+    public sealed class ReplayCollectionDto(int[] values) : IReplayContract
     {
-        public static readonly ReplayResolver Instance = new();
-
-        public IMessagePackFormatter<T>? GetFormatter<T>() =>
-            typeof(T) == typeof(ReplayBaseDto)
-                ? (IMessagePackFormatter<T>)(object)ReplayBaseFormatter.Instance
-                : typeof(T) == typeof(ReplayDerivedDto)
-                    ? (IMessagePackFormatter<T>)(object)ReplayDerivedFormatter.Instance
-                    : null;
-    }
-
-    private sealed class ReplayBaseFormatter : IMessagePackFormatter<ReplayBaseDto>
-    {
-        public static readonly ReplayBaseFormatter Instance = new();
-
-        public void Serialize(
-            ref MessagePackWriter writer,
-            ReplayBaseDto value,
-            MessagePackSerializerOptions options)
-        {
-            writer.WriteArrayHeader(2);
-            writer.WriteInt32(value.Id);
-            writer.Write(value.ChangesValue);
-        }
-
-        public ReplayBaseDto Deserialize(
-            ref MessagePackReader reader,
-            MessagePackSerializerOptions options) =>
-            Read(ref reader, static (id, changesValue) => new ReplayBaseDto(id, changesValue));
-    }
-
-    private sealed class ReplayDerivedFormatter : IMessagePackFormatter<ReplayDerivedDto>
-    {
-        public static readonly ReplayDerivedFormatter Instance = new();
-
-        public void Serialize(
-            ref MessagePackWriter writer,
-            ReplayDerivedDto value,
-            MessagePackSerializerOptions options) =>
-            ReplayBaseFormatter.Instance.Serialize(ref writer, value, options);
-
-        public ReplayDerivedDto Deserialize(
-            ref MessagePackReader reader,
-            MessagePackSerializerOptions options) =>
-            Read(ref reader, static (id, changesValue) => new ReplayDerivedDto(id, changesValue));
-    }
-
-    private static T Read<T>(
-        ref MessagePackReader reader,
-        Func<int, bool, T> create)
-    {
-        if (reader.ReadArrayHeader() != 2)
-        {
-            throw new MessagePackSerializationException("Invalid constructor replay DTO payload.");
-        }
-
-        return create(reader.ReadInt32(), reader.ReadBoolean());
+        [Key(0)]
+        // An empty array never settles, so sending one has to fail.
+        public int[] Values { get; } = values.Length < 3 ? [.. values, 0] : values;
     }
 }

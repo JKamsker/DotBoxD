@@ -2,82 +2,54 @@ using System.Text;
 
 namespace DotBoxD.Queryable.Authoring;
 
+/// <summary>Subscriptions whose equality predicates cover the same members, indexed by their expected values.</summary>
 internal sealed class EventQueryRoutingGroup<TEvent>
 {
-    private readonly Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>> _byValue;
+    private readonly EventQueryBucketNode<TEvent> _byValue;
 
-    public EventQueryRoutingGroup(EventQueryRoutingPath[] paths)
-        : this(paths, new(StringComparer.Ordinal), long.MaxValue)
-    {
-    }
-
-    private EventQueryRoutingGroup(EventQueryRoutingPath[] paths,
-        Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>> byValue, long firstRegistrationOrder)
+    private EventQueryRoutingGroup(EventQueryRoutingPath[] paths, EventQueryBucketNode<TEvent> byValue)
     {
         Paths = paths;
         _byValue = byValue;
-        FirstRegistrationOrder = firstRegistrationOrder;
     }
 
     public EventQueryRoutingPath[] Paths { get; }
-    public long FirstRegistrationOrder { get; }
+    public long FirstRegistrationOrder => _byValue.FirstRegistrationOrder;
 
+    public static EventQueryRoutingGroup<TEvent> Create(
+        EventQueryRoutingPath[] paths, string compositeKey, EventQuerySubscriptionEntry<TEvent> entry)
+        => With(paths, null, compositeKey, entry);
+
+    // Published groups are never mutated. The index shares all but a few nodes with the older snapshot.
     public EventQueryRoutingGroup<TEvent> With(string compositeKey, EventQuerySubscriptionEntry<TEvent> entry)
-    {
-        // Published groups and buckets are never mutated. Copy only the affected group
-        // and bucket, sharing the remaining buckets with readers of the older snapshot.
-        var byValue = new Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>>(_byValue, StringComparer.Ordinal);
-        var lookup = _byValue.GetAlternateLookup<ReadOnlySpan<char>>();
-        var bucket = lookup.TryGetValue(compositeKey, out var existingKey, out var previous)
-            ? new List<EventQuerySubscriptionEntry<TEvent>>(previous.Count + 1)
-            : [];
-        if (previous is not null)
-        {
-            bucket.AddRange(previous);
-        }
-
-        entry.BindRoute(Paths, existingKey ?? compositeKey);
-        bucket.Add(entry);
-        byValue[compositeKey] = bucket;
-        return new EventQueryRoutingGroup<TEvent>(Paths, byValue, Math.Min(FirstRegistrationOrder, entry.RegistrationOrder));
-    }
+        => With(Paths, _byValue, compositeKey, entry);
 
     public EventQueryRoutingGroup<TEvent>? Without(string compositeKey, EventQuerySubscriptionEntry<TEvent> entry)
-    {
-        var previous = _byValue[compositeKey];
-        if (previous.Count == 1 && _byValue.Count == 1)
-        {
-            return null;
-        }
+        => EventQueryBucketNode<TEvent>.Remove(_byValue, compositeKey, entry) is { } byValue
+            ? new(Paths, byValue)
+            : null;
 
-        var byValue = new Dictionary<string, List<EventQuerySubscriptionEntry<TEvent>>>(_byValue, StringComparer.Ordinal);
-        if (previous.Count == 1)
-        {
-            byValue.Remove(compositeKey);
-        }
-        else
-        {
-            var bucket = new List<EventQuerySubscriptionEntry<TEvent>>(previous);
-            bucket.Remove(entry);
-            byValue[compositeKey] = bucket;
-        }
-
-        var firstOrder = entry.RegistrationOrder == FirstRegistrationOrder
-            ? byValue.Values.Min(entries => entries[0].RegistrationOrder)
-            : FirstRegistrationOrder;
-        return new EventQueryRoutingGroup<TEvent>(Paths, byValue, firstOrder);
-    }
-
-    public bool TryGet(StringBuilder compositeKey, out List<EventQuerySubscriptionEntry<TEvent>> bucket)
+    public bool TryGet(StringBuilder compositeKey, out EventQueryEntryNode<TEvent> bucket)
     {
         // A warmed builder normally has a single chunk. Borrow its span only for
         // this synchronous lookup, before the dispatcher's finally clears it.
         var chunks = compositeKey.GetChunks();
-        if (chunks.MoveNext() && chunks.Current.Length == compositeKey.Length)
-        {
-            return _byValue.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(chunks.Current.Span, out bucket!);
-        }
+        var leaf = chunks.MoveNext() && chunks.Current.Length == compositeKey.Length
+            ? _byValue.Find(chunks.Current.Span)
+            : _byValue.Find(compositeKey.ToString());
+        bucket = leaf?.Bucket!;
+        return leaf is not null;
+    }
 
-        return _byValue.TryGetValue(compositeKey.ToString(), out bucket!);
+    private static EventQueryRoutingGroup<TEvent> With(
+        EventQueryRoutingPath[] paths,
+        EventQueryBucketNode<TEvent>? byValue,
+        string compositeKey,
+        EventQuerySubscriptionEntry<TEvent> entry)
+    {
+        // Share one key string between all subscriptions of a bucket.
+        var key = byValue?.Find(compositeKey)?.Key ?? compositeKey;
+        entry.BindRoute(paths, key);
+        return new(paths, EventQueryBucketNode<TEvent>.Add(byValue, key, entry));
     }
 }

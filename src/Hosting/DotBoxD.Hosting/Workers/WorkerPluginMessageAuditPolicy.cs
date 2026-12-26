@@ -10,11 +10,12 @@ internal static class WorkerPluginMessageAuditPolicy
     private const string SendBindingId = "host.message.send";
     private const string CapabilityId = "host.message.write";
     private const string TargetPrefix = "target:";
+    private const string RedactionMarker = "[redacted]";
 
     public static bool Matches(
         ExecutionPlan plan,
         SandboxAuditEvent auditEvent,
-        DateTimeOffset grantClock,
+        RunGrantWindow grantWindow,
         bool allowInProcessEvidence = false)
     {
         if (auditEvent.Kind != PluginMessageKind)
@@ -23,12 +24,20 @@ internal static class WorkerPluginMessageAuditPolicy
         }
 
         if (!string.Equals(auditEvent.BindingId, SendBindingId, StringComparison.Ordinal) ||
-            !string.Equals(auditEvent.CapabilityId, CapabilityId, StringComparison.Ordinal) ||
-            !plan.Policy.TryGetGrant(CapabilityId, grantClock, out var grant))
+            !string.Equals(auditEvent.CapabilityId, CapabilityId, StringComparison.Ordinal))
         {
             return false;
         }
 
+        return grantWindow.AnyGrantMatches(
+            plan.Policy,
+            CapabilityId,
+            (auditEvent, allowInProcessEvidence),
+            static (grant, state) => GrantMatches(grant, state.auditEvent, state.allowInProcessEvidence));
+    }
+
+    private static bool GrantMatches(CapabilityGrant grant, SandboxAuditEvent auditEvent, bool allowInProcessEvidence)
+    {
         // In-process message dispatch already authorized the real target before audit redaction.
         // Worker evidence must retain a policy-checkable opaque target because the host did not dispatch it.
         var targetMatches = (allowInProcessEvidence && auditEvent.ResourceId == "target:[redacted]") ||
@@ -111,7 +120,21 @@ internal static class WorkerPluginMessageAuditPolicy
 
     private static bool MessageLengthEvidenceMatches(SandboxAuditEvent auditEvent, int messageLength)
         => auditEvent.Message is { } message &&
-           message.Length <= messageLength;
+           message.Length - MaxRedactionGrowth(message) <= messageLength;
+
+    // The length is recorded before redaction, which can replace a single character with the marker.
+    private static long MaxRedactionGrowth(string message)
+    {
+        var markers = 0L;
+        for (var index = message.IndexOf(RedactionMarker, StringComparison.Ordinal);
+             index >= 0;
+             index = message.IndexOf(RedactionMarker, index + RedactionMarker.Length, StringComparison.Ordinal))
+        {
+            markers++;
+        }
+
+        return markers * (RedactionMarker.Length - 1);
+    }
 
     private static IReadOnlySet<string>? ReadCsv(CapabilityGrant grant, string key)
         => grant.Parameters.TryGetValue(key, out var value)

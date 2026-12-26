@@ -166,7 +166,7 @@ internal sealed class BindingAuditInvocationSink : BindingAuditInvocationFlowNod
         => _failureEvidence |= FailureCodeBit(errorCode);
 
     internal SandboxAuditEvent CreateRequiredFailureAudit(SandboxErrorCode errorCode)
-        => _context.CreateRequiredBindingFailureAudit(_descriptor, errorCode);
+        => _context.CreateRequiredBindingFailureAudit(_descriptor, errorCode, afterSuccessAudit: _hasSuccessEvidence);
 
     internal void SealUnderLock() => _sealed = true;
 

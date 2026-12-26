@@ -87,8 +87,8 @@ Any peer that can reach the listening port gets cleartext access to every servic
 That is why `new TcpServerTransport(port)` binds to `IPAddress.Loopback` only. To accept connections
 from other machines, opt in explicitly with an address - for example
 `new TcpServerTransport(IPAddress.Any, 5050)` - and only do so when your application authenticates
-peers itself and the traffic runs over a trusted network or a TLS tunnel (VPN, SSH tunnel, TLS-terminating
-proxy). For same-machine IPC, prefer the [named-pipe transport](/channels/named-pipe-transport/).
+peers itself and the traffic is encrypted. The [transport security](/security/transport/) page has a tested
+mutual-TLS setup. For same-machine IPC, prefer the [named-pipe transport](/channels/named-pipe-transport/).
 :::
 
 ## 3. Create the Client
@@ -231,7 +231,8 @@ GeneratedServiceRegistry.RegisterGeneratedServices(new[] { typeof(IMyService).As
 ## Next Steps
 
 - [Unity Integration Guide](/channels/unity-integration/) - Full Unity setup
-- [WebSocket Transport Guide](/channels/websocket-setup/) - WebSocket setup for browsers and WebGL
+- [Transport security](/security/transport/) - Mutual TLS for connections that leave the machine
+- [WebSocket](/channels/websocket-setup/) - RPC over a WebSocket
 - [Generated Service Registry](https://github.com/JKamsker/DotBoxD/blob/main/docs/channels/generated-service-registry.md) - Factory and registry usage
 - [Named Pipe Transport](/channels/named-pipe-transport/) - Local IPC setup
 - [Samples](/examples/) - Working examples

@@ -41,6 +41,13 @@ public sealed class Fix_API_0023_Tests
     }
 
     [Fact]
+    public void Smoke_relies_on_the_packages_to_enable_interception()
+    {
+        // Setting the property in a consumer project would hide a package that stopped flowing it (issue #89).
+        Assert.DoesNotContain("<InterceptorsNamespaces>", SmokeScript(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Smoke_defines_a_game_plugin_kernel_implementing_the_event_kernel_interface()
     {
         var script = SmokeScript();

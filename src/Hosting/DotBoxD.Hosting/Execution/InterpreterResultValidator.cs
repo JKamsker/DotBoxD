@@ -1,3 +1,4 @@
+using DotBoxD.Hosting.Worker;
 using DotBoxD.Kernels.Bindings;
 using DotBoxD.Kernels.Model;
 using DotBoxD.Kernels.Sandbox;
@@ -15,12 +16,18 @@ internal static class InterpreterResultValidator
         string entrypoint,
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
+        RunGrantWindow grantWindow,
         out SandboxExecutionResult validatedResult)
     {
         validatedResult = null!;
         if (!InterpreterEnvelopeMatches(result))
         {
             return false;
+        }
+
+        if (result.Error is { } error)
+        {
+            result = result with { Error = WorkerEnvelopeValidators.WithSafeText(error) };
         }
 
         var validationCandidate = WithValidationSummaryWhenSuppressed(
@@ -33,6 +40,7 @@ internal static class InterpreterResultValidator
                 entrypoint,
                 options,
                 validationCandidate,
+                grantWindow,
                 out var workerValidationResult,
                 out var sanitizedAuditEvents) ||
             !SandboxWorkerResultValidator.ValidateInterpreterEnvelope(
@@ -40,6 +48,7 @@ internal static class InterpreterResultValidator
                 entrypoint,
                 options,
                 workerValidationResult,
+                grantWindow,
                 out _) ||
             !SandboxWorkerDeterministicBindingValidator.Matches(
                 plan,

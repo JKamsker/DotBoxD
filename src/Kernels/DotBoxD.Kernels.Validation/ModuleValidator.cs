@@ -20,31 +20,36 @@ public sealed class ModuleValidator
             module,
             bindings,
             policy?.DeclaredOpaqueIdTypes ?? NoDeclaredOpaqueIdTypes,
-            policy);
+            policy,
+            CancellationToken.None);
+
+    internal ModuleValidationResult ValidateForPreparation(
+        SandboxModule module,
+        IBindingCatalog bindings,
+        SandboxPolicy policy,
+        CancellationToken cancellationToken)
+        => ValidateCore(module, bindings, policy.DeclaredOpaqueIdTypes, policy, cancellationToken);
 
     internal ModuleValidationResult ValidateForCapabilityDiscovery(
         SandboxModule module,
         IBindingCatalog bindings,
-        IReadOnlySet<string> declaredOpaqueIdTypes)
-        => ValidateCore(module, bindings, declaredOpaqueIdTypes, policy: null);
+        IReadOnlySet<string> declaredOpaqueIdTypes,
+        CancellationToken cancellationToken)
+        => ValidateCore(module, bindings, declaredOpaqueIdTypes, policy: null, cancellationToken);
 
     private static ModuleValidationResult ValidateCore(
         SandboxModule module,
         IBindingCatalog bindings,
         IReadOnlySet<string> declaredOpaqueIdTypes,
-        SandboxPolicy? policy)
+        SandboxPolicy? policy,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(bindings);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var diagnostics = new List<SandboxDiagnostic>();
-        StructuralValidator.Validate(module, diagnostics, declaredOpaqueIdTypes);
-        if (diagnostics.Count == 0)
-        {
-            CallDepthValidator.Validate(module, diagnostics);
-        }
-
-        CatalogBindingSignatureValidator.ValidateCatalog(bindings, diagnostics);
+        ModuleBudgetValidator.Validate(module, diagnostics, cancellationToken);
         if (diagnostics.Count > 0)
         {
             return ModuleValidationResult.Failure(diagnostics);
@@ -56,18 +61,33 @@ public sealed class ModuleValidator
         SandboxEffect requiredEffects;
         try
         {
-            bindingReferences = BindingReferenceCollector.CollectByFunction(module, bindings);
+            StructuralValidator.Validate(module, diagnostics, declaredOpaqueIdTypes, cancellationToken);
+            if (diagnostics.Count == 0)
+            {
+                CallDepthValidator.Validate(module, diagnostics, cancellationToken);
+            }
+
+            CatalogBindingSignatureValidator.ValidateCatalog(bindings, diagnostics);
+            if (diagnostics.Count > 0)
+            {
+                return ModuleValidationResult.Failure(diagnostics);
+            }
+
+            bindingReferences = BindingReferenceCollector.CollectByFunction(
+                module, bindings, BindingReferenceResolver.MaxPreparedReferences, cancellationToken);
             CatalogBindingSignatureValidator.ValidateReferenced(module, bindingReferences, bindings, diagnostics);
             if (diagnostics.Count > 0)
             {
                 return ModuleValidationResult.Failure(diagnostics);
             }
 
-            var analyzer = new FunctionAnalyzer(module, bindings, diagnostics, declaredOpaqueIdTypes);
+            var analyzer = new FunctionAnalyzer(module, bindings, diagnostics, declaredOpaqueIdTypes, cancellationToken);
             functions = analyzer.AnalyzeAll();
+            cancellationToken.ThrowIfCancellationRequested();
             requiredEffects = RequiredEffects(module, functions);
             requiredCapabilities = RequiredCapabilities(module, bindings, bindingReferences);
             PolicyResolver.Validate(module, bindings, policy, requiredEffects, requiredCapabilities, diagnostics);
+            cancellationToken.ThrowIfCancellationRequested();
         }
         catch (SandboxValidationException ex)
         {
@@ -76,8 +96,7 @@ public sealed class ModuleValidator
         }
         catch (InsufficientExecutionStackException)
         {
-            diagnostics.Add(new SandboxDiagnostic(
-                "E-IR-DEPTH", "the module's calls and expressions nest too deeply to validate"));
+            diagnostics.Add(TooDeep());
             return ModuleValidationResult.Failure(diagnostics);
         }
 
@@ -89,6 +108,9 @@ public sealed class ModuleValidator
             requiredCapabilities,
             bindingReferences);
     }
+
+    internal static SandboxDiagnostic TooDeep()
+        => new("E-IR-DEPTH", "the module's calls and expressions nest too deeply to validate");
 
     private static SandboxEffect RequiredEffects(
         SandboxModule module,

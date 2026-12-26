@@ -192,16 +192,14 @@ internal sealed class HostServiceMethodInvoker
         object? firstArgument,
         IAuditSink audit,
         DateTimeOffset startedAt)
-    {
-        var value = _marshalReturn is null ? SandboxValue.Unit : _marshalReturn(payload);
-        HostServiceBindingFactory.WriteAudit(
+        => HostServiceCallCompletion.Complete(
             context,
             audit,
             _scope.BindingId,
             _scope.RequiredCapability,
             _effects,
             startedAt,
-            firstArgument);
-        return value;
-    }
+            firstArgument,
+            payload,
+            _marshalReturn);
 }

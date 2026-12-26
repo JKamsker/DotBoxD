@@ -83,4 +83,31 @@ public sealed partial class GeneratedRemoteHookChainFallbackTests
 
         Assert.Contains(diagnostics, d => d.Id == "DBXK111" && d.Severity == DiagnosticSeverity.Error);
     }
+
+    [Fact]
+    public void Same_compilation_generated_registry_declares_nested_event_capabilities()
+    {
+        var result = RunGenerator(GeneratedServerSource + """
+
+            namespace ChainSample.Plugin
+            {
+            public sealed record GuardedSighting(
+                string Zone,
+                global::DotBoxD.Kernels.Tests.PluginAnalyzer.Runtime.GuardedMonster Monster);
+
+            public static class GuardedProjectionUsage
+            {
+                public static void Configure(BetaPluginServer server, global::System.Action<GuardedSighting> observe)
+                    => server.Subscriptions.On<global::DotBoxD.Kernels.Tests.PluginAnalyzer.Runtime.GuardedNestedEvent>()
+                        .Select(e => new GuardedSighting(e.Zone, e.Monster))
+                        .RunLocal(sighting => observe(sighting));
+            }
+            }
+            """);
+
+        Assert.Contains(
+            "RequiredCapabilities = [\"event.read.health\", \"event.read.secret\"]",
+            string.Join("\n", GeneratedSources(result)),
+            StringComparison.Ordinal);
+    }
 }

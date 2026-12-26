@@ -18,7 +18,7 @@ internal static class PooledNoResponsePendingSend
         {
             // False when the deadline passed first; the pending then reports the timeout below.
             var deadline = owner.GetRequestDeadline();
-            _ = await owner.AwaitRequestWriteAsync(sendTask, pending, deadline).ConfigureAwait(false);
+            _ = await owner.AwaitRequestWriteAsync(sendTask, pending, deadline, callerToken).ConfigureAwait(false);
             callerCancellation = pending.RegisterCallerCancellation(callerToken);
             owner.StartPooledTimeoutIfNeeded(pending, deadline);
             try
@@ -64,7 +64,7 @@ internal static class PooledNoResponsePendingSend
         {
             // Releases the frame once the write ends; false when the deadline passed first.
             var deadline = owner.GetRequestDeadline();
-            _ = await owner.AwaitRequestWriteAsync(sendTask, pending, deadline, frame).ConfigureAwait(false);
+            _ = await owner.AwaitRequestWriteAsync(sendTask, pending, deadline, frame, callerToken).ConfigureAwait(false);
             callerCancellation = pending.RegisterCallerCancellation(callerToken);
             owner.StartPooledTimeoutIfNeeded(pending, deadline);
             try

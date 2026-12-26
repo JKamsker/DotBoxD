@@ -37,7 +37,7 @@ AOT path; Unity projects must keep an IL2CPP batch build in their own supported 
 - **Source Generators**: Compile-time proxy generation
 - **Shared Contracts**: Same C# interfaces on client and server
 - **MessagePack**: Fast binary serialization with Unity support
-- **Transport Agnostic**: TCP, WebSocket, or custom transports
+- **Transport Agnostic**: TCP and named pipes are shipped; anything else plugs in as your own `IRpcChannel`
 
 ### Architecture
 
@@ -360,7 +360,7 @@ var gameService = new GameService(gameState);
 // Game clients connect from other machines, so this binds every interface EXPLICITLY.
 // TcpServerTransport(Port) alone would listen on loopback (127.0.0.1) only. The TCP
 // transport has no authentication or encryption: authenticate players in your service
-// (ValidateToken above is only a placeholder) and run over a trusted network or a TLS tunnel.
+// (ValidateToken above is only a placeholder) and encrypt the connection, see "Exposing the TCP transport".
 await using var host = RpcHost
     .Listen(new TcpServerTransport(IPAddress.Any, Port), new MessagePackRpcSerializer())
     .ForEachPeer(peer => peer.ProvideGameService(gameService)); // Generated extension method
@@ -386,8 +386,9 @@ Console.WriteLine("Server stopped.");
 client on the same machine (for example while developing in the Unity editor). Binding to
 `IPAddress.Any` (or a specific interface) is an explicit opt-in: the TCP transport neither encrypts
 traffic nor authenticates peers, so every connected client can call every provided service. Before
-exposing it, authenticate players in your services and route the traffic over a trusted network or a
-TLS tunnel.
+exposing it, authenticate players in your services and encrypt the traffic. The client
+in the [mutual-TLS recipe](/security/transport/) needs .NET 9, so it does not run in Unity; use a TLS tunnel or proxy,
+or wrap a TLS stream that your Unity version supports in `StreamConnection`.
 :::
 
 ---
@@ -1250,31 +1251,9 @@ private void LogRpcCall(string method, object request = null)
 
 ### Custom Transport
 
-Implement your own transport for platforms like Steam or Epic:
-
-```csharp
-public class SteamTransport : ITransport
-{
-    private CSteamID _serverId;
-    private SteamConnection _connection;
-
-    public IRpcChannel Connection => _connection;
-    public bool IsConnected => _connection?.IsConnected ?? false;
-
-    public async Task ConnectAsync(CancellationToken ct = default)
-    {
-        // Implement Steam networking connection
-        var result = await SteamNetworking.ConnectP2P(_serverId);
-        _connection = new SteamConnection(result);
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        _connection?.Dispose();
-        return default;
-    }
-}
-```
+DotBoxD ships no transport for Steam, Epic or WebGL, and none is tested here. Implement the public `IRpcChannel`
+interface over your platform's networking API and pass it to `RpcPeer.Over`. Raw TCP does not work in a WebGL
+build. The [WebSocket page](/channels/websocket-setup/) lists what an adapter has to get right.
 
 ### Multiple Services
 

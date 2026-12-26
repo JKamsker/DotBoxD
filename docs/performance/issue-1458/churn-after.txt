@@ -1,0 +1,26 @@
+Subscription churn: registration/removal of N handles, three samples (one from 10,000), median [min, max], setup included; retained is from the last sample. bucket = one key, shared = one shape with distinct keys, many = 31 shapes.
+bucket/10 register=0.39 ms [0.36, 221.88] 64288 B remove=0.02 ms [0.01, 6.43] 3440 B retained=15272 B
+bucket/100 register=2.72 ms [2.58, 5.69] 654040 B remove=0.04 ms [0.04, 3.02] 54480 B retained=148040 B
+bucket/1000 register=28.12 ms [26.48, 28.87] 6674280 B remove=0.43 ms [0.37, 0.45] 670944 B retained=1474856 B
+bucket/10000 register=297.63 ms [297.63, 297.63] 68331144 B remove=6.22 ms [6.22, 6.22] 7927088 B retained=15303808 B
+bucket/50000 register=1203.38 ms [1203.38, 1203.38] 347478360 B remove=22.08 ms [22.08, 22.08] 46769760 B retained=76516760 B
+shared/10 register=0.18 ms [0.09, 1.85] 31304 B remove=0.01 ms [0.01, 0.73] 3008 B retained=13120 B
+shared/100 register=0.72 ms [0.68, 0.79] 338544 B remove=0.03 ms [0.03, 0.03] 57544 B retained=130520 B
+shared/1000 register=6.27 ms [5.86, 6.53] 3710128 B remove=0.40 ms [0.40, 0.45] 917888 B retained=1282784 B
+shared/10000 register=73.58 ms [73.58, 73.58] 41306800 B remove=7.53 ms [7.53, 7.53] 12617712 B retained=13596752 B
+shared/50000 register=539.93 ms [539.93, 539.93] 217817800 B remove=59.71 ms [59.71, 59.71] 74844336 B retained=67276896 B
+many/10 register=0.31 ms [0.22, 5.06] 55200 B remove=0.01 ms [0.00, 0.01] 1856 B retained=16448 B
+many/100 register=2.10 ms [2.02, 3.00] 789920 B remove=0.06 ms [0.06, 0.47] 43584 B retained=185544 B
+many/1000 register=20.27 ms [20.08, 21.41] 8241032 B remove=0.92 ms [0.86, 0.93] 635456 B retained=1836256 B
+many/10000 register=210.67 ms [210.67, 210.67] 87441992 B remove=13.57 ms [13.57, 13.57] 10240688 B retained=18991664 B
+many/50000 register=1897.88 ms [1897.88, 1897.88] 448587824 B remove=105.90 ms [105.90, 105.90] 60241304 B retained=94962720 B
+broad/10 register=1.37 ms [1.27, 14.69] 70656 B remove=0.01 ms [0.01, 0.01] 2216 B retained=11224 B
+broad/100 register=7.56 ms [7.31, 7.90] 695688 B remove=0.02 ms [0.02, 0.02] 41016 B retained=106040 B
+broad/1000 register=76.44 ms [76.33, 80.70] 7068728 B remove=0.20 ms [0.20, 0.20] 535080 B retained=1026424 B
+broad/10000 register=845.34 ms [845.34, 845.34] 72280240 B remove=3.78 ms [3.78, 3.78] 6567224 B retained=10895376 B
+broad/50000 register=5222.60 ms [5222.60, 5222.60] 366843432 B remove=19.12 ms [19.12, 19.12] 39969896 B retained=54508328 B
+mixed/10 register=1.15 ms [1.12, 1.82] 59104 B remove=0.01 ms [0.01, 0.01] 1792 B retained=13160 B
+mixed/100 register=6.01 ms [5.81, 7.44] 723296 B remove=0.04 ms [0.04, 0.05] 35208 B retained=144704 B
+mixed/1000 register=60.00 ms [59.46, 66.90] 7588528 B remove=0.57 ms [0.54, 0.73] 517040 B retained=1433920 B
+mixed/10000 register=579.00 ms [579.00, 579.00] 79166200 B remove=8.32 ms [8.32, 8.32] 7647416 B retained=14981432 B
+mixed/50000 register=3679.96 ms [3679.96, 3679.96] 404868176 B remove=62.64 ms [62.64, 62.64] 46446032 B retained=74659264 B

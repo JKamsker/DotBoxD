@@ -36,7 +36,9 @@ internal static class SandboxWorkerDeterministicBindingValidator
            } &&
            call.Name == SafeTimeBindingNames.NowUnixMillisId &&
            call.Arguments.Count == 0 &&
-           call.GenericType is null;
+           call.GenericType is null &&
+           // A module function with the binding's id takes precedence, so the call never reaches the binding.
+           !plan.FunctionLookup.ContainsKey(call.Name);
 
     private static bool TryGetSingleTimeNowUnixMillisAuditValue(
         SandboxExecutionResult result,

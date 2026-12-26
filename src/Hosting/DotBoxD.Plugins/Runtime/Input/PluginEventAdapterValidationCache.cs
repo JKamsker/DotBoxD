@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using DotBoxD.Kernels.Model;
+using DotBoxD.Plugins.Runtime.Hooks;
 
 namespace DotBoxD.Plugins.Runtime.Input;
 
@@ -24,7 +25,15 @@ internal sealed class PluginEventAdapterValidationCache
             return parameters;
         }
 
-        PluginEventCapabilityValidator.Validate<TEvent>(plan, entrypoints, parameters);
+        if (LocalCallbackProjection.PushesWholeEvent(manifest))
+        {
+            PluginEventCapabilityValidator.ValidateWholeEvent<TEvent>(plan, entrypoints, parameters);
+        }
+        else
+        {
+            PluginEventCapabilityValidator.Validate<TEvent>(plan, entrypoints, parameters);
+        }
+
         var shape = new PluginEventShape(eventName, parameters);
         KernelEntrypointValidator.Validate<TEvent>(manifest, plan, entrypoints, shape);
         var stamp = new PluginEventValidationStamp(typeof(TEvent), shape);

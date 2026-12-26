@@ -138,7 +138,41 @@ public static class CapabilityAuthorizer
         return CapabilityDecision.Denied(session, "capability, resource, or action is not granted");
     }
 
-    private static bool IdentityMatches(CapabilityPolicy policy, CapabilitySession session)
+    /// <summary>
+    /// Explains the decision <see cref="Authorize"/> makes for the same arguments: which check denied it and
+    /// what the policy grants instead. Pass <see langword="null"/> for both <paramref name="resource"/> and
+    /// <paramref name="action"/> to explain operation admission (<see cref="AllowsOperation"/>) only; a scoped
+    /// grant passes that and still denies an operation that needs <see cref="AllowsUnscopedOperation"/>.
+    /// The result describes the host's policy, so it is for the host's operator and is not an authorization
+    /// token. File and HTTP bindings match resources with their own rules; explain their admission only.
+    /// </summary>
+    public static CapabilityExplanation Explain(
+        CapabilityPolicy policy,
+        CapabilitySession? session,
+        string capabilityId,
+        string? resource,
+        string? action,
+        DateTimeOffset now)
+    {
+        if (policy is null)
+        {
+            throw new ArgumentNullException(nameof(policy));
+        }
+
+        if (capabilityId is null)
+        {
+            throw new ArgumentNullException(nameof(capabilityId));
+        }
+
+        if (resource is null != action is null)
+        {
+            throw new ArgumentException("Supply both a resource and an action, or neither.", nameof(action));
+        }
+
+        return CapabilityDenialExplainer.Explain(policy, session, capabilityId, resource, action, now);
+    }
+
+    internal static bool IdentityMatches(CapabilityPolicy policy, CapabilitySession session)
         => string.Equals(policy.Identity.Id, session.Identity.Id, StringComparison.Ordinal) &&
            string.Equals(policy.Identity.Version, session.Identity.Version, StringComparison.Ordinal);
 
@@ -149,7 +183,7 @@ public static class CapabilityAuthorizer
         => !policy.RevocationToken.IsCancellationRequested &&
            (!policy.RevocationToken.CanBeCanceled || session.PolicyToken == policy.RevocationToken);
 
-    private static bool IsRequested(CapabilityPolicy policy, string capabilityId)
+    internal static bool IsRequested(CapabilityPolicy policy, string capabilityId)
         => policy.Requested.Any(request => string.Equals(request.Id, capabilityId, StringComparison.Ordinal));
 
     private static bool TryGetActiveGrantExpiry(

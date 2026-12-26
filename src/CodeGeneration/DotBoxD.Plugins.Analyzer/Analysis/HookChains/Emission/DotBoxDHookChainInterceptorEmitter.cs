@@ -8,8 +8,9 @@ namespace DotBoxD.Plugins.Analyzer.Analysis.HookChains;
 /// <summary>
 /// Emits the C# interceptors that replace each lowered chain's <c>Run(lambda)</c> call site
 /// with <c>Run(lambda, IRKernel.FromPackage(&lt;ChainPackage&gt;.Create()))</c>, plus the
-/// <c>InterceptsLocationAttribute</c> definition. Consuming projects opt in by adding the interceptor
-/// namespace to <c>&lt;InterceptorsNamespaces&gt;</c> (<c>DotBoxD.Plugins.Generated</c>).
+/// <c>InterceptsLocationAttribute</c> definition. The packages' <c>buildTransitive</c> targets add the
+/// interceptor namespace (<c>DotBoxD.Plugins.Generated</c>) to <c>&lt;InterceptorsNamespaces&gt;</c>; projects that
+/// reference the analyzer project directly set it themselves.
 /// </summary>
 internal static class DotBoxDHookChainInterceptorEmitter
 {

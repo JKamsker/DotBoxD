@@ -9,11 +9,12 @@ namespace DotBoxD.Kernels.Bindings;
 /// this replaces the per-call dictionary (and the copy <see cref="SandboxAuditEvent"/> makes of any other
 /// dictionary) with a few fields. The duration is kept as a number and formatted only if someone reads it.
 /// Enumeration order matches the dictionary this type replaces: resourceKind, durationMs, bytesRead, bytesWritten,
-/// moduleHash, policyHash, with absent optional fields skipped.
+/// moduleHash, policyHash, messageLength, with absent optional fields skipped.
 /// </summary>
 internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
 {
     private const string DeterministicDuration = "0.000";
+    private const int NoMessageLength = -1;
 
     private readonly string _resourceKind;
     private readonly double _durationMs;
@@ -21,6 +22,7 @@ internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
     private readonly string? _bytesWritten;
     private readonly string? _moduleHash;
     private readonly string? _policyHash;
+    private readonly int _messageLength;
     private string? _durationText;
 
     internal BindingAuditFieldMap(
@@ -30,7 +32,8 @@ internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
         long? bytesRead,
         long? bytesWritten,
         string? moduleHash,
-        string? policyHash)
+        string? policyHash,
+        int? messageLength = null)
     {
         _resourceKind = resourceKind;
         _durationMs = durationMs;
@@ -39,8 +42,10 @@ internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
         _bytesWritten = FormatBytes(bytesWritten);
         _moduleHash = moduleHash;
         _policyHash = policyHash;
+        _messageLength = messageLength ?? NoMessageLength;
         Count = 2 + (_bytesRead is null ? 0 : 1) + (_bytesWritten is null ? 0 : 1) +
-                (_moduleHash is null ? 0 : 1) + (_policyHash is null ? 0 : 1);
+                (_moduleHash is null ? 0 : 1) + (_policyHash is null ? 0 : 1) +
+                (messageLength is null ? 0 : 1);
     }
 
     public int Count { get; }
@@ -120,6 +125,7 @@ internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
             "bytesWritten" => _bytesWritten,
             "moduleHash" => _moduleHash,
             "policyHash" => _policyHash,
+            "messageLength" => MessageLengthText,
             _ => null
         };
         return value is not null;
@@ -148,6 +154,11 @@ internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
         {
             yield return new("policyHash", _policyHash);
         }
+
+        if (MessageLengthText is { } messageLength)
+        {
+            yield return new("messageLength", messageLength);
+        }
     }
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -155,6 +166,9 @@ internal sealed class BindingAuditFieldMap : IReadOnlyDictionary<string, string>
     // Formatting is deterministic, so a race between two readers stores equal strings.
     private string DurationText
         => _durationText ??= _durationMs.ToString("F3", CultureInfo.InvariantCulture);
+
+    private string? MessageLengthText
+        => _messageLength == NoMessageLength ? null : _messageLength.ToString(CultureInfo.InvariantCulture);
 
     private static string? FormatBytes(long? bytes)
         => bytes?.ToString(CultureInfo.InvariantCulture);

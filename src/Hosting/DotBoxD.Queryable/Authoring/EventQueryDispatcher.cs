@@ -48,9 +48,12 @@ internal sealed class EventQueryDispatcher<TEvent>(
         {
             return;
         }
-        foreach (var entry in snapshot.Broad)
+        for (var leaf = snapshot.Broad?.FirstLeaf; leaf is not null; leaf = snapshot.Broad!.LeafAfter(leaf[^1].RegistrationOrder))
         {
-            await DispatchCandidateAsync(entry, e, context).ConfigureAwait(false);
+            foreach (var entry in leaf)
+            {
+                await DispatchCandidateAsync(entry, e, context).ConfigureAwait(false);
+            }
         }
         foreach (var group in snapshot.Groups)
         {
@@ -60,9 +63,12 @@ internal sealed class EventQueryDispatcher<TEvent>(
                 continue;
             }
             context.CancellationToken.ThrowIfCancellationRequested();
-            foreach (var entry in bucket)
+            for (var leaf = bucket.FirstLeaf; leaf is not null; leaf = bucket.LeafAfter(leaf[^1].RegistrationOrder))
             {
-                await DispatchCandidateAsync(entry, e, context).ConfigureAwait(false);
+                foreach (var entry in leaf)
+                {
+                    await DispatchCandidateAsync(entry, e, context).ConfigureAwait(false);
+                }
             }
         }
 

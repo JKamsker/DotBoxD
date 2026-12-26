@@ -15,11 +15,12 @@ internal static class SandboxWorkerBindingEvidence
         ref long observedBindingBaseFuel,
         ref ObservedBindingBytes observedBytes,
         ref DeterministicRandomAuditSequence deterministicRandom,
-        DateTimeOffset grantClock,
+        RunGrantWindow grantWindow,
         out bool representsCall)
     {
-        representsCall = relationship !=
-            SandboxWorkerBindingEvidenceRelationship.TerminalFailureAfterSuccess;
+        representsCall = relationship is not (
+            SandboxWorkerBindingEvidenceRelationship.TerminalFailureAfterSuccess or
+            SandboxWorkerBindingEvidenceRelationship.TerminalDenial);
         if (auditEvent.BindingId is null ||
             !plan.Bindings.TryGet(auditEvent.BindingId, out var binding))
         {
@@ -33,7 +34,7 @@ internal static class SandboxWorkerBindingEvidence
                 auditEvent,
                 ref observedBytes,
                 ref deterministicRandom,
-                grantClock);
+                grantWindow);
         }
 
         if (!SandboxWorkerBindingCallEvidence.TryRecord(
@@ -51,7 +52,7 @@ internal static class SandboxWorkerBindingEvidence
             auditEvent,
             ref observedBytes,
             ref deterministicRandom,
-            grantClock);
+            grantWindow);
     }
 
     private static bool AdditionalEvidenceMatches(
@@ -59,10 +60,10 @@ internal static class SandboxWorkerBindingEvidence
         SandboxAuditEvent auditEvent,
         ref ObservedBindingBytes observedBytes,
         ref DeterministicRandomAuditSequence deterministicRandom,
-        DateTimeOffset grantClock)
+        RunGrantWindow grantWindow)
         => TryRecordBindingByteEvidence(auditEvent, ref observedBytes) &&
             deterministicRandom.Matches(auditEvent) &&
-            WorkerFileAuditGrantValidator.Matches(plan, auditEvent, grantClock);
+            WorkerFileAuditGrantValidator.Matches(plan, auditEvent, grantWindow);
 
     private static bool TryRecordBindingByteEvidence(
         SandboxAuditEvent auditEvent,

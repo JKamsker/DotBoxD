@@ -8,6 +8,11 @@ namespace DotBoxD.Services.Transport;
 /// </summary>
 internal interface IValidatedSerialFrameChannel : IRpcFrameChannel
 {
+    /// <summary>
+    /// Whether a send holds the write gate. A started write ignores its token, so closing the channel is the only way
+    /// to end one that the remote does not read.
+    /// </summary>
+    bool HasWriteInProgress { get; }
 }
 
 /// <summary>

@@ -13,6 +13,10 @@
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026;IL2059;IL2070;IL2075;IL2104;IL3050;IL3053</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Generates the MessagePack formatters used by the constructor replay smoke. -->
+    <PackageReference Include="MessagePackAnalyzer" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Services\DotBoxD.Services\DotBoxD.Services.csproj" />
     <ProjectReference Include="..\..\src\Channels\DotBoxD.Codecs.MessagePack\DotBoxD.Codecs.MessagePack.csproj" />
     <ProjectReference Include="..\..\src\Channels\DotBoxD.Transports.Tcp\DotBoxD.Transports.Tcp.csproj" />

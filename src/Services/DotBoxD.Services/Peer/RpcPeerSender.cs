@@ -32,6 +32,12 @@ internal sealed class RpcPeerSender
 
     public ValidatedOwnedFrameSender? ValidatedFrameSender { get; }
 
+    /// <summary>
+    /// Whether a frame is being written. Only closing the channel is sure to end a write that the remote does not read:
+    /// the built-in channels, also behind a wrapper, ignore cancellation once a write started.
+    /// </summary>
+    public bool HasWriteInProgress => _validatedSerialFrameChannel?.HasWriteInProgress ?? _sendLock.CurrentCount == 0;
+
     // With a limit configured, every send is counted from the moment it starts until its write finishes. A remote
     // peer that stops reading parks the write in progress and everything queued behind it; past the limit the send is
     // refused and the connection is closed, which fails the parked sends and releases their frames. Without a limit
