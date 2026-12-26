@@ -14,6 +14,14 @@ MiB, index eligible IN snapshots at eight candidates, and reduce 10,000 registra
 controls keep exact allocations and have no median regression in six balanced pairs. A lazy
 primitive-packing adapter is rejected because reads/materialization recreate wrappers.
 
+## Issue #1458 follow-up
+
+[The subscription churn report](../../docs/performance/issue-1458.md) records the replacement of copied
+routing dictionaries, buckets and broad arrays with structurally shared trees. Removing 50,000
+subscriptions of one routing shape drops from 38.4 GB to 74.8 MB of cumulative allocation, and
+registering them from 38.6 GB to 217.8 MB. Publish controls keep exact allocations, and their best runs
+are at most about 4% slower across six balanced pairs.
+
 ## Results
 
 | Finding | Probe | Workload | Before total | Before ns/op | Before alloc | Before B/op | After total | After ns/op | After alloc | After B/op | Notes |

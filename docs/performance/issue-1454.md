@@ -144,7 +144,8 @@ This does not make all churn asymptotically linear: broad arrays and a touched g
 dictionary/bucket still copy, and earliest-entry removal scans bucket heads for group order.
 The improvement removes repeated rebuilding of every entry's sorted paths and composite keys,
 and avoids revisiting unrelated groups. Bulk registration/persistent maps remain possible
-future work; they are not added to the public API here.
+future work; they are not added to the public API here. [Issue #1458](issue-1458.md) later
+replaced these copies with structurally shared trees.
 
 Existing dispatch controls, six balanced pairs:
 
