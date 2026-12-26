@@ -35,9 +35,9 @@ internal interface IThreeArgumentBindingInvoker
 /// invocation's sink directly instead of flowing the invocation through an AsyncLocal on every call; the recorded
 /// events, their order and the suppression of late writes after the call ended are the same.
 /// <para>
-/// After its host call returned, the invoker calls <see cref="SandboxContext.Checkpoint"/> before it writes the audit,
-/// runs no host code after that write, and never uses the sink once its task has completed. A dispatcher relies on
-/// that to neither repeat the deadline check nor lock the sink for a call that completed synchronously.
+/// The invoker calls <see cref="SandboxContext.Checkpoint"/> after the last host code of the call has returned, runs no
+/// host code after that check, and never uses the sink once its task has completed. A dispatcher relies on that to
+/// neither repeat the deadline check nor lock the sink for a call that completed synchronously.
 /// </para>
 /// </summary>
 internal interface IExplicitAuditBindingInvoker

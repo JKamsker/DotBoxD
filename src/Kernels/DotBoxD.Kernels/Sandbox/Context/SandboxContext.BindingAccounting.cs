@@ -104,7 +104,9 @@ public sealed partial class SandboxContext : IDisposable
             return;
         }
 
-        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode));
+        var afterSuccessAudit =
+            Audit.HasBindingAuditSince(descriptor, checkpoint, success: true, null, RunId, ModuleHash, PolicyHash);
+        OwnedAuditWrites.Write(Audit, CreateRequiredBindingFailureAudit(descriptor, errorCode, afterSuccessAudit));
     }
 
     internal void EnsureRequiredBindingFailureAudit(
@@ -128,7 +130,8 @@ public sealed partial class SandboxContext : IDisposable
 
     internal SandboxAuditEvent CreateRequiredBindingFailureAudit(
         BindingDescriptor descriptor,
-        SandboxErrorCode errorCode)
+        SandboxErrorCode errorCode,
+        bool afterSuccessAudit = false)
     {
         var timestamp = AuditTimestamp();
         return new SandboxAuditEvent(
@@ -141,7 +144,9 @@ public sealed partial class SandboxContext : IDisposable
             Effect: descriptor.Effects,
             ResourceId: $"binding:{descriptor.Id}",
             ErrorCode: errorCode,
-            Message: "binding failed before emitting audit",
+            Message: afterSuccessAudit
+                ? "binding failed after emitting its success audit"
+                : "binding failed before emitting audit",
             Fields: BindingAuditFields("binding", timestamp));
     }
 

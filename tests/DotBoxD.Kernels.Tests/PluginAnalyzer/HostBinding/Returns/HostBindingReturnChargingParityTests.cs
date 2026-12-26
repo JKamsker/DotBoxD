@@ -149,7 +149,7 @@ public sealed class HostBindingReturnChargingParityTests
 
         Assert.True(framework.Succeeded, framework.Error?.SafeMessage);
         Assert.False(handWritten.Succeeded);
-        AssertRejectedReturn(handWritten, mode);
+        AssertRejectedReturn(handWritten);
     }
 
     [Theory]
@@ -163,19 +163,17 @@ public sealed class HostBindingReturnChargingParityTests
             ReturnProbe.IdsBinding, ids, mistyped, ReturnProbe.Policy(), mode);
 
         Assert.False(handWritten.Succeeded);
-        AssertRejectedReturn(handWritten, mode);
+        AssertRejectedReturn(handWritten);
     }
 
-    // The hand-written binding audits success before its return is validated. The compiled runner reports the
-    // validation failure; the interpreter's result boundary rejects the success-then-failure audit trail and reports a
-    // host failure instead (as it did before any return fast path existed). Either way nothing is returned.
-    private static void AssertRejectedReturn(SandboxExecutionResult result, ExecutionMode mode)
+    // The hand-written binding audits success before its return is validated. Both modes report the validation failure
+    // and keep both records of the call.
+    private static void AssertRejectedReturn(SandboxExecutionResult result)
     {
         Assert.False(result.Succeeded);
         Assert.Null(result.Value);
-        Assert.Equal(
-            mode == ExecutionMode.Compiled ? SandboxErrorCode.BindingFailure : SandboxErrorCode.HostFailure,
-            result.Error!.Code);
+        Assert.Equal(SandboxErrorCode.BindingFailure, result.Error!.Code);
+        Assert.Equal([true, false], result.AuditEvents.Where(e => e.BindingId is not null).Select(e => e.Success));
     }
 
     private static void AssertSameSuccess(SandboxExecutionResult framework, SandboxExecutionResult handWritten)

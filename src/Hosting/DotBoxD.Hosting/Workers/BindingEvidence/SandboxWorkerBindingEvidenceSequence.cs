@@ -51,9 +51,10 @@ internal struct SandboxWorkerBindingEvidenceSequence
             return SandboxWorkerBindingEvidenceRelationship.Ordinary;
         }
 
-        // A binding can emit success before the runtime checks its return value,
-        // deadline, or cancellation. The adjacent terminal failure then describes
-        // that same charged call, while retaining both audit records.
+        // A binding can emit success before its return value is converted and checked,
+        // or before the deadline or cancellation is. The adjacent terminal failure then describes
+        // that same charged call, while retaining both audit records. Its code can be any one: host
+        // code that runs during the conversion chooses the error it throws.
         if (_previousBindingAudit is
             {
                 Success: true,
@@ -71,8 +72,7 @@ internal struct SandboxWorkerBindingEvidenceSequence
     }
 
     private bool MatchesTerminalFailure(SandboxAuditEvent auditEvent)
-        => _terminalFailureCode is SandboxErrorCode.QuotaExceeded or
-                SandboxErrorCode.Timeout or SandboxErrorCode.Cancelled &&
+        => _terminalFailureCode is not null &&
            !auditEvent.Success &&
            auditEvent.ErrorCode == _terminalFailureCode &&
            auditEvent.SequenceNumber == _terminalBindingSequenceNumber;

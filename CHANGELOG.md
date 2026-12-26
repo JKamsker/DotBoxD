@@ -408,6 +408,21 @@ Services, Kernels, and Pushdown.
   that failed in that state can be retried. The host no longer calls the listener's `StopAsync` while it holds
   its lifecycle lock, and a start token callback that waits for `StartAsync` or `StopAsync` no longer deadlocks.
   A listener's own `StopAsync` must not wait for the host's `StopAsync` or `DisposeAsync`.
+- **Host-service audit records:** a host-service write is now audited as soon as the host method has completed.
+  **Behaviour change:** when the call fails after that (cancellation, deadline, or a result that cannot be converted),
+  the trail holds the success record of the write followed by the failure. Before, only the failure was recorded. The
+  failure record of any binding that had already recorded success now reads `binding failed after emitting its success
+  audit`. An `entity:` resource id chosen by the kernel is recorded as `entity:[redacted]` when it holds control
+  characters or looks like a secret, or is longer than 256 characters. An asynchronous write that is still pending when the run is
+  cancelled or times out is recorded only as failed, as before.
+- **`LiveUpdateMode.AsyncSet`:** repeated events no longer queue one background task each while a live-setting update
+  is slow. One update runs per settings type, with at most one follow-up that applies the latest values. Unless
+  another commit came in between, an update no longer writes unchanged values back to the settings object they came
+  from, which could undo a newer assignment.
+- **Interpreter and worker results:** a call that recorded its success and then failed, for example because its return
+  value had the wrong type, now keeps its error code and audit trail. Before, only quota, timeout and cancellation
+  errors did, and the run reported `HostFailure` without either for the others. A parent host on an older version still
+  reports `HostFailure` for such a result from a newer worker, so update the parent host first.
 
 ---
 
