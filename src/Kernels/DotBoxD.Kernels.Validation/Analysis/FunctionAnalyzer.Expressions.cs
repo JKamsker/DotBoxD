@@ -5,6 +5,8 @@ namespace DotBoxD.Kernels.Validation;
 
 internal sealed partial class FunctionAnalyzer
 {
+    private readonly DerivedTypeChecker _derivedTypes = new();
+
     private SandboxType AnalyzeExpression(
         Expression expression,
         FunctionScope scope,
@@ -13,11 +15,12 @@ internal sealed partial class FunctionAnalyzer
     {
         // Functions call functions and expressions nest: together a module can ask for far more frames than either
         // limit suggests. Running out of stack would end the host process, so it is reported as a validation error.
-        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
+        ModuleWalk.Enter(_cancellationToken);
         effects |= SandboxEffect.Cpu;
         return expression switch
         {
-            LiteralExpression literal => LiteralExpressionAnalyzer.Analyze(literal, ref effects, _declaredOpaqueIdTypes),
+            LiteralExpression literal => Sized(
+                LiteralExpressionAnalyzer.Analyze(literal, ref effects, _declaredOpaqueIdTypes), literal.Span),
             VariableExpression variable => scope.Get(variable.Name, _diagnostics, variable.Span),
             UnaryExpression unary => AnalyzeUnary(unary, scope, ref effects, ref canReorder),
             BinaryExpression binary => AnalyzeBinary(binary, scope, ref effects, ref canReorder),
@@ -31,13 +34,31 @@ internal sealed partial class FunctionAnalyzer
     // one level per statement without limit, and every later comparison and message would walk all of it.
     private SandboxType Bounded(SandboxType type, CallExpression call)
     {
-        if (!type.IsForbidden())
+        if (_derivedTypes.IsTooLarge(type))
+        {
+            _diagnostics.Add(TypeSize.TooLarge(call.Span));
+            return SandboxType.Unit;
+        }
+
+        if (!_derivedTypes.IsForbidden(type))
         {
             return type;
         }
 
         _diagnostics.Add(new SandboxDiagnostic(
             "E-TYPE-UNKNOWN", $"call '{call.Name}' produces a forbidden type or one that is nested too deeply", Span: call.Span));
+        return SandboxType.Unit;
+    }
+
+    // Every use of a value compares its whole type.
+    private SandboxType Sized(SandboxType type, SourceSpan span)
+    {
+        if (!TypeSize.IsTooLarge(type))
+        {
+            return type;
+        }
+
+        _diagnostics.Add(TypeSize.TooLarge(span));
         return SandboxType.Unit;
     }
 

@@ -1,4 +1,5 @@
 using DotBoxD.Services.Client;
+using DotBoxD.Services.Diagnostics;
 using DotBoxD.Services.Exceptions;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Core;
@@ -15,6 +16,7 @@ internal sealed class RpcPeerReadLoop
     private readonly RpcPeerOutboundInvoker _outbound;
     private readonly RpcStreamManager _streams;
     private readonly RpcPeerFrameProcessor _frameProcessor;
+    private readonly Func<bool> _hasWriteInProgress;
     private readonly Action _markClosed;
     private readonly Action<Exception> _readError;
     private readonly Action<Exception?> _disconnected;
@@ -26,6 +28,7 @@ internal sealed class RpcPeerReadLoop
         RpcPeerOutboundInvoker outbound,
         RpcStreamManager streams,
         RpcPeerFrameProcessor frameProcessor,
+        Func<bool> hasWriteInProgress,
         Action markClosed,
         Action<Exception> readError,
         Action<Exception?> disconnected)
@@ -37,6 +40,7 @@ internal sealed class RpcPeerReadLoop
         _outbound = outbound;
         _streams = streams;
         _frameProcessor = frameProcessor;
+        _hasWriteInProgress = hasWriteInProgress;
         _markClosed = markClosed;
         _readError = readError;
         _disconnected = disconnected;
@@ -150,7 +154,14 @@ internal sealed class RpcPeerReadLoop
                 ? new ServiceConnectionException("Connection closed.")
                 : new ServiceConnectionException("Connection lost.", readError));
         _streams.Stop();
-        await _inbound.StopAsync().ConfigureAwait(false);
+        var inboundStopped = _inbound.StopAsync();
+        if (_hasWriteInProgress())
+        {
+            // The remote may no longer read it, and the stop above or an upload may wait for it.
+            CloseChannelInBackground();
+        }
+
+        await inboundStopped.ConfigureAwait(false);
 
         if (readError is not null)
         {
@@ -159,4 +170,17 @@ internal sealed class RpcPeerReadLoop
 
         _disconnected(readError);
     }
+
+    private void CloseChannelInBackground() =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _channel.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                RpcDiagnostics.Report("Channel dispose after remote close failed", ex);
+            }
+        });
 }

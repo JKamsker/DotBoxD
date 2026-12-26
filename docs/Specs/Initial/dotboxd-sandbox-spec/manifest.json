@@ -139,8 +139,8 @@
     },
     {
       "path": "spec/14-observability-audit.md",
-      "sha256": "0673fc0c16eaee7047c924b29260e13339573e6d413ada4c0e28af48e72f814b",
-      "bytes": 6160
+      "sha256": "aa688bfc6602d6bd4f6bd867ea6b3a1b126547663bef52a6bb1fcac551d31ba9",
+      "bytes": 6373
     },
     {
       "path": "spec/15-testing-red-team.md",
@@ -149,7 +149,7 @@
     },
     {
       "path": "spec/16-public-api.md",
-      "sha256": "3951189529bc35a08aa8d1b5e65e306a202ee5022225318c44c500641d071d56",
+      "sha256": "a274090d7b204640249b9153cbbdb5d0ece7992249409d5ccc23ba23de336f0f",
       "bytes": 25888
     },
     {

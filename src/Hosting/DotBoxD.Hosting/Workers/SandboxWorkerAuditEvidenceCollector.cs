@@ -13,6 +13,7 @@ internal static class SandboxWorkerAuditEvidenceCollector
         SandboxExecutionOptions options,
         SandboxExecutionResult result,
         SandboxRunId runId,
+        RunGrantWindow grantWindow,
         out SandboxWorkerAuditEvidence evidence)
     {
         evidence = new SandboxWorkerAuditEvidence(null!, 0, 0, 0, default);
@@ -23,13 +24,12 @@ internal static class SandboxWorkerAuditEvidenceCollector
         var observedBytes = default(SandboxWorkerBindingEvidence.ObservedBindingBytes);
         Dictionary<string, int>? observedBindingCalls = null;
         var expectedSequenceNumber = 1L;
-        var grantClock = plan.Policy.GrantClock;
         var deterministicRandom = SandboxWorkerBindingEvidence.DeterministicRandomAuditSequence.Create(plan);
         var bindingEvidenceSequence = SandboxWorkerBindingEvidenceSequence.Create(result);
 
         foreach (var auditEvent in result.AuditEvents)
         {
-            if (!AuditEventEnvelopeMatches(plan, entrypoint, options, auditEvent, runId, expectedSequenceNumber, grantClock))
+            if (!AuditEventEnvelopeMatches(plan, entrypoint, options, auditEvent, runId, expectedSequenceNumber, grantWindow))
             {
                 return false;
             }
@@ -51,7 +51,7 @@ internal static class SandboxWorkerAuditEvidenceCollector
                     ref observedBindingBaseFuel,
                     ref observedBytes,
                     ref deterministicRandom,
-                    grantClock,
+                    grantWindow,
                     out var representsCall))
                 {
                     return false;
@@ -93,10 +93,10 @@ internal static class SandboxWorkerAuditEvidenceCollector
         SandboxAuditEvent auditEvent,
         SandboxRunId runId,
         long expectedSequenceNumber,
-        DateTimeOffset grantClock)
+        RunGrantWindow grantWindow)
         => auditEvent.SequenceNumber == expectedSequenceNumber &&
            auditEvent.RunId == runId &&
-           WorkerAuditValidator.Matches(plan, entrypoint, options, auditEvent, grantClock);
+           WorkerAuditValidator.Matches(plan, entrypoint, options, auditEvent, grantWindow);
 
     private static void CountAuditSummary(
         SandboxAuditEvent auditEvent,

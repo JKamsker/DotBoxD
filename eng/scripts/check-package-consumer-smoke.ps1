@@ -406,10 +406,28 @@ function Invoke-DotBoxDPluginAuthoringSmoke {
 
     $program = @"
 using DotBoxD.Abstractions;
+using DotBoxD.Kernels.Policies;
 using DotBoxD.Plugins;
+using DotBoxD.Plugins.Policies;
 
-var server = PluginServer.Create();
-_ = server;
+var messages = new InMemoryPluginMessageSink();
+var policy = SandboxPolicyBuilder.Create().GrantLogging().GrantHostMessageWrite().Build();
+using var server = PluginServer.Create(messages, defaultPolicy: policy);
+
+// Run throws unless the packaged generator intercepted this call site, so this proves that the single
+// DotBoxD reference enables interception without an InterceptorsNamespaces property in the project.
+server.Hooks.On<SmokeEvent>()
+    .Where(e => e.Amount > 0)
+    .Run((e, ctx) => ctx.Messages.Send(e.TargetId, "intercepted"));
+await server.Hooks.PublishAsync(new SmokeEvent("match", "ignored", 1));
+await server.Hooks.PublishAsync(new SmokeEvent("skip", "ignored", 0));
+if (messages.Messages.Count != 1 ||
+    messages.Messages[0].TargetId != "match" ||
+    messages.Messages[0].Message != "intercepted")
+{
+    throw new InvalidOperationException("The packaged hook chain did not run as a lowered kernel.");
+}
+
 var package = SmokePluginPackage.Create();
 if (package.Manifest.PluginId != "dotboxd-meta-plugin-smoke")
 {
@@ -591,7 +609,6 @@ namespace SplitSdk.Ipc
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <DotBoxDDisableExtraAnalyzers>true</DotBoxDDisableExtraAnalyzers>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
-    <InterceptorsNamespaces>DotBoxD.Plugins.Generated</InterceptorsNamespaces>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DotBoxD.PluginSdkSplit.Sdk" Version="$sdkVersion" />

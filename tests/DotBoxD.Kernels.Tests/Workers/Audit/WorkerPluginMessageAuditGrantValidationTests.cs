@@ -31,10 +31,13 @@ public sealed class WorkerPluginMessageAuditGrantValidationTests
         Assert.Contains(result.AuditEvents, e => e.Kind == "WorkerIsolationFailed");
     }
 
-    [Fact]
-    public async Task Worker_rejects_plugin_message_audit_when_message_exceeds_reported_length()
+    [Theory]
+    [InlineData("toolong")]
+    [InlineData("toolong[redacted]")]
+    [InlineData("ab[redacted]")]
+    public async Task Worker_rejects_plugin_message_audit_when_message_exceeds_reported_length(string message)
     {
-        var worker = new ForgedPluginMessageWorker("allowed", "toolong", reportedMessageLength: 2);
+        var worker = new ForgedPluginMessageWorker("allowed", message, reportedMessageLength: 2);
         using var host = Host(worker);
         var module = await host.ImportJsonAsync(HostMessageJson());
         var plan = await host.PrepareAsync(module, SandboxPolicyBuilder.Create()

@@ -24,6 +24,7 @@ on:
       - 'docs-site/**'
       - 'src/**'
       - '**/*.csproj'
+      - 'Directory.Build.props'
       - 'docfx.json'
       - 'filterConfig.yml'
       - '.config/dotnet-tools.json'
@@ -31,6 +32,7 @@ on:
   pull_request:
     paths:
       - 'docs-site/**'
+      - 'Directory.Build.props'
       - 'docfx.json'
       - 'filterConfig.yml'
       - '.github/workflows/docs.yml'

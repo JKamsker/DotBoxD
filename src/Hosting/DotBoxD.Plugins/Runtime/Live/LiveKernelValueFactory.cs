@@ -85,8 +85,15 @@ internal static class LiveKernelValueFactory
     public static void PullFromStore<T>(InstalledKernel kernel, T state) where T : class
         => PullFromStore(kernel, state, LiveProperties(typeof(T)));
 
-    public static void PullFromStore(InstalledKernel kernel, object state)
-        => PullFromStore(kernel, state, LiveProperties(state.GetType()));
+    /// <summary>
+    /// Copies the committed values into <paramref name="state"/>. A property whose committed value equals its entry in
+    /// <paramref name="publishedValues"/>, the values just read from this state, is left alone.
+    /// </summary>
+    public static void PullFromStore(
+        InstalledKernel kernel,
+        object state,
+        IReadOnlyDictionary<string, object?>? publishedValues)
+        => PullFromStore(kernel, state, LiveProperties(state.GetType()), publishedValues);
 
     private static T CreateStateInstance<T>() where T : class
     {
@@ -175,7 +182,11 @@ internal static class LiveKernelValueFactory
             (!requireAttribute || Attribute.IsDefined(property, typeof(LiveSettingAttribute)));
     }
 
-    private static void PullFromStore<T>(InstalledKernel kernel, T state, IReadOnlyList<PropertyInfo> properties)
+    private static void PullFromStore<T>(
+        InstalledKernel kernel,
+        T state,
+        IReadOnlyList<PropertyInfo> properties,
+        IReadOnlyDictionary<string, object?>? publishedValues = null)
     {
         foreach (var property in properties)
         {
@@ -185,12 +196,21 @@ internal static class LiveKernelValueFactory
             }
 
             var value = LiveSettingTypeConverter.CoerceClr(property.PropertyType, kernel.Value.GetObject(property.Name));
+            if (publishedValues is not null &&
+                publishedValues.TryGetValue(property.Name, out var published) &&
+                Equals(published, value))
+            {
+                continue;
+            }
+
             WriteLiveProperty(property, state, value);
         }
     }
 
     private static void PushToStore<T>(InstalledKernel kernel, T state, IReadOnlyList<PropertyInfo> properties)
+        where T : class
     {
+        var version = kernel.LiveCommitVersion;
         var settings = kernel.Manifest.LiveSettings;
         var values = new Dictionary<string, object?>(settings.Count, StringComparer.Ordinal);
         foreach (var property in properties)
@@ -201,7 +221,7 @@ internal static class LiveKernelValueFactory
             }
         }
 
-        kernel.CommitSynchronizedLiveValues(values);
+        kernel.CommitSynchronizedLiveValues(values, state, version);
     }
 
     private static object? ReadLiveProperty(PropertyInfo property, object? state)

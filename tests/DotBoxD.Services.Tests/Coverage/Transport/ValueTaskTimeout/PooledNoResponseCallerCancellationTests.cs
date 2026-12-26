@@ -162,7 +162,7 @@ public sealed class PooledNoResponseCallerCancellationTests
     }
 
     [Fact]
-    public async Task Caller_wins_response_race_while_send_is_pending()
+    public async Task Caller_cancellation_during_send_ends_the_call_and_releases_its_slot()
     {
         await using var harness = new ValueTaskTimeoutTestHarness(
             Timeout.InfiniteTimeSpan,
@@ -174,16 +174,13 @@ public sealed class PooledNoResponseCallerCancellationTests
         var messageId = harness.LastRequestMessageId;
         var source = harness.GetPendingResponse(messageId);
         cancellation.Cancel();
-        harness.CompleteNoResponse(messageId);
-
-        Assert.False(call.IsCompleted);
-        await Assert.ThrowsAsync<ServiceException>(
-            () => Invoke(harness, request: 23, CancellationToken.None).AsTask());
-
-        harness.ReleaseRequestSend();
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => call.AsTask().WaitAsync(Guard));
         Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.False(harness.TryCompleteNoResponse(messageId));
+        Assert.Equal(0, harness.CancelCount);
+
+        harness.ReleaseRequestSend();
         Assert.Equal(messageId, await harness.WaitForCancelAsync(Guard));
         Assert.Equal(1, harness.CancelCount);
         await AssertSourceReusedAsync(harness, source);
@@ -200,9 +197,9 @@ public sealed class PooledNoResponseCallerCancellationTests
         var call = Invoke(harness, request: 17, cancellation.Token);
         harness.CompleteNoResponse(harness.LastRequestMessageId);
         cancellation.Cancel();
-        harness.ReleaseRequestSend();
 
-        await call;
+        await call.AsTask().WaitAsync(Guard);
+        harness.ReleaseRequestSend();
         Assert.Equal(0, harness.CancelCount);
     }
 

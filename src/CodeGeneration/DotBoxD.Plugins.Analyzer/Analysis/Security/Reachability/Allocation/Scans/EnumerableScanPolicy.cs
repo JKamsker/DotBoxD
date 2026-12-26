@@ -5,13 +5,6 @@ namespace DotBoxD.Plugins.Analyzer.Analysis;
 
 internal static class EnumerableScanPolicy
 {
-    private static readonly HashSet<string> ScanMethodNames = new(StringComparer.Ordinal)
-    {
-        "Contains", "Any", "Count", "Concat", "SequenceEqual", "All", "LongCount", "FirstOrDefault", "LastOrDefault",
-        "SingleOrDefault", "Single", "Aggregate", "First", "Max", "Min", "Sum", "Average", "MaxBy",
-        "ElementAt", "ElementAtOrDefault", "OfType", "Skip", "SkipWhile", "Last", "Where", "SelectMany"
-    };
-
     public static bool IsScan(IInvocationOperation invocation, string typeName, Compilation compilation)
     {
         var method = invocation.TargetMethod;
@@ -35,7 +28,8 @@ internal static class EnumerableScanPolicy
         => typeName == "System.Linq.Enumerable" && method is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
            IsScanMethod(method);
 
-    private static bool IsScanMethod(IMethodSymbol method) => ScanMethodNames.Contains(method.Name);
+    private static bool IsScanMethod(IMethodSymbol method)
+        => EnumerableOperatorMatrix.Classify(method) == EnumerableOperatorKind.Scan;
 
     private static bool IsBoundedCollectionCall(IMethodSymbol method, IOperation? source, Compilation compilation)
     {

@@ -5,6 +5,10 @@
 This release establishes **DotBoxD**, a single contract-first .NET extension runtime spanning
 Services, Kernels, and Pushdown.
 
+- **Transport security docs:** a tested mutual-TLS listener and client built from public API, with a warning that
+  `PluginConnectionHost` serves whichever peer connects first. See
+  [Transport security](https://dotboxd.kamsker.at/security/transport/). The WebSocket walkthrough, whose sample
+  transport did not work, is replaced by a tested composition for .NET 10.
 - **Merged repositories:** the formerly standalone ShaRPC (RPC framework) and Safe-IR (kernel
   sandbox) projects were combined into one monorepo via history-preserving subtree merges. See
   [Migration from standalone repos](https://dotboxd.kamsker.at/contributing/migration-from-standalone-repos/)
@@ -18,16 +22,38 @@ Services, Kernels, and Pushdown.
   security & quality gates (rebrand completeness, file-length, spec manifest, API baseline,
   security-boundary tests, docs smoke, GameServer example smoke), CodeQL, benchmarks, and a tag-driven
   release pipeline with provenance attestation.
+- **Wire version and compatibility policy:** the frame layout every published package already uses is now
+  wire version 1, and CI runs calls between current code and a pinned published release in both
+  directions. Two endpoints can opt in to `RpcProtocolNegotiation`, which agrees on the wire version,
+  codec, features, frame limit and contract before the first frame. Peers that do not negotiate are
+  unaffected. See [Compatibility and support](https://dotboxd.kamsker.at/reference/compatibility/).
+- **Contract fingerprints:** a method that returns a plain `Task` no longer makes `RpcContractManifest`
+  signatures depend on the .NET version. This changes the fingerprint of every contract with such a method.
+  Saved baselines report those methods as changed once, and endpoints that compare fingerprints with each
+  other must upgrade together.
+- **Release gates:** CI and release packaging now fail on binary breaking changes against a pinned published
+  version and on dependencies without an approved license. Tagged releases include an attested CycloneDX SBOM. See
+  [release integrity](docs/release-integrity.md).
 - **Meta-packages:** `DotBoxD` (net10.0, full stack) and `DotBoxD.Services.All` (netstandard2.1,
   Unity/IL2CPP service bundle).
 - **Serializer-owned Services DTO materialization:** the Services source generator no longer rejects
   getter-only properties, private setters, or DTO constructor layouts before the configured
   `ISerializer` can handle them. RPC-specific payload restrictions and explicit-union validation remain
   enforced by the generator.
+- **Explained denials:** `PluginServer.ExplainInstallAsync`, `PluginInspection` and
+  `CapabilityAuthorizer.Explain` report why a plugin or call is denied, which lowered operations a kernel
+  runs and which backend it starts on. `tools/DotBoxD.Cli` does the same for an exported package. See
+  [Explain a denied plugin](https://dotboxd.kamsker.at/reference/explain-denials/).
 - **GameServer example:** `samples/GameServer/Examples.GameServer.Server` is the maintained
   runnable example for service IPC, event kernels, live settings, host bindings, policies, and
   kernel RPC. Removed sample coverage is tracked in
   [the examples coverage-gaps page](https://dotboxd.kamsker.at/examples/coverage-gaps/).
+- **Signed plugin artifacts and capability changes on upgrade:** `PluginArtifactSigning` wraps an exported plugin
+  package with its publisher and an RSA-PSS signature, and `PluginTrustPolicy` accepts only publishers and keys the
+  host approved. Unsigned artifacts need an explicit opt-in. `PluginCapabilityChanges.Compare` lists the capabilities,
+  effects, events and hook results an upgrade adds or drops. All of it is optional: existing package JSON and installs
+  are unchanged.
+  See [Signed plugins and upgrades](https://dotboxd.kamsker.at/security/signed-plugins/).
 - **Statement bodies in event pipelines:** the `Select` of a hook or subscription chain accepts a lambda with a body:
   locals, `if`, loops and awaited host calls, for example `async (e, ctx) => { foreach (...) ... return ...; }`. It
   runs on the host as verified IR, so an event can carry the data its handler needs. Every pipeline and stage type
@@ -35,6 +61,29 @@ Services, Kernels, and Pushdown.
   steps with `Prefix` statements, so the same step can be written by hand. **Behaviour change:** on in-process
   pipelines a two-parameter lambda that returns `ValueTask<T>` is now awaited, and the next stage receives `T` instead of
   the task.
+- **MessagePack constructor checks follow the real formatter:** before sending a DTO with get-only properties,
+  `MessagePackRpcSerializer` checks that rebuilding it would not change those values. The check now uses the
+  constructor MessagePack itself would call, including `[SerializationConstructor]`, integer and string keys and
+  `[IgnoreMember]`, instead of the longest constructor whose parameter names match. Where MessagePack's own
+  formatters disagree about a type, the check round-trips the value through the formatter in use. **Behaviour change:** types
+  handled by a custom formatter or a built-in one, such as `Version`, are no longer checked, because that formatter
+  decides how to rebuild the value. DTOs whose keys feed the wrong constructor parameters now fail instead of being
+  sent with changed values. DTOs whose property names differ only by case can now be sent when they arrive intact.
+  Frequently sent DTOs whose members are all constructor arguments, including
+  arrays and lists of simple values, also skip the serialize-and-compare round trip.
+- **`[Capability]` on nested event members is enforced:** the host now finds gated members of the records, lists and
+  maps an event carries by checking the verified IR, and rejects a kernel that can read one without declaring it
+  (`DBXK044`). Reading one member needs only the capabilities on its path; using a record, list or map as a value needs
+  every capability inside it. If a custom event adapter changes a record's shape, any use of that parameter needs
+  every capability inside it. **Behaviour change:** regenerate packages whose events carry nested gated members.
+  Regenerated packages can declare more than before, also for list and map items read by key and `[KernelMethod]` arguments,
+  so the install policy may need more grants. An override of a gated property now keeps the gate, and so does an
+  event interface that inherits a gated property. Ids on event members must start with `event.read.` unless a host
+  binding that the kernel calls requires the same id; rename others before you regenerate. The event
+  index now numbers record fields like the marshaller, so inherited members resolve to the right path (issue #261).
+- **Stricter LINQ check in plugin kernels:** `DBXK001` now also rejects `MinBy`, `Distinct`, `Take(Range)`, `ThenBy` and
+  `ThenByDescending`, which can scan or buffer a whole retained collection. `Take(int)` is still allowed. A LINQ operator
+  that the analyzer does not know, such as one from a newer runtime, is rejected as well.
 - **Server-extension DTO parameters & broader type support:** `[ServerExtensionMethod]` entrypoints now
   accept record/value-object parameters - including nested DTOs and plain `class` DTOs - on the grafted
   client path, matching the typed-proxy path (issue #41). The proxy and grafted clients now share one
@@ -93,6 +142,11 @@ Services, Kernels, and Pushdown.
   disable debug tracing, and declare no binding references now defer their normal run identity and in-memory audit sink
   until audit evidence is actually needed. Failures and unexpected audited access materialize the full envelope, preserving
   event ordering, identity, and resource accounting instead of discarding evidence through a shared no-op sink.
+- **Names that look like credentials in audit records:** a file path such as `basic plan.txt`, an HTTP path such as
+  `/basic%20plan`, an HTTP host such as `token:8443`, or the policy id `basic` no longer turns an interpreted or worker
+  run into `HostFailure` after its work was done. Each reads like a credential, and the host refused the record. File
+  and HTTP paths are now fully redacted when recorded, for compiled runs too, so the file is recorded
+  as `basic [redacted]`. Policy ids containing `accountkey:` or `privatekey:` are now recorded as `[redacted]`.
 - **Race-safe required binding audits:** default in-memory audits now give every required-audit call a unique flow identity,
   including sync-declared bindings that return pending work and calls that fail during preflight. Terminal evidence is
   claimed by its originating invocation, fallback arbitration shares the destination event gate, and matching late writes
@@ -303,6 +357,14 @@ Services, Kernels, and Pushdown.
   gets only what is left. A write the timeout outlasts is not interrupted (a frame cut off midway would corrupt the
   connection); the call fails with `ServiceTimeoutException` and a cancel frame is queued behind the write in case it
   still goes out. Calls with `Timeout.InfiniteTimeSpan` (the plugin profile's default) are unchanged.
+- **Behavior change - cancelling one call no longer closes a shared connection:** on stream, named-pipe and TCP
+  connections a send's cancellation token now covers only the wait for its turn to write. A frame whose write started is
+  written in full; before, cancelling it cut the frame off and closed the connection, which failed every other call on
+  it. A cancelled call still ends at once with the caller's `OperationCanceledException`, and a cancel frame follows if
+  its request was written after all. Code that calls `SendAsync` on such a connection directly and cancels a started
+  write now waits until the write ends or the connection closes, so to give up on a remote that stopped reading, close
+  the connection. A peer whose remote closed its sending side closes the connection if a write is still in progress.
+  A started write that closing a `StreamConnection` ends fails with `ObjectDisposedException`.
 - **Credit and cancel frames for unknown streams count as protocol errors:** these frames name the receiving side's
   outbound streams, and ones naming no stream were accepted silently, so a remote could send them without limit. A
   well-behaved remote can still send a few for a stream that just ended (credit it returned before it saw the end, at
@@ -322,6 +384,36 @@ Services, Kernels, and Pushdown.
   thread with a small stack. Module, function, parameter, local and call names are limited to 256 characters
   (`E-IR-ID`): they are copied into every path, message and key built from them, so one 64 KB name made the work
   after validation grow with name length times module size.
+- **Compiled and interpreted kernels agree in more cases:** a module function that reuses the id of a host binding
+  (for example `math.sqrt`) is now called everywhere, as validation already specified. Before, compiled fast paths
+  failed with a `ValidationError`, a local `time.nowUnixMillis` failed when interpreted, and a local `string.equals`
+  could make the event index skip events. A `forRange` over F64 values no longer marks its target as non-negative when
+  the range may be empty, so a later `math.sqrt` of a negative value charges the same host calls in both modes. An F64
+  loop with a short expression that ends the body of another loop now passes verification instead of losing the
+  compiled tier.
+- **Stricter verifier for uncharged literals:** the verifier follows an uncharged literal across branches and rejects
+  generated code that copies or returns it before it is charged. Compiler and verifier identities advance to
+  versions 18 and 16.
+- **Preparing a kernel has a size limit and can be cancelled:** a module that nests deeper than 512 levels
+  (`E-IR-DEPTH`), or has more than 100,000 nodes, more than 1,048,576 characters of names and text, or a type of more
+  than 1,024 nodes (`E-IR-LIMIT`), is refused before anything recursive walks it. A node counts each time it is
+  reached. Before, a deep module built in memory overflowed the host's stack, and one whose nodes shared their
+  children could keep validation busy forever. Of these limits only the ones on types and reached bindings can refuse
+  a module that JSON import accepts. The type limit also covers types that analysis derives and the return types of
+  bindings a module calls. Type names of more than 64 characters, which were never valid, and modules whose functions
+  reach more than 1,000,000 bindings in total (a binding counts for each function that reaches it) are refused the
+  same way. `SandboxHost.PrepareAsync` and plugin installs now observe their cancellation token during validation and
+  hashing.
+- **`SandboxHostWorkerClient` prepares a plan once for all requests that wait for it:** a request whose token expires
+  no longer waits for its preparation to end but throws `OperationCanceledException`, which hosts report as before, and
+  the preparation is kept for later requests. At most 32 plans are prepared at once; a request for one more waits.
+- **A plugin package with more than one hook subscription is refused after checking the first:** each wrong one used to
+  add a message that repeats the module's kernel name, so a package of 200 KB could take over 1 GB.
+- **Hashing a module no longer builds its canonical form in memory:** each backslash or control character in a string
+  doubles per level of nested expressions in that form, so a JSON module of under 1 KB could take gigabytes. It is now
+  hashed as it is written, with the same result, and refused past 1,073,741,824 characters (`E-IR-LIMIT`).
+  The entries of all map literals in a module, which only a module built in memory can have, are limited to
+  16,777,216 characters together.
 - **Compiled kernels are compiled to native code at install:** every emitted method is prepared when the artifact is
   loaded, so the first run of a kernel no longer pays for JIT compilation inside its caller (for a result hook, the
   host's own loop) before the first deadline check.
@@ -386,6 +478,34 @@ Services, Kernels, and Pushdown.
   Sanctioned public brand entry points are unchanged: `[RpcService]` / `RpcServiceAttribute`,
   `[RpcMethod]` / `RpcMethodAttribute`, `DotBoxDGenerated`, `DotBoxDGeneratedExtensions`,
   `DotBoxDInfo`, `DotBoxDServicesInfo`, and all `DotBoxD.*` assembly/namespace names.
+- **Fixed:** an `RpcHost` whose start token was cancelled can be started again after `StopAsync`, and a stop
+  that failed in that state can be retried. The host no longer calls the listener's `StopAsync` while it holds
+  its lifecycle lock, and a start token callback that waits for `StartAsync` or `StopAsync` no longer deadlocks.
+  A listener's own `StopAsync` must not wait for the host's `StopAsync` or `DisposeAsync`.
+- **Host-service audit records:** a host-service write is now audited as soon as the host method has completed.
+  **Behaviour change:** when the call fails after that (cancellation, deadline, or a result that cannot be converted),
+  the trail holds the success record of the write followed by the failure. Before, only the failure was recorded. The
+  failure record of any binding that had already recorded success now reads `binding failed after emitting its success
+  audit`. An `entity:` resource id chosen by the kernel is recorded as `entity:[redacted]` when it holds control
+  characters or looks like a secret, or is longer than 256 characters. An asynchronous write that is still pending when the run is
+  cancelled or times out is recorded only as failed, as before.
+- **`LiveUpdateMode.AsyncSet`:** repeated events no longer queue one background task each while a live-setting update
+  is slow. One update runs per settings type, with at most one follow-up that applies the latest values. Unless
+  another commit came in between, an update no longer writes unchanged values back to the settings object they came
+  from, which could undo a newer assignment.
+- **Interpreter and worker results:** a call that recorded its success and then failed, for example because its return
+  value had the wrong type, now keeps its error code and audit trail. Before, only quota, timeout and cancellation
+  errors did, and the run reported `HostFailure` without either for the others. A parent host on an older version still
+  reports `HostFailure` for such a result from a newer worker, so update the parent host first.
+- **Audit trails of interpreted runs:** the check on an interpreted run's result no longer replaces the result and its
+  audit trail with a bare `HostFailure` when a redacted plugin message is longer than the original, a grant is denied
+  in the middle of the run, the host-call budget refuses a call, or a grant expires between a call and the end of the
+  run. After a denial the trail holds the failed call; only compiled runs also keep the separate `PolicyDenied` record.
+  A `log.*` or `host.message.send` call that fails before it writes its own record now stays in the trail as well.
+  When the error text of an in-process interpreted run looks like it holds a secret, for example because the binding id
+  contains `token`, or is over 1,024 characters, the run keeps its error code and audit trail; only the text (and an
+  unsafe diagnostic id) is withheld. The check on worker results changes in the same way, except that a worker result
+  with a denied capability or such an error text is still refused.
 
 ---
 

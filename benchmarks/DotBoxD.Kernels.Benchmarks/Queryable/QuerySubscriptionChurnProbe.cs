@@ -9,22 +9,25 @@ internal static class QuerySubscriptionChurnProbe
 {
     public static void Run()
     {
-        Console.WriteLine("Subscription churn: registration/removal of N handles, three samples (one at 10,000), median [min, max], setup included.");
-        foreach (var shape in new[] { "shared", "many", "broad", "mixed" })
+        Console.WriteLine("Subscription churn: registration/removal of N handles, three samples (one from 10,000), median [min, max], setup included; retained is from the last sample. "
+            + "bucket = one key, shared = one shape with distinct keys, many = 31 shapes.");
+        foreach (var shape in new[] { "bucket", "shared", "many", "broad", "mixed" })
         {
-            foreach (var count in new[] { 10, 100, 1000, 10_000 })
+            foreach (var count in new[] { 10, 100, 1000, 10_000, 50_000 })
             {
                 var predicates = Enumerable.Range(0, count).Select(i => Predicate(shape, i)).ToArray();
-                var samples = count == 10_000 ? 1 : 3;
+                var samples = count >= 10_000 ? 1 : 3;
                 var median = samples / 2;
                 var register = new double[samples];
                 var remove = new double[samples];
                 var registerBytes = new long[samples];
                 var removeBytes = new long[samples];
+                var retained = 0L;
                 for (var sample = 0; sample < samples; sample++)
                 {
                     var host = new EventQueryHost();
                     var handles = new EventQuerySubscriptionHandle[count];
+                    var liveBefore = GC.GetTotalMemory(forceFullCollection: true);
                     var before = GC.GetAllocatedBytesForCurrentThread();
                     var start = Stopwatch.GetTimestamp();
                     for (var i = 0; i < count; i++)
@@ -35,6 +38,7 @@ internal static class QuerySubscriptionChurnProbe
 
                     register[sample] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                     registerBytes[sample] = GC.GetAllocatedBytesForCurrentThread() - before;
+                    retained = GC.GetTotalMemory(forceFullCollection: true) - liveBefore;
                     start = Stopwatch.GetTimestamp();
                     before = GC.GetAllocatedBytesForCurrentThread();
                     foreach (var handle in handles)
@@ -53,7 +57,7 @@ internal static class QuerySubscriptionChurnProbe
                 Array.Sort(register);
                 Array.Sort(remove);
                 Console.WriteLine($"{shape}/{count} register={register[median]:F2} ms [{register[0]:F2}, {register[^1]:F2}] {registerBytes[median]} B " +
-                    $"remove={remove[median]:F2} ms [{remove[0]:F2}, {remove[^1]:F2}] {removeBytes[median]} B");
+                    $"remove={remove[median]:F2} ms [{remove[0]:F2}, {remove[^1]:F2}] {removeBytes[median]} B retained={retained} B");
             }
         }
     }
@@ -66,6 +70,15 @@ internal static class QuerySubscriptionChurnProbe
         }
 
         var parameter = LinqExpression.Parameter(typeof(Event), "e");
+        if (shape == "bucket")
+        {
+            return LinqExpression.Lambda<Func<Event, bool>>(
+                LinqExpression.AndAlso(
+                    LinqExpression.Equal(LinqExpression.Property(parameter, nameof(Event.P0)), LinqExpression.Constant(7)),
+                    LinqExpression.GreaterThan(LinqExpression.Property(parameter, nameof(Event.Damage)), LinqExpression.Constant(index))),
+                parameter);
+        }
+
         var mask = shape == "shared" ? 1 : index % 31 + 1;
         LinqExpression? body = null;
         for (var bit = 0; bit < 5; bit++)

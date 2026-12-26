@@ -23,12 +23,14 @@ internal static partial class HookChainModelFactory
             cancellationToken,
             capabilities,
             effects);
-        return projection ?? WholeEventProjection(eventType, eventProperties, capabilities, effects);
+        return projection ?? WholeEventProjection(
+            eventType, eventProperties, model.Compilation, capabilities, effects);
     }
 
     private static HookChainProjection WholeEventProjection(
         INamedTypeSymbol eventType,
         EquatableArray<EventPropertyModel> eventProperties,
+        Compilation compilation,
         ICollection<string> capabilities,
         ICollection<string> effects)
     {
@@ -36,15 +38,11 @@ internal static partial class HookChainModelFactory
         var fields = new string[eventProperties.Count];
         for (var i = 0; i < eventProperties.Count; i++)
         {
-            if (eventProperties[i].Capability is { Length: > 0 } capability)
-            {
-                capabilities.Add(capability);
-            }
-
             fields[i] = DotBoxDGenerationNames.Helpers.Var + "(" +
                 LiteralReader.StringLiteral(DotBoxDExpressionModelFactory.EventVariable(eventProperties[i].Name)) + ")";
         }
 
+        EventMemberCapabilities.AddWholeEvent(eventType, compilation, capabilities);
         effects.Add(DotBoxDGenerationNames.Effects.Alloc);
         return new HookChainProjection(
             Prefix: null,

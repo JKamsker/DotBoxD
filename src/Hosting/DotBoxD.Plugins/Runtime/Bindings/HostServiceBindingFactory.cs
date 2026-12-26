@@ -109,8 +109,8 @@ internal static partial class HostServiceBindingFactory
         }
     }
 
-    private static SandboxValue MarshalReturn(object? payload, Type? payloadType)
-        => payloadType is null ? SandboxValue.Unit : KernelRpcMarshaller.OutboundConverterFor(payloadType)(payload);
+    private static Func<object?, SandboxValue>? ReturnConverter(Type? payloadType)
+        => payloadType is null ? null : KernelRpcMarshaller.OutboundConverterFor(payloadType);
 
     internal static object?[] ConvertArguments(
         Type[] parameterTypes,
@@ -129,39 +129,6 @@ internal static partial class HostServiceBindingFactory
         }
 
         return values;
-    }
-
-    internal static void WriteAudit(
-        SandboxContext context,
-        string bindingId,
-        string capability,
-        SandboxEffect effects,
-        DateTimeOffset startedAt,
-        object? firstArgument)
-        => WriteAudit(context, context.Audit, bindingId, capability, effects, startedAt, firstArgument);
-
-    internal static void WriteAudit(
-        SandboxContext context,
-        IAuditSink audit,
-        string bindingId,
-        string capability,
-        SandboxEffect effects,
-        DateTimeOffset startedAt,
-        object? firstArgument)
-    {
-        context.Checkpoint();
-        var resourceId = firstArgument is string id ? $"entity:{id}" : bindingId;
-        // The event is created for this one write, so the in-memory sink can number it without copying it.
-        OwnedAuditWrites.Write(audit, new SandboxAuditEvent(
-            context.RunId,
-            "BindingCall",
-            startedAt,
-            true,
-            BindingId: bindingId,
-            CapabilityId: capability,
-            Effect: effects & (SandboxEffect.HostStateRead | SandboxEffect.HostStateWrite),
-            ResourceId: resourceId,
-            Fields: context.BindingAuditFields("host-service", startedAt)));
     }
 
     private static bool IsTaskLike(Type type)

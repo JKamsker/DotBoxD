@@ -11,7 +11,7 @@ The mental model behind it all is in [What is DotBoxD?](/overview/) - a two-minu
 
 - .NET SDK **10.0.2xx** (the repository pins it in `global.json`). The test suite also exercises
   the **.NET 8** and **.NET 9** runtimes, so install those runtimes if you intend to run all tests.
-- Any OS: Windows, Linux, macOS.
+- Any OS: Windows, Linux, macOS ([best effort](/reference/compatibility/#supported-configurations)).
 
 ## First win: a typed RPC call in five minutes
 

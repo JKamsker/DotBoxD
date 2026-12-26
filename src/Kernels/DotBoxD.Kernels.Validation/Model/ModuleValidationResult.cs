@@ -99,7 +99,9 @@ public sealed record ModuleValidationResult(
             copy.Add(RequireNonNull(value, paramName, "Set values cannot be null."));
         }
 
-        return copy.ToFrozenSet(StringComparer.Ordinal);
+        // Not a frozen set: these names come from the module, and names chosen to have the same hash make building one
+        // take quadratic time.
+        return new ReadOnlySet<string>(copy);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlySet<string>> CopyBindingReferences(

@@ -5,7 +5,8 @@ namespace DotBoxD.Services.Transport;
 /// <summary>Releases owned-frame send resources before producer completion is published.</summary>
 internal static class StreamFrameSendCleanup
 {
-    public static Exception? Finish(ref StreamFrameSendState state, Exception? error)
+    /// <summary>Cleans up the send and returns the exception to publish, or null on success.</summary>
+    public static Exception? Complete(ref StreamFrameSendState state, Exception? error)
     {
         var connection = state.Connection;
         var frame = state.Frame;
@@ -13,10 +14,30 @@ internal static class StreamFrameSendCleanup
         var writeStarted = state.Stage is StreamFrameSendStage.Write or StreamFrameSendStage.Flush;
         state = default;
 
-        return Finish(connection, frame, gateHeld, abortConnection: error is not null && writeStarted);
+        return Complete(connection, frame, gateHeld, error, writeStarted);
     }
 
-    public static Exception? Finish(
+    /// <summary>Cleans up the send and returns the exception to publish, or null on success.</summary>
+    public static Exception? Complete(
+        StreamConnection? connection,
+        PooledBufferWriter? frame,
+        bool gateHeld,
+        Exception? error,
+        bool writeStarted)
+    {
+        var startedWriteFailed = error is not null && writeStarted;
+        if (startedWriteFailed &&
+            connection is not null &&
+            StreamFrameSendFailure.IsCloseCancelledWrite(connection, error!))
+        {
+            // Decided before the abort below, which closes the connection as well.
+            error = StreamFrameSendFailure.CreateClosed();
+        }
+
+        return Finish(connection, frame, gateHeld, abortConnection: startedWriteFailed) ?? error;
+    }
+
+    private static Exception? Finish(
         StreamConnection? connection,
         PooledBufferWriter? frame,
         bool gateHeld,
@@ -54,13 +75,5 @@ internal static class StreamFrameSendCleanup
         }
 
         return cleanupError;
-    }
-
-    public static void FinishOrThrow(ref StreamFrameSendState state, Exception? error)
-    {
-        if (Finish(ref state, error) is { } cleanupError)
-        {
-            throw cleanupError;
-        }
     }
 }

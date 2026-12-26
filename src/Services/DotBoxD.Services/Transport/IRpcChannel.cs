@@ -13,6 +13,11 @@ public interface IRpcChannel : IAsyncDisposable
     /// <summary>
     /// Sends a framed message over the channel.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="ct"/> should cover only the wait to start writing. A started frame should be written in full, or
+    /// the channel closed, because a frame cut off midway corrupts every later one. Disposing the channel must end a
+    /// write in progress.
+    /// </remarks>
     Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default);
 
     /// <summary>

@@ -175,6 +175,11 @@ public sealed record SandboxType(string Name, IReadOnlyList<SandboxType> Argumen
 
     public bool Equals(SandboxType? other)
     {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
         if (other is null ||
             !StringComparer.Ordinal.Equals(Name, other.Name) ||
             Arguments.Count != other.Arguments.Count)

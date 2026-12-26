@@ -55,6 +55,7 @@ public sealed class TcpConnection : IValidatedSerialFrameChannel
     public string RemoteEndpoint { get; }
     internal NetworkStream SendStream => _stream;
     internal SemaphoreSlim SendGate => _sendLock;
+    bool IValidatedSerialFrameChannel.HasWriteInProgress => _sendLock.CurrentCount == 0;
     internal void ThrowIfDisposedForSend() => ThrowIfDisposed();
     internal void ReleaseSendGate() => TransportSendGate.ReleaseAfterSend(_sendLock, ref _disposed);
 

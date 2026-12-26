@@ -9,6 +9,14 @@ namespace DotBoxD.Plugins.Kernel;
 /// </summary>
 public sealed partial class InstalledKernel
 {
+    private long _liveCommitVersion;
+
+    /// <summary>
+    /// Changes at the end of every commit of live settings through this kernel, once it has written to the views or
+    /// rolled them back. A reader that starts during a commit therefore sees the version from before it.
+    /// </summary>
+    internal long LiveCommitVersion => Volatile.Read(ref _liveCommitVersion);
+
     public async ValueTask ModifySettingsAsync(
         IReadOnlyDictionary<string, object?> values,
         bool atomic = false,
@@ -76,16 +84,22 @@ public sealed partial class InstalledKernel
         }
     }
 
-    private void CommitSettings(IReadOnlyDictionary<string, object?> values)
+    private void CommitSettings(
+        IReadOnlyDictionary<string, object?> values,
+        object? sourceView = null,
+        long sourceVersion = 0)
     {
         lock (_lifecycleGate)
         {
             PluginKernelRevocation.ThrowIfRevoked(IsRevoked);
             var previousValues = Value.ToObjectValues(Manifest.LiveSettings);
+            // The view the values were read from already holds them. Writing them back would undo an assignment made to
+            // it since. After another commit, which may have written to that view, it is refreshed like any other.
+            var unchangedView = _liveCommitVersion == sourceVersion ? sourceView : null;
             Value.SetMany(values);
             try
             {
-                RefreshTypedValuesFromStore();
+                RefreshTypedValuesFromStore(unchangedView, values);
             }
             catch
             {
@@ -99,6 +113,10 @@ public sealed partial class InstalledKernel
                 }
 
                 throw;
+            }
+            finally
+            {
+                EndLiveCommit();
             }
         }
     }
@@ -129,7 +147,14 @@ public sealed partial class InstalledKernel
 
             throw;
         }
+        finally
+        {
+            EndLiveCommit();
+        }
     }
+
+    // Called under the lifecycle gate, so the increment cannot race another one.
+    private void EndLiveCommit() => Volatile.Write(ref _liveCommitVersion, _liveCommitVersion + 1);
 
     private void RestoreClassSettings<TState>(
         IReadOnlyDictionary<string, object?> previousValues,
@@ -173,7 +198,9 @@ public sealed partial class InstalledKernel
         }
     }
 
-    internal void RefreshTypedValuesFromStore()
+    private void RefreshTypedValuesFromStore(
+        object? sourceView = null,
+        IReadOnlyDictionary<string, object?>? sourceValues = null)
     {
         lock (_typedValueGate)
         {
@@ -187,7 +214,8 @@ public sealed partial class InstalledKernel
 
                 try
                 {
-                    LiveKernelValueFactory.PullFromStore(this, value);
+                    LiveKernelValueFactory.PullFromStore(
+                        this, value, ReferenceEquals(value, sourceView) ? sourceValues : null);
                 }
                 catch (Exception exception)
                 {
@@ -207,6 +235,9 @@ public sealed partial class InstalledKernel
         }
     }
 
-    internal void CommitSynchronizedLiveValues(IReadOnlyDictionary<string, object?> values)
-        => CommitSettings(values);
+    internal void CommitSynchronizedLiveValues(
+        IReadOnlyDictionary<string, object?> values,
+        object sourceView,
+        long sourceVersion)
+        => CommitSettings(values, sourceView, sourceVersion);
 }

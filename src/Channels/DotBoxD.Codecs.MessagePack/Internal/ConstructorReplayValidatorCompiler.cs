@@ -21,15 +21,10 @@ internal static class ConstructorReplayValidatorCompiler
         IReadOnlyList<PropertyInfo> parameterProperties,
         IReadOnlyList<PropertyInfo> boundProperties)
     {
-        if (!RuntimeFeature.IsDynamicCodeSupported ||
-            !RuntimeFeature.IsDynamicCodeCompiled)
-        {
-            return false;
-        }
-
         try
         {
-            return HasAccessibleShape(constructor, parameterProperties, boundProperties);
+            return CanCompileShape(constructor, parameterProperties, boundProperties) &&
+                boundProperties.All(static property => SupportsTypedEquality(property.PropertyType));
         }
         catch (Exception ex) when (!IsFatal(ex))
         {
@@ -40,16 +35,23 @@ internal static class ConstructorReplayValidatorCompiler
     public static Func<object, bool>? TryCreate(
         ConstructorInfo constructor,
         IReadOnlyList<PropertyInfo> parameterProperties,
-        IReadOnlyList<PropertyInfo> boundProperties)
-    {
-        if (!CanCompile(constructor, parameterProperties, boundProperties))
-        {
-            return null;
-        }
+        IReadOnlyList<PropertyInfo> boundProperties) =>
+        CanCompile(constructor, parameterProperties, boundProperties)
+            ? TryCreate(constructor, parameterProperties, boundProperties, static argument => argument, Equal)
+            : null;
 
+    public static Func<object, bool>? TryCreate(
+        ConstructorInfo constructor,
+        IReadOnlyList<PropertyInfo> parameterProperties,
+        IReadOnlyList<PropertyInfo> comparedProperties,
+        Func<Expression, Expression> prepareArgument,
+        Func<Type, Expression, Expression, Expression> equal)
+    {
         try
         {
-            return Create(constructor, parameterProperties, boundProperties).Compile();
+            return CanCompileShape(constructor, parameterProperties, comparedProperties)
+                ? Create(constructor, parameterProperties, comparedProperties, prepareArgument, equal).Compile()
+                : null;
         }
         catch (Exception ex) when (!IsFatal(ex))
         {
@@ -57,12 +59,14 @@ internal static class ConstructorReplayValidatorCompiler
         }
     }
 
-    private static bool HasAccessibleShape(
+    private static bool CanCompileShape(
         ConstructorInfo constructor,
         IReadOnlyList<PropertyInfo> parameterProperties,
         IReadOnlyList<PropertyInfo> boundProperties)
     {
-        if (!constructor.IsPublic ||
+        if (!RuntimeFeature.IsDynamicCodeSupported ||
+            !RuntimeFeature.IsDynamicCodeCompiled ||
+            !constructor.IsPublic ||
             constructor.DeclaringType is not { IsVisible: true })
         {
             return false;
@@ -80,8 +84,7 @@ internal static class ConstructorReplayValidatorCompiler
 
         for (var i = 0; i < boundProperties.Count; i++)
         {
-            if (!IsAccessible(boundProperties[i]) ||
-                !SupportsTypedEquality(boundProperties[i].PropertyType))
+            if (!IsAccessible(boundProperties[i]))
             {
                 return false;
             }
@@ -95,13 +98,15 @@ internal static class ConstructorReplayValidatorCompiler
         property.DeclaringType is { IsVisible: true } &&
         property.PropertyType.IsVisible;
 
-    private static bool IsFatal(Exception exception) =>
+    internal static bool IsFatal(Exception exception) =>
         exception is OutOfMemoryException or StackOverflowException or AccessViolationException;
 
     private static Expression<Func<object, bool>> Create(
         ConstructorInfo constructor,
         IReadOnlyList<PropertyInfo> parameterProperties,
-        IReadOnlyList<PropertyInfo> boundProperties)
+        IReadOnlyList<PropertyInfo> boundProperties,
+        Func<Expression, Expression> prepareArgument,
+        Func<Type, Expression, Expression, Expression> equal)
     {
         var declaringType = constructor.DeclaringType
             ?? throw new InvalidOperationException("Constructor has no declaring type.");
@@ -113,7 +118,7 @@ internal static class ConstructorReplayValidatorCompiler
         for (var i = 0; i < arguments.Length; i++)
         {
             var propertyValue = Expression.Property(source, parameterProperties[i]);
-            arguments[i] = Expression.Convert(propertyValue, constructorParameters[i].ParameterType);
+            arguments[i] = Expression.Convert(prepareArgument(propertyValue), constructorParameters[i].ParameterType);
         }
 
         Expression valuesMatch = Expression.Constant(true);
@@ -122,7 +127,7 @@ internal static class ConstructorReplayValidatorCompiler
             var property = boundProperties[i];
             valuesMatch = Expression.AndAlso(
                 valuesMatch,
-                Equal(
+                equal(
                     property.PropertyType,
                     Expression.Property(source, property),
                     Expression.Property(replayed, property)));

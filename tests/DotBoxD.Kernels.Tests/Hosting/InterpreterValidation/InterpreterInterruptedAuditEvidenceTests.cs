@@ -20,6 +20,14 @@ public sealed class InterpreterInterruptedAuditEvidenceTests
     [InlineData(SandboxErrorCode.Timeout, false, true)]
     [InlineData(SandboxErrorCode.Cancelled, true, true)]
     [InlineData(SandboxErrorCode.Cancelled, false, true)]
+    [InlineData(SandboxErrorCode.BindingFailure, true, false)]
+    [InlineData(SandboxErrorCode.BindingFailure, true, true)]
+    [InlineData(SandboxErrorCode.BindingFailure, false, false)]
+    [InlineData(SandboxErrorCode.BindingFailure, false, true)]
+    [InlineData(SandboxErrorCode.PermissionDenied, true, false)]
+    [InlineData(SandboxErrorCode.PermissionDenied, true, true)]
+    [InlineData(SandboxErrorCode.PermissionDenied, false, false)]
+    [InlineData(SandboxErrorCode.PermissionDenied, false, true)]
     public async Task Interruption_preserves_error_and_single_call_accounting(
         SandboxErrorCode errorCode,
         bool writeSuccessFirst,

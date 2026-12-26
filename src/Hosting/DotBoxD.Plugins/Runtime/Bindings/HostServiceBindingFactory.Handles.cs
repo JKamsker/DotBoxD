@@ -122,10 +122,17 @@ internal static partial class HostServiceBindingFactory
         var handleValues = ConvertArguments(handleCallTarget.ParameterTypes, args, factoryCallTarget.ParameterTypes.Length);
         var result = handleCallTarget.Invoke(handle, handleValues);
         var payload = await handleCallTarget.ReadReturnAsync(result, cancellationToken).ConfigureAwait(false);
-        var value = MarshalReturn(payload, payloadType);
         var auditValue = factoryValues.Length > 0 ? factoryValues[0] : handleValues.Length > 0 ? handleValues[0] : null;
-        WriteAudit(context, metadata.Id, metadata.Capability, metadata.Effects, startedAt, auditValue);
-        return value;
+        return HostServiceCallCompletion.Complete(
+            context,
+            context.Audit,
+            metadata.Id,
+            metadata.Capability,
+            metadata.Effects,
+            startedAt,
+            auditValue,
+            payload,
+            ReturnConverter(payloadType));
     }
 
     private readonly record struct HandleBindingMetadata(

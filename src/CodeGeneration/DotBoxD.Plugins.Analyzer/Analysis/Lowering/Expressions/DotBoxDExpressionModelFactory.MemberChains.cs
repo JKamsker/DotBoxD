@@ -206,9 +206,18 @@ internal static partial class DotBoxDExpressionModelFactory
         MemberAccessExpressionSyntax member,
         DotBoxDExpressionLoweringContext context)
     {
-        if (context.Capabilities is null ||
-            context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is not IPropertySymbol property)
+        if (context.Capabilities is null)
         {
+            return;
+        }
+
+        if (context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is not IPropertySymbol property)
+        {
+            EventMemberCapabilities.AddUnboundRead(
+                context.RootElementType,
+                member.Name.Identifier.ValueText,
+                context.SemanticModel.Compilation,
+                context.Capabilities);
             return;
         }
 
@@ -216,6 +225,12 @@ internal static partial class DotBoxDExpressionModelFactory
         {
             context.Capabilities.Add(capability);
         }
+
+        EventMemberCapabilities.AddRead(
+            member,
+            context.SemanticModel,
+            context.Capabilities,
+            context.CancellationToken);
     }
 
     private static void CollectRecordMemberCapability(

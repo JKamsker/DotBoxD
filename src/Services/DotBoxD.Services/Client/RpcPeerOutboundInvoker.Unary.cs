@@ -163,7 +163,7 @@ internal sealed partial class RpcPeerOutboundInvoker
             try
             {
                 // False when the deadline passed first; the pending then reports the timeout below.
-                _ = await AwaitRequestWriteAsync(sendTask, pending, deadline).ConfigureAwait(false);
+                _ = await AwaitRequestWriteAsync(sendTask, pending, deadline, ct).ConfigureAwait(false);
             }
             catch (Exception) when (ct.IsCancellationRequested)
             {

@@ -13,7 +13,15 @@ const apiSidebar = existsSync(apiSidebarPath)
   ? JSON.parse(readFileSync(apiSidebarPath, 'utf8'))
   : [];
 
+// The landing page shows the version the packages are built with, so it cannot go stale.
+const buildProps = readFileSync(new URL('../Directory.Build.props', import.meta.url), 'utf8');
+const version = buildProps.match(/<VersionPrefix>([^<]+)<\/VersionPrefix>/)?.[1];
+if (!version) {
+  throw new Error('Directory.Build.props declares no VersionPrefix.');
+}
+
 export default defineConfig({
+  vite: { define: { 'import.meta.env.DOTBOXD_VERSION': JSON.stringify(version) } },
   site: 'https://dotboxd.kamsker.at',
   integrations: [
     // Renders ```mermaid code fences client-side; must come before starlight().
@@ -99,7 +107,7 @@ export default defineConfig({
             { label: 'RPC quick start', slug: 'channels/quick-start' },
             { label: 'API reference', slug: 'channels/api-reference' },
             { label: 'Named-pipe transport', slug: 'channels/named-pipe-transport' },
-            { label: 'WebSocket setup', slug: 'channels/websocket-setup' },
+            { label: 'WebSocket', slug: 'channels/websocket-setup' },
             { label: 'Unity integration', slug: 'channels/unity-integration' },
             { label: 'Performance', slug: 'channels/performance' },
           ],
@@ -108,6 +116,8 @@ export default defineConfig({
           label: 'Security',
           items: [
             { label: 'Sandbox caveats', slug: 'security/sandbox-caveats' },
+            { label: 'Transport security', slug: 'security/transport' },
+            { label: 'Signed plugins & upgrades', slug: 'security/signed-plugins' },
             {
               label: 'Security policy',
               link: 'https://github.com/JKamsker/DotBoxD/blob/main/SECURITY.md',
@@ -118,7 +128,13 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'Glossary', slug: 'reference/glossary' },
+            {
+              label: 'Changelog',
+              link: 'https://github.com/JKamsker/DotBoxD/blob/main/CHANGELOG.md',
+            },
+            { label: 'Compatibility and support', slug: 'reference/compatibility' },
             { label: 'Diagnostics (DBXS / DBXK)', slug: 'reference/diagnostics' },
+            { label: 'Explain a denied plugin', slug: 'reference/explain-denials' },
             { label: 'Consumer testing kit', slug: 'reference/testing' },
             { label: 'Schemas', slug: 'reference/schemas' },
             {

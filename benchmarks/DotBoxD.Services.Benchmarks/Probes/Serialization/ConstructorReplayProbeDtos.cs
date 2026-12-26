@@ -108,3 +108,32 @@ public sealed class ConstructorReplayComplexDerivedDto : ConstructorReplayComple
     {
     }
 }
+
+public sealed class ConstructorReplayMixedDto
+{
+    public ConstructorReplayMixedDto(int id, int? parentId, string name, List<string> tags, IReadOnlyList<double> samples)
+    {
+        Id = id;
+        ParentId = parentId;
+        Name = name;
+        Tags = tags;
+        Samples = samples;
+    }
+
+    public int Id { get; }
+
+    public int? ParentId { get; }
+
+    public string Name { get; }
+
+    public List<string> Tags { get; }
+
+    public IReadOnlyList<double> Samples { get; }
+}
+
+public sealed class ConstructorReplayNestedDto
+{
+    public ConstructorReplayNestedDto(ConstructorReplayStableDto[] items) => Items = items;
+
+    public ConstructorReplayStableDto[] Items { get; }
+}

@@ -13,6 +13,18 @@ public sealed class TrustedIndexPredicateExtractorTests
 
     private sealed record NestedDamageEvent(NestedDamage Damage);
 
+    private class DamageBase
+    {
+        public int Level { get; init; }
+    }
+
+    private sealed class InheritedDamage : DamageBase
+    {
+        public int Secret { get; init; }
+    }
+
+    private sealed record InheritedDamageEvent(InheritedDamage Damage);
+
     [Fact]
     public void Extract_stops_after_assignment_to_event_backed_parameter()
     {
@@ -45,6 +57,23 @@ public sealed class TrustedIndexPredicateExtractorTests
     }
 
     [Fact]
+    public void Extract_counts_inherited_members_like_the_marshaller()
+    {
+        Parameter[] parameters = [new("e_Damage", SandboxType.Record([SandboxType.I32, SandboxType.I32]))];
+        var package = Package(
+        [
+            new ReturnStatement(
+                new BinaryExpression(RecordGet(new VariableExpression("e_Damage", Span), 0), ">=", Int(5), Span),
+                Span)
+        ],
+            parameters);
+
+        var predicate = Assert.Single(TrustedIndexPredicateExtractor.Extract<InheritedDamageEvent>(package, parameters));
+
+        Assert.Equal("Damage.Level", predicate.Path);
+    }
+
+    [Fact]
     public void Extract_resolves_record_get_to_dotted_event_path()
     {
         var parameters = NestedEventParameters();
@@ -62,6 +91,33 @@ public sealed class TrustedIndexPredicateExtractorTests
         Assert.Equal(IndexPredicateOperator.GreaterThanOrEqual, predicate.Operator);
         Assert.Equal(5, predicate.Value);
         Assert.Equal("int", predicate.ValueType);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void Extract_ignores_string_equals_defined_by_the_module(bool moduleDefinesIt, int expected)
+    {
+        IReadOnlyList<Parameter> parameters = [new("e_Kind", SandboxType.String)];
+        var kindIsA = new CallExpression(
+            "string.equals",
+            [new VariableExpression("e_Kind", Span), new LiteralExpression(SandboxValue.FromString("a"), Span)],
+            null,
+            Span);
+        SandboxFunction[] extra = moduleDefinesIt
+            ? [new SandboxFunction(
+                "string.equals",
+                IsEntrypoint: false,
+                [new("a", SandboxType.String), new("b", SandboxType.String)],
+                SandboxType.Bool,
+                [new ReturnStatement(new LiteralExpression(SandboxValue.FromBool(true), Span), Span)])]
+            : [];
+
+        var predicates = TrustedIndexPredicateExtractor.Extract(
+            Package([new ReturnStatement(kindIsA, Span)], parameters, extra),
+            parameters);
+
+        Assert.Equal(expected, predicates.Count);
     }
 
     private static IReadOnlyList<Parameter> EventParameters()
@@ -85,7 +141,8 @@ public sealed class TrustedIndexPredicateExtractorTests
 
     private static PluginPackage Package(
         IReadOnlyList<Statement> shouldHandleBody,
-        IReadOnlyList<Parameter>? parameters = null)
+        IReadOnlyList<Parameter>? parameters = null,
+        params SandboxFunction[] extraFunctions)
     {
         parameters ??= EventParameters();
         var shouldHandle = new SandboxFunction(
@@ -106,7 +163,7 @@ public sealed class TrustedIndexPredicateExtractorTests
             SemVersion.One,
             SemVersion.One,
             [],
-            [shouldHandle, handle],
+            [shouldHandle, handle, .. extraFunctions],
             new Dictionary<string, string>());
         var manifest = new PluginManifest(
             "test.index",

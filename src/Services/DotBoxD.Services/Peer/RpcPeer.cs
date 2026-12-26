@@ -80,6 +80,7 @@ public sealed partial class RpcPeer : IAsyncDisposable, IRpcInvoker
             _outbound,
             _streams,
             frameProcessor,
+            () => _sender.HasWriteInProgress,
             MarkClosed,
             RaiseReadError,
             RaiseDisconnected);

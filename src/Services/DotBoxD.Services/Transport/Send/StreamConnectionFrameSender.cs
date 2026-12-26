@@ -50,8 +50,9 @@ internal static class StreamConnectionFrameSender
             cancellationToken.ThrowIfCancellationRequested();
             connection.ThrowIfDisposedForSend();
 
+            // Frames are atomic: the caller's token covers only the gate wait (see StreamFrameSendDriver).
             writeStarted = true;
-            var write = connection.SendStream.WriteAsync(data, cancellationToken);
+            var write = connection.SendStream.WriteAsync(data, connection.WriteLifetimeToken);
             if (!write.IsCompleted)
             {
                 pendingHandoffStarted = true;
@@ -68,7 +69,7 @@ internal static class StreamConnectionFrameSender
             write.GetAwaiter().GetResult();
             if (connection.SendStream is not PipeStream)
             {
-                var flush = connection.SendStream.FlushAsync(cancellationToken);
+                var flush = connection.SendStream.FlushAsync(connection.WriteLifetimeToken);
                 if (!flush.IsCompleted)
                 {
                     pendingHandoffStarted = true;
@@ -142,12 +143,12 @@ internal static class StreamConnectionFrameSender
         Exception? error,
         bool writeStarted)
     {
-        var cleanupError = StreamFrameSendCleanup.Finish(
+        error = StreamFrameSendCleanup.Complete(
             connection,
             frame,
             gateHeld,
-            abortConnection: error is not null && writeStarted);
-        error = cleanupError ?? error;
+            error,
+            writeStarted);
         return error is null
             ? default
             : StreamFrameSendFailure.Create(error);

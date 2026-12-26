@@ -61,8 +61,10 @@ internal sealed partial class RpcPeerOutboundInvoker
         try
         {
             var deadline = GetRequestDeadline();
-            var written = await AwaitRequestWriteAsync(SendOwnedFrameAsync(frame, ct), pending, deadline)
+            var written = await AwaitRequestWriteAsync(SendOwnedFrameAsync(frame, ct), pending, deadline, ct)
                 .ConfigureAwait(false);
+            ThrowIfCanceledWithoutWrite(written, pending, ct);
+
             // Written, or timed out while still queued: either way the request may reach the remote, so a cancel follows.
             requestSent = true;
             if (written)
@@ -124,6 +126,15 @@ internal sealed partial class RpcPeerOutboundInvoker
                     await outboundStreams.DisposeAsync().ConfigureAwait(false);
                 }
             }
+        }
+    }
+
+    // A response may have arrived before the write ended, but the call's uploads never started, so cancellation wins.
+    private static void ThrowIfCanceledWithoutWrite(bool written, PendingReceivedResponse pending, CancellationToken ct)
+    {
+        if (!written && pending.CancellationKind == PendingCancellationKind.None)
+        {
+            ct.ThrowIfCancellationRequested();
         }
     }
 

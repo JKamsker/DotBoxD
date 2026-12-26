@@ -16,8 +16,8 @@ internal sealed class RpcGrantExpiry(CancellationTokenSource request, Cancellati
     public bool CancelledRequest => _cancelledRequest;
 
     /// <summary>
-    /// The token for the request's frame writes. A cancelled write may leave a partial frame, which closes the
-    /// connection, so expiry lets a started write finish; only the stopping peer cancels it.
+    /// The token for the request's frame writes. On a custom channel a cancelled write may leave a partial
+    /// frame, so expiry lets a started write finish; the built-in connections ignore the token once a write started.
     /// </summary>
     public CancellationToken WriteToken => peerStopping;
 

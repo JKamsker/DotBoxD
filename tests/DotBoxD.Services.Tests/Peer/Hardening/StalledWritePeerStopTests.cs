@@ -8,6 +8,7 @@ using DotBoxD.Services.Protocol;
 using DotBoxD.Services.Serialization;
 using DotBoxD.Services.Server;
 using DotBoxD.Services.Streaming.Remote;
+using DotBoxD.Services.Testing;
 using DotBoxD.Services.Transport;
 using Xunit;
 
@@ -19,16 +20,22 @@ public sealed class StalledWritePeerStopTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
     [Theory]
-    [InlineData("Run", MessageType.Response, true)]
-    [InlineData("Fail", MessageType.Error, true)]
-    [InlineData("Upload", MessageType.StreamCancel, true)]
-    [InlineData("Upload", MessageType.StreamCancel, false)]
-    [InlineData("Stream", MessageType.Error, true)]
-    [InlineData("Stream", MessageType.Error, false)]
-    public async Task Remote_close_ends_a_stalled_write(string method, MessageType stalled, bool policyBound)
+    [InlineData("Run", MessageType.Response, true, false)]
+    [InlineData("Run", MessageType.Response, true, true)]
+    [InlineData("Fail", MessageType.Error, true, false)]
+    [InlineData("Fail", MessageType.Error, true, true)]
+    [InlineData("Upload", MessageType.StreamCancel, true, false)]
+    [InlineData("Upload", MessageType.StreamCancel, true, true)]
+    [InlineData("Upload", MessageType.StreamCancel, false, false)]
+    [InlineData("Upload", MessageType.StreamCancel, false, true)]
+    [InlineData("Stream", MessageType.Error, true, false)]
+    [InlineData("Stream", MessageType.Error, true, true)]
+    [InlineData("Stream", MessageType.Error, false, false)]
+    [InlineData("Stream", MessageType.Error, false, true)]
+    public async Task Remote_close_ends_a_stalled_write(string method, MessageType stalled, bool policyBound, bool wrapped)
     {
         using var stream = new StalledWriteStream(method, stalled);
-        var peer = CreatePeer(stream, policyBound);
+        var peer = CreatePeer(stream, policyBound, wrapped);
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         peer.Disconnected += (_, _) => disconnected.TrySetResult();
         peer.Start();
@@ -77,7 +84,7 @@ public sealed class StalledWritePeerStopTests
         await Assert.ThrowsAsync<ServiceConnectionException>(() => call.WaitAsync(TestTimeout));
     }
 
-    private static RpcPeer CreatePeer(Stream stream, bool policyBound)
+    private static RpcPeer CreatePeer(Stream stream, bool policyBound, bool wrapped = false)
     {
         var identity = new PluginIdentity("stalled", "1");
         var options = policyBound
@@ -90,7 +97,13 @@ public sealed class StalledWritePeerStopTests
                 InboundCapabilityResolver = static (_, _, _) => "work.run"
             }
             : new RpcPeerOptions { MaxResponseStreamsPerPeer = 1 };
-        return RpcPeer.Over(new StreamConnection(stream, ownsStream: false), new MessagePackRpcSerializer(), options)
+        IRpcChannel channel = new StreamConnection(stream, ownsStream: false);
+        if (wrapped)
+        {
+            channel = new FaultInjectingRpcChannel(channel, static (_, _, _) => default);
+        }
+
+        return RpcPeer.Over(channel, new MessagePackRpcSerializer(), options)
             .Provide(new WorkDispatcher());
     }
 

@@ -2,6 +2,7 @@ using System.Threading.Tasks.Sources;
 
 namespace DotBoxD.Services.Benchmarks.Probes;
 
+/// <summary>Ignores the token, which a StreamConnection cancels only when it closes.</summary>
 internal sealed class ControlledWriteStream : Stream, IValueTaskSource
 {
     private ManualResetValueTaskSourceCore<bool> _pendingWrite;
@@ -63,7 +64,6 @@ internal sealed class ControlledWriteStream : Stream, IValueTaskSource
         ReadOnlyMemory<byte> buffer,
         CancellationToken cancellationToken = default)
     {
-        RejectCancelableToken(cancellationToken);
         if (!ForcePending)
         {
             RecordWrite(buffer.Span);
@@ -98,7 +98,6 @@ internal sealed class ControlledWriteStream : Stream, IValueTaskSource
 
     public override Task FlushAsync(CancellationToken cancellationToken)
     {
-        RejectCancelableToken(cancellationToken);
         _flushes++;
         return Task.CompletedTask;
     }
@@ -114,15 +113,6 @@ internal sealed class ControlledWriteStream : Stream, IValueTaskSource
         _writes++;
         _bytes += buffer.Length;
         _checksum += CalculateChecksum(buffer);
-    }
-
-    private static void RejectCancelableToken(CancellationToken cancellationToken)
-    {
-        if (cancellationToken.CanBeCanceled)
-        {
-            throw new InvalidOperationException(
-                "This allocation probe accepts only CancellationToken.None.");
-        }
     }
 
     private static long CalculateChecksum(ReadOnlySpan<byte> buffer)

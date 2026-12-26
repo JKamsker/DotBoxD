@@ -32,6 +32,9 @@ internal static class SafeHttpUriAudit
            SafeHttpAuthority.TryFromRequest(right, out var rightAuthority) &&
            string.Equals(leftAuthority.Host, rightAuthority.Host, StringComparison.Ordinal);
 
+    // Unescaping can produce spaces and control characters. The host refuses audit text that SanitizeAndRedact
+    // would still change, so both passes have to run here.
     private static string SafePath(Uri uri)
-        => AuditTextSanitizer.RedactPathSegments(Uri.UnescapeDataString(uri.AbsolutePath));
+        => AuditTextSanitizer.SanitizeAndRedact(
+            AuditTextSanitizer.RedactPathSegments(Uri.UnescapeDataString(uri.AbsolutePath)));
 }
