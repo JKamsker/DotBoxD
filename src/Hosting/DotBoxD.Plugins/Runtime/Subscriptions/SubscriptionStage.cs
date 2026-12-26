@@ -82,10 +82,10 @@ public class SubscriptionStage<TEvent, TCurrent, TContext>
     {
         ArgumentNullException.ThrowIfNull(handler);
         var project = _project;
-        return _root.RunLocal(async (e, ctx) =>
+        return _root.RunLocal(async (e, rawContext, ctx) =>
         {
             var (ok, value) = await project(e, ctx).ConfigureAwait(false);
-            if (ok)
+            if (ok && !rawContext.CancellationToken.IsCancellationRequested)
             {
                 await handler(value, ctx).ConfigureAwait(false);
             }
