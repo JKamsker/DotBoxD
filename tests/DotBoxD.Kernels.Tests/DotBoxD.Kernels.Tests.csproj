@@ -59,6 +59,7 @@
     <ProjectReference Include="..\..\src\Isolation\DotBoxD.Isolation\DotBoxD.Isolation.csproj" />
     <ProjectReference Include="..\DotBoxD.Isolation.TestWorker\DotBoxD.Isolation.TestWorker.csproj" />
     <ProjectReference Include="..\..\src\Hosting\DotBoxD.Plugins\DotBoxD.Plugins.csproj" />
+    <ProjectReference Include="..\..\tools\DotBoxD.Cli\DotBoxD.Cli.csproj" />
     <ProjectReference Include="..\..\src\Hosting\DotBoxD.Queryable\DotBoxD.Queryable.csproj" />
     <ProjectReference Include="..\..\samples\GameServer\Examples.GameServer.Server.Abstractions\Examples.GameServer.Server.Abstractions.csproj" Aliases="GameServerAbstractions" />
     <ProjectReference Include="..\..\samples\GameServer\Examples.GameServer.Plugin\Examples.GameServer.Plugin.csproj" Aliases="GameServerPlugin" />

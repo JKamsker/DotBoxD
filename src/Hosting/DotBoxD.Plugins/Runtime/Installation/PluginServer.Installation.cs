@@ -22,16 +22,14 @@ public sealed partial class PluginServer
 
         ArgumentNullException.ThrowIfNull(package);
         ThrowIfDisposed();
-        PluginPackageValidator.Validate(package);
-        var installPolicy = policy ?? _defaultPolicy;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, capabilitySession: null, cancellationToken);
-        var plan = await _host.PrepareAsync(
-                sandboxModule,
-                sandboxPolicy,
+        var plan = await PrepareInstallAsync(
+                package,
+                policy ?? _defaultPolicy,
+                session: null,
+                asServerExtension: false,
                 cancellationToken)
             .ConfigureAwait(false);
         ThrowIfDisposed();
-        PluginPackageValidator.ValidatePrepared(package, plan, Events, installPolicy);
         var kernels = new InstalledKernel[degreeOfParallelism];
         for (var i = 0; i < kernels.Length; i++)
         {
@@ -78,13 +76,14 @@ public sealed partial class PluginServer
     {
         ArgumentNullException.ThrowIfNull(package);
         ThrowIfDisposed();
-        RpcKernelPackageValidator.Validate(package);
-        var installPolicy = policy ?? _defaultPolicy;
         var session = (owner as PluginSession)?.CapabilitySession;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session, cancellationToken);
-        var plan = await _host.PrepareAsync(sandboxModule, sandboxPolicy, cancellationToken)
+        var plan = await PrepareInstallAsync(
+                package,
+                policy ?? _defaultPolicy,
+                session,
+                asServerExtension: true,
+                cancellationToken)
             .ConfigureAwait(false);
-        RpcKernelPackageValidator.ValidatePrepared(package, plan, installPolicy);
         var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner, session);
         await PrecompileOrRevokeAsync(kernel, cancellationToken).ConfigureAwait(false);
         var replaced = AddKernel(kernel);
@@ -107,16 +106,14 @@ public sealed partial class PluginServer
     {
         ArgumentNullException.ThrowIfNull(package);
         ThrowIfDisposed();
-        PluginPackageValidator.Validate(package);
-        var installPolicy = policy ?? _defaultPolicy;
         var session = (owner as PluginSession)?.CapabilitySession;
-        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session, cancellationToken);
-        var plan = await _host.PrepareAsync(
-                sandboxModule,
-                sandboxPolicy,
+        var plan = await PrepareInstallAsync(
+                package,
+                policy ?? _defaultPolicy,
+                session,
+                asServerExtension: false,
                 cancellationToken)
             .ConfigureAwait(false);
-        PluginPackageValidator.ValidatePrepared(package, plan, Events, installPolicy);
         var kernel = new InstalledKernel(_host, plan, package, _executionMode, owner, session);
         await PrecompileOrRevokeAsync(kernel, cancellationToken).ConfigureAwait(false);
         if (deferActivation)
@@ -137,6 +134,40 @@ public sealed partial class PluginServer
 
         ThrowIfDisposedAfterRegistration(kernel);
         return kernel;
+    }
+
+    // Every check of the package and policy. ExplainInstallAsync runs the same method, so the two cannot disagree
+    // about them. Registration can still reject the kernel, for example when another session owns its id.
+    private async ValueTask<ExecutionPlan> PrepareInstallAsync(
+        PluginPackage package,
+        SandboxPolicy installPolicy,
+        Capabilities.CapabilitySession? session,
+        bool asServerExtension,
+        CancellationToken cancellationToken)
+    {
+        if (asServerExtension)
+        {
+            RpcKernelPackageValidator.Validate(package);
+        }
+        else
+        {
+            PluginPackageValidator.Validate(package);
+        }
+
+        var (sandboxModule, sandboxPolicy) = PrepareSandboxInputs(package, installPolicy, session, cancellationToken);
+        var plan = await _host.PrepareAsync(sandboxModule, sandboxPolicy, cancellationToken).ConfigureAwait(false);
+        if (asServerExtension)
+        {
+            RpcKernelPackageValidator.ValidatePrepared(package, plan, installPolicy);
+        }
+        else
+        {
+            PluginPackageValidator.ValidatePrepared(package, plan, Events, installPolicy);
+        }
+
+        // The kernel builds its store the same way; checking here lets an explanation see a default the policy refuses.
+        _ = LiveSettingStore.FromDefinitions(package.Manifest.LiveSettings, plan.Budget.MaxStringLength);
+        return plan;
     }
 
     // A kernel that never reaches the registry must still release the compiled executables it pinned.

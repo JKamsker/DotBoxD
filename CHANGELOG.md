@@ -37,6 +37,10 @@ Services, Kernels, and Pushdown.
   getter-only properties, private setters, or DTO constructor layouts before the configured
   `ISerializer` can handle them. RPC-specific payload restrictions and explicit-union validation remain
   enforced by the generator.
+- **Explained denials:** `PluginServer.ExplainInstallAsync`, `PluginInspection` and
+  `CapabilityAuthorizer.Explain` report why a plugin or call is denied, which lowered operations a kernel
+  runs and which backend it starts on. `tools/DotBoxD.Cli` does the same for an exported package. See
+  [Explain a denied plugin](https://dotboxd.kamsker.at/reference/explain-denials/).
 - **GameServer example:** `samples/GameServer/Examples.GameServer.Server` is the maintained
   runnable example for service IPC, event kernels, live settings, host bindings, policies, and
   kernel RPC. Removed sample coverage is tracked in

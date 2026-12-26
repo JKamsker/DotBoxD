@@ -97,6 +97,7 @@ public Exception? LastAsyncUpdateError => _pendingLiveUpdates.LastError
 public Exception? LastAsyncUpdateError => Kernel.LastAsyncUpdateError
 public ExecutionMode ActualMode { get; init; }
 public ExecutionMode RequestedMode { get; init; }
+public ExecutionPlan? Plan { get; init; }
 public Func<Kernel.InstalledKernel, bool>? KernelFilter { get; init; }
 public Func<KernelWireTerminal, KernelWireTerminal>? ClassifyOverride { get; init; }
 public Guid ReadGuid()
@@ -187,6 +188,7 @@ public interface ILiveSetting
 public interface IServerExtensionClientRegistry :
 public interface IServerExtensionWireClient : DotBoxD.Abstractions.IServerExtensionWireClient
 public IPluginEventAdapter<TEvent> Resolve<TEvent>()
+public IReadOnlyList<CapabilityExplanation> InstallPermissions { get; init; } = []
 public IReadOnlyList<HookSubscriptionManifest> Subscriptions { get => _subscriptions; init => _subscriptions = PluginModelCopy.List(value, nameof(Subscriptions)); }
 public IReadOnlyList<IndexedPredicate> HonoredPredicates { get; }
 public IReadOnlyList<IndexedPredicate> IndexedPredicates { get; init; }
@@ -557,10 +559,14 @@ public sealed partial class RemoteHookPipeline<TEvent, TContext>
 public sealed partial class RemoteHookPipeline<TEvent>
 public sealed partial class RemoteHookStage<TEvent, TCurrent, TContext>
 public sealed partial class RemoteHookStage<TEvent, TCurrent>
+public sealed record ExecutionExplanation(ExecutionMode SelectedMode, string Reason)
 public sealed record HookSubscriptionManifest(string Event, string Kernel)
 public sealed record IndexedPredicate( string Path, IndexPredicateOperator Operator, object? Value, string ValueType)
+public sealed record InspectedCapability( CapabilityExplanation Decision, bool Requested, bool Required, IReadOnlyList<string> Bindings)
 public sealed record KernelEntrypoints(string ShouldHandle, string Handle)
+public sealed record KernelInspection( string ModuleId, bool Accepted, IReadOnlyList<SandboxDiagnostic> Diagnostics, IReadOnlyList<InspectedCapability> Capabilities, IReadOnlyList<BindingSignature> Bindings, ResourceLimits Limits, IReadOnlyList<LoweredOperation> Operations, bool OperationsTruncated)
 public sealed record LiveSettingDefinition( string Name, string Type, object? DefaultValue, object? Min = null, object? Max = null)
+public sealed record LoweredOperation(string Function, string Kind, string Name, int Depth, SourceSpan Span)
 public sealed record PluginDiagnosticReference( string Code, PluginDiagnosticPhase Phase, PluginDiagnosticAudience Audience, string Meaning, string LikelyCause, string Remediation)
 public sealed record PluginExecutionObservation( string Entrypoint, ExecutionMode RequestedMode, ExecutionMode ActualMode, bool Succeeded, SandboxErrorCode? ErrorCode, SandboxErrorCode? FallbackReason, string CacheStatus, string? RuntimeForm, string? CacheKey, string? ArtifactHash, string? MaterializationStatus)
 public sealed record PluginManifest( string PluginId, string Contract, ExecutionMode Mode, IReadOnlyList<string> Effects, IReadOnlyList<LiveSettingDefinition> LiveSettings, IReadOnlyList<HookSubscriptionManifest> Subscriptions)
@@ -579,11 +585,13 @@ public static class IRBuilder
 public static class KernelPackageRegistry
 public static class KernelRpcValueConverter
 public static class PluginDiagnosticCodes
+public static class PluginInspection
 public static class PluginMessageBindings
 public static class PluginPackageJsonSchemas
 public static class PluginPackageJsonSerializer
 public static class PluginServerJsonExtensions
 public static EventIndexMatcher<TEvent> Create(IReadOnlyList<IndexedPredicate> predicates)
+public static ExecutionExplanation ExplainExecution( ExecutionPlan plan, string entrypoint, SandboxExecutionOptions options, int runCount = 1, bool? compilerAvailable = null)
 public static int Unregister(Type kernelType)
 public static int UnregisterLoadContext(AssemblyLoadContext context)
 public static IRBuilder<TInput> For<TInput>()
@@ -592,6 +600,7 @@ public static IReadOnlyCollection<string> IndexKeyNames => (IReadOnlyCollection<
 public static IReadOnlyList<PluginDiagnosticReference> All => References
 public static IRKernel FromPackage(PluginPackage package) => new(package, projectedPayloadDecoder: null)
 public static IRKernel FromPackage<TProjected>( PluginPackage package, Func<ReadOnlyMemory<byte>, TProjected> projectedPayloadDecoder)
+public static KernelInspection Explain( SandboxModule module, IBindingCatalog bindings, SandboxPolicy policy, CapabilitySession? session = null)
 public static KernelRpcValue Bool(bool value)
 public static KernelRpcValue DecodeValue(ReadOnlyMemory<byte> payload)
 public static KernelRpcValue Double(double value)
@@ -730,6 +739,7 @@ public ValueTask<byte[]> InvokeServerExtensionRpcAsync( DotBoxD.Capabilities.Cap
 public ValueTask<InstalledKernel> InstallAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public ValueTask<InstalledKernel> InstallServerExtensionAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public ValueTask<InstalledKernelPool> InstallPoolAsync( PluginPackage package, int degreeOfParallelism, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
+public ValueTask<KernelInspection> ExplainInstallAsync( PluginPackage package, SandboxPolicy? policy = null, CancellationToken cancellationToken = default)
 public ValueTask<SandboxValue> InvokeServerExtensionAsync( DotBoxD.Capabilities.CapabilitySession caller, IReadOnlyList<SandboxValue> arguments, CancellationToken cancellationToken = default)
 public ValueTask<SandboxValue> InvokeServerExtensionAsync( IReadOnlyList<SandboxValue> arguments, CancellationToken cancellationToken = default)
 public ValueTask<TResult?> FireAsync<TContext, TResult>( TContext context, CancellationToken cancellationToken = default) where TResult : struct, IHookResult

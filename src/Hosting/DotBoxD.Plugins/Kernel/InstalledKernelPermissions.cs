@@ -8,6 +8,25 @@ internal static class InstalledKernelPermissions
     /// <summary>Action a target kernel's policy grants to another plugin id on <c>kernel.invoke</c>.</summary>
     internal const string InvokeAction = "invoke";
 
+    /// <summary>
+    /// The shared grants an install checks before any module capability: <c>kernel.install</c> plus everything
+    /// <see cref="CanExecute"/> checks for this manifest.
+    /// </summary>
+    internal static IEnumerable<(string Id, string Resource, string Action)> InstallPermissions(PluginManifest manifest)
+    {
+        yield return ("kernel.install", manifest.PluginId, "install");
+        yield return ("kernel.execute", manifest.PluginId, "execute");
+        foreach (var subscription in manifest.Subscriptions.OfType<HookSubscriptionManifest>())
+        {
+            yield return ("event.subscribe", subscription.Event, "subscribe");
+            if (subscription.LocalTerminal || subscription.ResultLocalTerminal)
+            {
+                yield return ("event.project", subscription.Event, "project");
+                yield return ("event.callback", subscription.Event, "callback");
+            }
+        }
+    }
+
     internal static bool CanExecute(
         CapabilityPolicy policy, CapabilitySession session, PluginManifest manifest, string? callbackEvent = null)
     {

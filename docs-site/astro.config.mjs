@@ -133,6 +133,7 @@ export default defineConfig({
             },
             { label: 'Compatibility and support', slug: 'reference/compatibility' },
             { label: 'Diagnostics (DBXS / DBXK)', slug: 'reference/diagnostics' },
+            { label: 'Explain a denied plugin', slug: 'reference/explain-denials' },
             { label: 'Consumer testing kit', slug: 'reference/testing' },
             { label: 'Schemas', slug: 'reference/schemas' },
             {
