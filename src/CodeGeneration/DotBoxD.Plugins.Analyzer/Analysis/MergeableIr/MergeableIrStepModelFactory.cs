@@ -202,9 +202,21 @@ internal static class MergeableIrStepModelFactory
             stepFullName,
             call.InterceptionKind,
             call.Parameter.Name,
+            ParameterRefKindSource(call.Parameter.RefKind),
             call.IRParameter?.Name,
+            call.IRParameter is { } irParameter ? ParameterRefKindSource(irParameter.RefKind) : null,
             IRFuncType(call));
     }
+
+    private static string ParameterRefKindSource(RefKind refKind)
+        => refKind switch
+        {
+            RefKind.None => string.Empty,
+            RefKind.In => "in ",
+            RefKind.Ref => "ref ",
+            RefKind.Out => "out ",
+            _ => throw new NotSupportedException($"parameter passing mode '{refKind}' is not supported.")
+        };
 
     // The method that the interceptor calls: the step overload, or the marked method with its IR argument.
     private static IMethodSymbol CalledMethod(MergeableIrMarkedLoweringCall call, SemanticModel model)
