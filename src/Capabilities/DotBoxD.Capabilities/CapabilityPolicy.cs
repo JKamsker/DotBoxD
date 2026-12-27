@@ -75,6 +75,26 @@ public sealed record CapabilityPolicy
         Grants = Snapshot(grants, nameof(grants));
     }
 
+    // A record clone represents a new policy snapshot. In particular, it must not inherit the
+    // identity used to bind a store-created session to the snapshot it opened against.
+    private CapabilityPolicy(CapabilityPolicy original)
+    {
+        if (original is null)
+        {
+            throw new ArgumentNullException(nameof(original));
+        }
+
+        Identity = original.Identity;
+        Version = original.Version;
+        Requested = original.Requested;
+        Grants = original.Grants;
+        RevocationToken = original.RevocationToken;
+        IssuerId = original.IssuerId;
+        Revoked = original.Revoked;
+        RevocationState = original.RevocationState;
+        SnapshotIdentity = new object();
+    }
+
     public PluginIdentity Identity { get; }
 
     public long Version { get; }
