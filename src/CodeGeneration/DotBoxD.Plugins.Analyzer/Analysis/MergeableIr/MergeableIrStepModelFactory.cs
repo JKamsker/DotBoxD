@@ -33,6 +33,11 @@ internal static class MergeableIrStepModelFactory
                 return null;
             }
 
+            if (invocation.Expression is MemberBindingExpressionSyntax)
+            {
+                throw new NotSupportedException(
+                    "null-conditional calls cannot be intercepted for mergeable IR lowering; check the receiver before calling the marked method.");
+            }
             if (MergeableIrErrorObsoleteTypeValidator.TryGetUnsupportedTypeName(
                     call,
                     context.SemanticModel.Compilation) is { } typeName)
@@ -55,7 +60,6 @@ internal static class MergeableIrStepModelFactory
                     PluginDiagnosticLocation.From(invocation.GetLocation())));
         }
     }
-
     private static void EnsureNameableTypes(MergeableIrMarkedLoweringCall call)
     {
         if (call.Method.ContainingType.IsValueType)
@@ -76,7 +80,6 @@ internal static class MergeableIrStepModelFactory
             RpcGeneratedClientAccessibility.EnsureAccessible(type, $"type '{type.ToDisplayString()}'");
         }
     }
-
     private static bool ContainsTypeParameter(ITypeSymbol? type)
         => type switch
         {
