@@ -72,6 +72,7 @@ public sealed class SandboxHostWorkerClient : ISandboxWorkerClient, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         var workerHost = WorkerHost();
+        cancellationToken.ThrowIfCancellationRequested();
         ExecutionPlan workerPlan;
         try
         {
