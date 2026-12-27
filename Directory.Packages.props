@@ -27,8 +27,8 @@
     <!-- Static-analysis layer (analyzer-only, wired in Directory.Build.props with
          PrivateAssets=all so they never flow into the package graph). Severities are
          configured centrally in .editorconfig. -->
-    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.362" />
+    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.1" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.363" />
 
     <PackageVersion Include="Fody" Version="6.9.3" />
     <PackageVersion Include="FodyHelpers" Version="6.9.3" />
