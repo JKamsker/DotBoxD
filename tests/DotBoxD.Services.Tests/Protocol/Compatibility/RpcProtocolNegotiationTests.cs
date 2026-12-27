@@ -145,6 +145,19 @@ public sealed class RpcProtocolNegotiationTests
     }
 
     [Fact]
+    public async Task Exchange_observes_cancellation_triggered_by_a_successful_stream_write()
+    {
+        using var caller = new CancellationTokenSource();
+        await using var stream = new CancelOnWriteStream(
+            RpcProtocolNegotiation.Encode(new RpcProtocolOffer()), caller);
+
+        var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            RpcProtocolNegotiation.ExchangeAsync(stream, new RpcProtocolOffer(), ct: caller.Token));
+
+        Assert.Equal(caller.Token, canceled.CancellationToken);
+    }
+
+    [Fact]
     public async Task Exchange_leaves_a_frame_sent_right_after_the_preamble_on_the_stream()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -185,5 +198,26 @@ public sealed class RpcProtocolNegotiationTests
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
             => new(Task.Delay(Timeout.Infinite, cancellationToken));
+    }
+
+    private sealed class CancelOnWriteStream : MemoryStream
+    {
+        private readonly CancellationTokenSource _caller;
+
+        public CancelOnWriteStream(byte[] incoming, CancellationTokenSource caller)
+        {
+            Write(incoming);
+            Position = 0;
+            _caller = caller;
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await base.WriteAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+            _caller.Cancel();
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+            => Task.CompletedTask;
     }
 }

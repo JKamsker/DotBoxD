@@ -155,6 +155,7 @@ public static class RpcProtocolNegotiation
             }
             throw new TimeoutException("The remote endpoint did not complete DotBoxD protocol negotiation in time.", exception);
         }
+        ct.ThrowIfCancellationRequested();
         return Negotiate(offer, await reading.ConfigureAwait(false));
     }
 
