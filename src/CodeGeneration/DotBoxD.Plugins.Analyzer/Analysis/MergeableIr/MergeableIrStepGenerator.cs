@@ -69,7 +69,7 @@ internal static class MergeableIrStepGenerator
     private static bool IsCandidate(SyntaxNode node)
         => node is InvocationExpressionSyntax
         {
-            Expression: MemberAccessExpressionSyntax,
+            Expression: MemberAccessExpressionSyntax or MemberBindingExpressionSyntax,
             ArgumentList.Arguments.Count: > 0,
         } invocation &&
            invocation.ArgumentList.Arguments.Any(static argument => argument.Expression is LambdaExpressionSyntax);

@@ -33,6 +33,12 @@ internal static class MergeableIrStepModelFactory
                 return null;
             }
 
+            if (invocation.Expression is MemberBindingExpressionSyntax)
+            {
+                throw new NotSupportedException(
+                    "null-conditional calls cannot be intercepted for mergeable IR lowering; check the receiver before calling the marked method.");
+            }
+
             if (MergeableIrErrorObsoleteTypeValidator.TryGetUnsupportedTypeName(
                     call,
                     context.SemanticModel.Compilation) is { } typeName)
