@@ -52,6 +52,32 @@ public sealed class WorkerPlanPreparationTests
     }
 
     [Fact]
+    public async Task Host_factory_cancellation_does_not_start_worker_preparation()
+    {
+        using var callerCancellation = new CancellationTokenSource();
+        using var preparationEntered = new ManualResetEventSlim();
+        var validatorCalls = 0;
+        var plan = await PlanAsync();
+        using var worker = new SandboxHostWorkerClient(() =>
+        {
+            callerCancellation.Cancel();
+            return Host((_, _) =>
+            {
+                Interlocked.Increment(ref validatorCalls);
+                preparationEntered.Set();
+            });
+        });
+
+        var request = Execute(worker, plan, callerCancellation.Token).AsTask();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(Patience));
+
+        Assert.False(
+            SpinWait.SpinUntil(() => preparationEntered.IsSet, TimeSpan.FromSeconds(2)),
+            "worker preparation started after the host factory canceled the request");
+        Assert.Equal(0, Volatile.Read(ref validatorCalls));
+    }
+
+    [Fact]
     public async Task A_failed_preparation_is_not_kept()
     {
         var preparations = 0;
