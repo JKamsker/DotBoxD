@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797855409158,
+  "lastUpdate": 1798465132361,
   "repoUrl": "https://github.com/JKamsker/DotBoxD",
   "entries": {
     "DotBoxD.Services Benchmarks": [
@@ -2434,6 +2434,136 @@ window.BENCHMARK_DATA = {
             "value": 66.78976045846939,
             "unit": "ns",
             "range": "± 0.0724512037777735"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jonas Kamsker",
+            "username": "JKamsker",
+            "email": "11245306+JKamsker@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "32e880c4940d600470afdb743396deb13981027b",
+          "message": "Merge pull request #1691: Merge 18 reviewed pull requests (1673 to 1690)\n\nMerge 18 reviewed pull requests (1673 to 1690)",
+          "timestamp": "2026-12-26T02:56:22Z",
+          "url": "https://github.com/JKamsker/DotBoxD/commit/32e880c4940d600470afdb743396deb13981027b"
+        },
+        "date": 1798465131605,
+        "tool": "benchmarkdotnet",
+        "benches": [
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.FramingBenchmarks.ParseFrameOnly",
+            "value": 13.097594618797302,
+            "unit": "ns",
+            "range": "± 0.03915491833609859"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.FramingBenchmarks.FrameRequest",
+            "value": 415.9860426902771,
+            "unit": "ns",
+            "range": "± 2.2333552651305526"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.FramingBenchmarks.DeserializeArgument",
+            "value": 164.99508354067802,
+            "unit": "ns",
+            "range": "± 0.6903527074973876"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.PeerRoundTripBenchmarks.MovePlayerAsync(EndToEndLowAllocationProfile: False)",
+            "value": 13288.20711669922,
+            "unit": "ns",
+            "range": "± 1179.039026878872"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.PeerRoundTripBenchmarks.MovePlayerAsync(EndToEndLowAllocationProfile: True)",
+            "value": 8892.73617553711,
+            "unit": "ns",
+            "range": "± 712.6435850292442"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.RpcTelemetryBenchmarks.SuccessfulRequestWithoutListeners",
+            "value": 2.8107759290271335,
+            "unit": "ns",
+            "range": "± 0.009274332315145248"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ServiceGeneratorScaleBenchmarks.RunGenerators(ContractCount: 10)",
+            "value": 1242542.3578125,
+            "unit": "ns",
+            "range": "± 34660.53720583646"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ServiceGeneratorScaleBenchmarks.RunGenerators(ContractCount: 100)",
+            "value": 12624180.5828125,
+            "unit": "ns",
+            "range": "± 125048.35648468512"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ServiceGeneratorScaleBenchmarks.RunGenerators(ContractCount: 500)",
+            "value": 76009491.9,
+            "unit": "ns",
+            "range": "± 3230268.4561731075"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.StreamedArgumentProxyBenchmarks.SingleStreamUpload",
+            "value": 21.69039189517498,
+            "unit": "ns",
+            "range": "± 0.22714665867676065"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.StreamedArgumentProxyBenchmarks.TwoStreamUpload",
+            "value": 23.159134101867675,
+            "unit": "ns",
+            "range": "± 0.17006183498591584"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.RegisterPlayerFlow",
+            "value": 17.60148811671469,
+            "unit": "ns",
+            "range": "± 0.11483489836448113"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.GetPlayerStateFlow",
+            "value": 12.458281733095646,
+            "unit": "ns",
+            "range": "± 0.2818057057766202"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.MovePlayerFlow",
+            "value": 23.62865073978901,
+            "unit": "ns",
+            "range": "± 0.023030948740023698"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.PerformActionFlow",
+            "value": 19.31942507624626,
+            "unit": "ns",
+            "range": "± 0.14751639638856234"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.MissingPlayerFailureFlow",
+            "value": 10.473888696895706,
+            "unit": "ns",
+            "range": "± 0.02994987843781159"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.VoidHeartbeatFlow",
+            "value": 4.309628462046385,
+            "unit": "ns",
+            "range": "± 0.047707954607370144"
+          },
+          {
+            "name": "DotBoxD.Services.Benchmarks.Benchmarks.ZeroAllocUserFlowBenchmarks.FullGameplaySessionFlow",
+            "value": 94.05160258710384,
+            "unit": "ns",
+            "range": "± 0.018128288791539306"
           }
         ]
       }
