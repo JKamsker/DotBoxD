@@ -79,6 +79,13 @@ public sealed class PluginTrustPolicy
             throw new InvalidDataException("The plugin publisher and key are not approved by the host.");
         }
 
+        using var key = RSA.Create();
+        key.ImportSubjectPublicKeyInfo(publicKey, out _);
+        if (artifact.Signature.Length > GetMaximumBase64SignatureLength(key.KeySize))
+        {
+            throw new InvalidDataException("The plugin signature exceeds the size limit for its approved key.");
+        }
+
         byte[] signature;
         try
         {
@@ -89,8 +96,6 @@ public sealed class PluginTrustPolicy
             throw new InvalidDataException("The plugin signature is malformed.", exception);
         }
 
-        using var key = RSA.Create();
-        key.ImportSubjectPublicKeyInfo(publicKey, out _);
         if (!key.VerifyData(
                 PluginArtifactSigning.GetSigningBytes(artifact),
                 signature,
@@ -121,5 +126,11 @@ public sealed class PluginTrustPolicy
         throw new ArgumentException(
             $"Approved keys must be complete RSA public keys of at least {PluginArtifactSigning.MinimumKeySizeBits} bits.",
             parameterName);
+    }
+
+    private static int GetMaximumBase64SignatureLength(int keySizeBits)
+    {
+        var signatureBytes = (keySizeBits + 7) / 8;
+        return ((signatureBytes + 2) / 3) * 4;
     }
 }
