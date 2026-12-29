@@ -1,5 +1,6 @@
 using DotBoxD.Plugins.Analyzer.Analysis.Lowering;
 using DotBoxD.Plugins.Analyzer.Analysis.Rpc;
+using DotBoxD.Plugins.Analyzer.Analysis.PluginServer;
 using Microsoft.CodeAnalysis;
 
 namespace DotBoxD.Plugins.Analyzer.Analysis.MergeableIr;
@@ -39,7 +40,12 @@ internal static class MergeableIrTypeSupport
     {
         if (substitution.TryGetValue(type, out var parameterName))
         {
-            return parameterName;
+            return parameterName + (type.NullableAnnotation == NullableAnnotation.Annotated && type is ITypeParameterSymbol ? "?" : string.Empty);
+        }
+
+        if (type is IArrayTypeSymbol array)
+        {
+            return RewriteType(array.ElementType, substitution) + "[]";
         }
 
         if (type is not INamedTypeSymbol { IsGenericType: true } named)
@@ -47,15 +53,11 @@ internal static class MergeableIrTypeSupport
             return MergeableIrContractNames.TypeSource(type);
         }
 
-        var source = MergeableIrContractNames.TypeSource(named);
-        foreach (var argument in named.TypeArguments)
-        {
-            source = source.Replace(
-                MergeableIrContractNames.TypeSource(argument),
-                RewriteType(argument, substitution));
-        }
-
-        return source;
+        var prefix = named.ContainingType is { } containing
+            ? RewriteType(containing, substitution) + "."
+            : named.ContainingNamespace.IsGlobalNamespace ? string.Empty : named.ContainingNamespace.ToDisplayString() + ".";
+        return (named.ContainingType is null ? DotBoxDGenerationNames.TypeNames.GlobalPrefix : string.Empty) + prefix + named.Name + "<" +
+            string.Join(", ", named.TypeArguments.Select(argument => RewriteType(argument, substitution))) + ">";
     }
 
     private static bool ContainsTypeParameter(ITypeSymbol? type, IReadOnlyDictionary<ISymbol, string> substitution)
@@ -71,34 +73,79 @@ internal static class MergeableIrTypeSupport
     internal sealed record GenericTypeContext(
         IReadOnlyDictionary<ISymbol, string> Map,
         string? TypeParameters,
-        string TypeArguments)
+        string TypeArguments,
+        string? TypeParameterConstraints)
     {
         public static GenericTypeContext Create(INamedTypeSymbol receiverType)
         {
             var map = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
             var parameters = new List<string>();
+            var constraints = new List<string>();
+            var usedNames = new HashSet<string>(StringComparer.Ordinal) { "Span", "receiver", "lowered" };
             for (var i = 0; i < receiverType.TypeArguments.Length && i < receiverType.ConstructedFrom.TypeParameters.Length; i++)
             {
                 var parameter = receiverType.ConstructedFrom.TypeParameters[i];
                 var argument = receiverType.TypeArguments[i];
-                var replacement = argument is ITypeParameterSymbol typeParameter
-                    ? typeParameter.Name
-                    : MergeableIrContractNames.TypeSource(argument);
-                if (!map.ContainsKey(parameter))
+                foreach (var freeParameter in FreeParameters(argument))
                 {
-                    map.Add(parameter, replacement);
-                    if (argument is ITypeParameterSymbol)
-                    {
-                        parameters.Add(replacement);
-                    }
+                    if (map.ContainsKey(freeParameter))
+                        continue;
+                    var generatedName = AllocateName(freeParameter.Name, usedNames);
+                    map.Add(freeParameter, generatedName);
+                    parameters.Add(generatedName);
+                    var clause = ConstraintClause(generatedName, freeParameter);
+                    if (clause.Length > 0)
+                        constraints.Add(clause);
                 }
+
+                var replacement = argument is ITypeParameterSymbol typeParameter && map.TryGetValue(typeParameter, out var replacementName)
+                    ? replacementName
+                    : RewriteType(argument, map);
+                if (!map.ContainsKey(parameter))
+                    map.Add(parameter, replacement);
             }
 
             var typeParameters = parameters.Count == 0 ? null : string.Join(", ", parameters);
             return new GenericTypeContext(
                 map,
                 typeParameters,
-                parameters.Count == 0 ? string.Empty : "<" + typeParameters + ">");
+                parameters.Count == 0 ? string.Empty : "<" + typeParameters + ">",
+                constraints.Count == 0 ? null : string.Join(" ", constraints));
+        }
+
+        private static IEnumerable<ITypeParameterSymbol> FreeParameters(ITypeSymbol type)
+            => type switch
+            {
+                ITypeParameterSymbol parameter => [parameter],
+                IArrayTypeSymbol array => FreeParameters(array.ElementType),
+                INamedTypeSymbol named => named.TypeArguments.SelectMany(FreeParameters),
+                _ => []
+            };
+
+        private static string AllocateName(string name, ISet<string> used)
+        {
+            var candidate = name;
+            var suffix = 1;
+            while (!used.Add(candidate))
+                candidate = name + suffix++;
+            return PluginServerIdentifier.Escape(candidate);
+        }
+
+        private static string ConstraintClause(string name, ITypeParameterSymbol parameter)
+        {
+            var constraints = new List<string>();
+            if (parameter.HasUnmanagedTypeConstraint)
+                constraints.Add("unmanaged");
+            else if (parameter.HasValueTypeConstraint)
+                constraints.Add("struct");
+            else if (parameter.HasReferenceTypeConstraint)
+                constraints.Add(parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
+            if (parameter.HasNotNullConstraint)
+                constraints.Add("notnull");
+            constraints.AddRange(parameter.ConstraintTypes.Select(MergeableIrContractNames.TypeSource));
+            if (parameter.HasConstructorConstraint)
+                constraints.Add("new()");
+            return constraints.Count == 0 ? string.Empty : "where " + name + " : " + string.Join(", ", constraints);
         }
     }
 }

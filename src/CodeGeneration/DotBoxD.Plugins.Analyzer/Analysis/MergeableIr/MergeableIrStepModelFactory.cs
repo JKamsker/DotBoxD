@@ -156,6 +156,7 @@ internal static class MergeableIrStepModelFactory
             EquatableArray<string>.FromOwned([.. capabilities]),
             EquatableArray<string>.FromOwned([.. effects]),
             typeContext.TypeParameters,
+            typeContext.TypeParameterConstraints,
             interception);
     }
 
@@ -181,6 +182,7 @@ internal static class MergeableIrStepModelFactory
             MethodTypeArguments(method),
             stepFullName,
             typeContext.TypeParameters,
+            typeContext.TypeParameterConstraints,
             typeContext.TypeArguments,
             call.InterceptionKind,
             call.Parameter.Name,

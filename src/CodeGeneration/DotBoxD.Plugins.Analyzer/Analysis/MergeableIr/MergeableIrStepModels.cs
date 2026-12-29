@@ -22,6 +22,7 @@ internal sealed record MergeableIrStepModel(
     EquatableArray<string> RequiredCapabilities,
     EquatableArray<string> Effects,
     string? TypeParameters,
+    string? TypeParameterConstraints,
     MergeableIrStepInterception Interception);
 
 internal sealed record MergeableIrStepInterception(
@@ -34,6 +35,7 @@ internal sealed record MergeableIrStepInterception(
     string MethodTypeArguments,
     string StepFullName,
     string? TypeParameters,
+    string? TypeParameterConstraints,
     string TypeArguments,
     MergeableIrInterceptionKind Kind,
     string SourceParameterName,

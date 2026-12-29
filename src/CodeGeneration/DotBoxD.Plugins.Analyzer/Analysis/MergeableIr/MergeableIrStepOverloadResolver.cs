@@ -35,6 +35,12 @@ internal static class MergeableIrStepOverloadResolver
         // The interceptor sees neither the caller's private members, so position 0 is outside every type, nor
         // extensions that the caller's file imports, so the receiver type itself must have the overload.
         var overload = model.GetSpeculativeSymbolInfo(0, call, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
+        if (receiverType.TypeArguments.Any(static argument => argument is ITypeParameterSymbol) &&
+            (overload is null || overload.Parameters.Length != 1 || !IsLoweredPipelineStep(overload.Parameters[0].Type, compilation)))
+        {
+            overload = FindGenericReceiverOverload(original, compilation);
+        }
+
         return overload is { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 1 } &&
                compilation.ClassifyCommonConversion(original.ContainingType, overload.ContainingType).IsImplicit &&
                IsLoweredPipelineStep(overload.Parameters[0].Type, compilation) &&
@@ -86,14 +92,12 @@ internal static class MergeableIrStepOverloadResolver
             return MergeableIrContractNames.TypeSource(type);
         }
 
-        var source = MergeableIrContractNames.TypeSource(named);
-        foreach (var argument in named.TypeArguments)
-        {
-            source = source.Replace(
-                MergeableIrContractNames.TypeSource(argument),
-                LookupTypeSource(argument));
-        }
-
-        return source;
+        var prefix = named.ContainingType is { } containing
+            ? LookupTypeSource(containing) + "."
+            : named.ContainingNamespace.IsGlobalNamespace ? string.Empty : named.ContainingNamespace.ToDisplayString() + ".";
+        return (named.ContainingType is null ? MergeableIrGenerationPrefix : string.Empty) + prefix + named.Name + "<" +
+            string.Join(", ", named.TypeArguments.Select(LookupTypeSource)) + ">";
     }
+
+    private const string MergeableIrGenerationPrefix = "global::";
 }

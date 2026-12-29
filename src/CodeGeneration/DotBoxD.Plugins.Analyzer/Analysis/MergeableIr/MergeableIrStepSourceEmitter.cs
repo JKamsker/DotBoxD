@@ -33,6 +33,11 @@ internal static class MergeableIrStepSourceEmitter
             builder.Append('<').Append(typeParameters).Append('>');
         }
 
+        if (model.TypeParameterConstraints is { Length: > 0 } constraints)
+        {
+            builder.Append(' ').Append(constraints);
+        }
+
         builder.AppendLine();
         builder.AppendLine("{");
         builder.Append("    private static readonly ").Append(TypeNames.GlobalSourceSpan).Append(" Span = new(")

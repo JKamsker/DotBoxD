@@ -66,6 +66,7 @@ internal static class MergeableIrStepInterceptorEmitter
             .AppendLine("(");
         builder.Append("            this ").Append(interception.ReceiverType).AppendLine(" receiver,");
         builder.Append("            ").Append(interception.DelegateType).AppendLine(" lowered)");
+        AppendConstraints(builder, interception.TypeParameterConstraints);
         builder.Append("            => receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
             .Append('(').Append(interception.StepFullName).Append(interception.TypeArguments).AppendLine(".Create());");
     }
@@ -91,6 +92,7 @@ internal static class MergeableIrStepInterceptorEmitter
             .Append(Identifier(interception.SourceParameterName)).AppendLine(",");
         builder.Append("            ").Append(interception.IRFuncType).Append("? ")
             .Append(Identifier(interception.IRParameterName)).AppendLine(" = null)");
+        AppendConstraints(builder, interception.TypeParameterConstraints);
 
         builder.Append("            => receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
             .Append('(')
@@ -112,6 +114,12 @@ internal static class MergeableIrStepInterceptorEmitter
         }
 
         return builder;
+    }
+
+    private static void AppendConstraints(StringBuilder builder, string? constraints)
+    {
+        if (constraints is { Length: > 0 })
+            builder.Append("            ").AppendLine(constraints);
     }
 
     private static string ArgumentName(string parameterName) => "@" + parameterName;
