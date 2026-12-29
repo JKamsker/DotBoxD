@@ -27,7 +27,13 @@ internal static class MergeableIrStepSourceEmitter
             builder.AppendLine("[global::System.CLSCompliant(false)]");
         }
 
-        builder.Append("public static class ").Append(model.ClassName).AppendLine();
+        builder.Append("public static class ").Append(model.ClassName);
+        if (model.TypeParameters is { Length: > 0 } typeParameters)
+        {
+            builder.Append('<').Append(typeParameters).Append('>');
+        }
+
+        builder.AppendLine();
         builder.AppendLine("{");
         builder.Append("    private static readonly ").Append(TypeNames.GlobalSourceSpan).Append(" Span = new(")
             .Append(DotBoxDGenerationNames.GeneratedSpanLine)

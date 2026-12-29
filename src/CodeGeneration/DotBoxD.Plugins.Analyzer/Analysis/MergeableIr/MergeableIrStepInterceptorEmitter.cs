@@ -62,11 +62,12 @@ internal static class MergeableIrStepInterceptorEmitter
         AppendGeneratedAttributes(builder, interception.GeneratedAttributeSource);
         builder.Append("        public static ").Append(interception.ReturnType).Append(" Intercept_")
             .Append(index.ToString(CultureInfo.InvariantCulture))
+            .AppendTypeParameters(interception.TypeParameters)
             .AppendLine("(");
         builder.Append("            this ").Append(interception.ReceiverType).AppendLine(" receiver,");
         builder.Append("            ").Append(interception.DelegateType).AppendLine(" lowered)");
         builder.Append("            => receiver.").Append(interception.MethodName).Append(interception.MethodTypeArguments)
-            .Append('(').Append(interception.StepFullName).AppendLine(".Create());");
+            .Append('(').Append(interception.StepFullName).Append(interception.TypeArguments).AppendLine(".Create());");
     }
 
     private static void AppendIRFuncInterceptor(
@@ -83,6 +84,7 @@ internal static class MergeableIrStepInterceptorEmitter
         AppendGeneratedAttributes(builder, interception.GeneratedAttributeSource);
         builder.Append("        public static ").Append(interception.ReturnType).Append(" Intercept_")
             .Append(index.ToString(CultureInfo.InvariantCulture))
+            .AppendTypeParameters(interception.TypeParameters)
             .AppendLine("(");
         builder.Append("            this ").Append(interception.ReceiverType).AppendLine(" receiver,");
         builder.Append("            ").Append(interception.DelegateType).Append(' ')
@@ -98,8 +100,18 @@ internal static class MergeableIrStepInterceptorEmitter
             .Append(", ")
             .Append(ArgumentName(interception.IRParameterName))
             .Append(": ")
-            .Append(interception.StepFullName)
+            .Append(interception.StepFullName).Append(interception.TypeArguments)
             .AppendLine(".CreateIRFunc());");
+    }
+
+    private static StringBuilder AppendTypeParameters(this StringBuilder builder, string? typeParameters)
+    {
+        if (typeParameters is { Length: > 0 })
+        {
+            builder.Append('<').Append(typeParameters).Append('>');
+        }
+
+        return builder;
     }
 
     private static string ArgumentName(string parameterName) => "@" + parameterName;

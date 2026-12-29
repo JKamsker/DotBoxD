@@ -62,14 +62,14 @@ internal static class MergeableIrStepGenerator
     }
 
     // Narrow syntactically before the semantic transform runs (mirrors IsHookChainTerminal): mergeable IR
-    // targets are instance methods invoked on a receiver, and the source body must be a lambda argument.
+    // targets are instance methods invoked on a receiver (including an implicit `this` receiver), and the
+    // source body must be a lambda argument.
     // Whether that lambda is marked through [LowerToIr] or paired with [IRBodyOf] is only knowable
     // semantically, and the lambda shape/arity checks stay in the factory so malformed marked calls still
     // surface a build-time diagnostic rather than being silently skipped here.
     private static bool IsCandidate(SyntaxNode node)
         => node is InvocationExpressionSyntax
         {
-            Expression: MemberAccessExpressionSyntax,
             ArgumentList.Arguments.Count: > 0,
         } invocation &&
            invocation.ArgumentList.Arguments.Any(static argument => argument.Expression is LambdaExpressionSyntax);
