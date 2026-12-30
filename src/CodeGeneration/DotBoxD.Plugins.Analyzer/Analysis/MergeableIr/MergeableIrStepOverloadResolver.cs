@@ -16,15 +16,6 @@ internal static class MergeableIrStepOverloadResolver
         SemanticModel model)
     {
         var compilation = model.Compilation;
-        if (receiverType.TypeArguments.Any(static argument => argument is ITypeParameterSymbol))
-        {
-            var direct = FindGenericReceiverOverload(original, compilation);
-            if (direct is not null)
-            {
-                return direct;
-            }
-        }
-
         var typeArguments = original.TypeArguments.Length == 0
             ? string.Empty
             : "<" + string.Join(", ", original.TypeArguments.Select(LookupTypeSource)) + ">";
@@ -38,7 +29,7 @@ internal static class MergeableIrStepOverloadResolver
         if (receiverType.TypeArguments.Any(static argument => argument is ITypeParameterSymbol) &&
             (overload is null || overload.Parameters.Length != 1 || !IsLoweredPipelineStep(overload.Parameters[0].Type, compilation)))
         {
-            overload = FindGenericReceiverOverload(original, compilation);
+            overload = FindGenericReceiverOverload(original, receiverType, compilation);
         }
 
         return overload is { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 1 } &&
@@ -55,7 +46,10 @@ internal static class MergeableIrStepOverloadResolver
         => compilation.GetTypeByMetadataName(MergeableIrContractNames.LoweredPipelineStep) is { } expected &&
            SymbolEqualityComparer.Default.Equals(type, expected);
 
-    private static IMethodSymbol? FindGenericReceiverOverload(IMethodSymbol original, Compilation compilation)
+    private static IMethodSymbol? FindGenericReceiverOverload(
+        IMethodSymbol original,
+        INamedTypeSymbol receiverType,
+        Compilation compilation)
     {
         var candidates = new List<IMethodSymbol>();
         for (var type = original.ContainingType; type is not null; type = type.BaseType)
@@ -77,7 +71,31 @@ internal static class MergeableIrStepOverloadResolver
                 !MergeableIrErrorObsoleteTypeValidator.IsErrorObsolete(candidate, compilation) &&
                 compilation.ClassifyCommonConversion(candidate.ReturnType, original.ReturnType).IsImplicit)
             .ToArray();
-        return matches.Length == 1 ? matches[0] : null;
+        return matches.Length == 1 && !IsHiddenByApplicableDerivedOverload(matches[0], receiverType, compilation)
+            ? matches[0]
+            : null;
+    }
+
+    private static bool IsHiddenByApplicableDerivedOverload(
+        IMethodSymbol candidate,
+        INamedTypeSymbol receiverType,
+        Compilation compilation)
+    {
+        for (var type = receiverType; type is not null && !SymbolEqualityComparer.Default.Equals(type, candidate.ContainingType); type = type.BaseType)
+        {
+            if (type.GetMembers(candidate.Name).OfType<IMethodSymbol>().Any(member =>
+                    member.MethodKind == MethodKind.Ordinary &&
+                    !member.IsStatic &&
+                    member.Parameters.Length == 1 &&
+                    compilation.ClassifyCommonConversion(
+                        compilation.GetTypeByMetadataName(MergeableIrContractNames.LoweredPipelineStep)!,
+                        member.Parameters[0].Type).IsImplicit))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string LookupTypeSource(ITypeSymbol type)
@@ -95,8 +113,13 @@ internal static class MergeableIrStepOverloadResolver
         var prefix = named.ContainingType is { } containing
             ? LookupTypeSource(containing) + "."
             : named.ContainingNamespace.IsGlobalNamespace ? string.Empty : named.ContainingNamespace.ToDisplayString() + ".";
-        return (named.ContainingType is null ? MergeableIrGenerationPrefix : string.Empty) + prefix + named.Name + "<" +
-            string.Join(", ", named.TypeArguments.Select(LookupTypeSource)) + ">";
+        var typeArguments = named.Arity == 0
+            ? string.Empty
+            : "<" + string.Join(", ", named.TypeArguments.Select(LookupTypeSource)) + ">";
+        return (named.ContainingType is null ? MergeableIrGenerationPrefix : string.Empty) +
+               prefix +
+               InvokeAsyncSourceIdentifier.Escape(named.Name) +
+               typeArguments;
     }
 
     private const string MergeableIrGenerationPrefix = "global::";

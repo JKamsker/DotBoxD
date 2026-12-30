@@ -204,6 +204,11 @@ internal static class MergeableIrStepModelFactory
                     $"receiver type '{method.ContainingType.Name}' must expose a compatible '{method.Name}(LoweredPipelineStep)' overload.");
         }
 
+        if (!model.Compilation.IsSymbolAccessibleWithin(method, model.Compilation.Assembly))
+        {
+            throw new NotSupportedException($"method '{method.Name}' must be accessible from the generated interceptor.");
+        }
+
         return MergeableIrErrorObsoleteTypeValidator.IsErrorObsolete(method, model.Compilation)
             ? throw new NotSupportedException($"method '{method.Name}' is marked [Obsolete(..., error: true)].")
             : method;

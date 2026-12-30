@@ -45,7 +45,7 @@ internal static class MergeableIrTypeSupport
 
         if (type is IArrayTypeSymbol array)
         {
-            return RewriteType(array.ElementType, substitution) + "[]";
+            return RewriteType(array.ElementType, substitution) + "[]" + NullableSuffix(array);
         }
 
         if (type is not INamedTypeSymbol { IsGenericType: true } named)
@@ -56,9 +56,18 @@ internal static class MergeableIrTypeSupport
         var prefix = named.ContainingType is { } containing
             ? RewriteType(containing, substitution) + "."
             : named.ContainingNamespace.IsGlobalNamespace ? string.Empty : named.ContainingNamespace.ToDisplayString() + ".";
-        return (named.ContainingType is null ? DotBoxDGenerationNames.TypeNames.GlobalPrefix : string.Empty) + prefix + named.Name + "<" +
-            string.Join(", ", named.TypeArguments.Select(argument => RewriteType(argument, substitution))) + ">";
+        var typeArguments = named.Arity == 0
+            ? string.Empty
+            : "<" + string.Join(", ", named.TypeArguments.Select(argument => RewriteType(argument, substitution))) + ">";
+        return (named.ContainingType is null ? DotBoxDGenerationNames.TypeNames.GlobalPrefix : string.Empty) +
+               prefix +
+               PluginServerIdentifier.Escape(named.Name) +
+               typeArguments +
+               NullableSuffix(named);
     }
+
+    private static string NullableSuffix(ITypeSymbol type)
+        => type.NullableAnnotation == NullableAnnotation.Annotated && type.IsReferenceType ? "?" : string.Empty;
 
     private static bool ContainsTypeParameter(ITypeSymbol? type, IReadOnlyDictionary<ISymbol, string> substitution)
         => type switch
@@ -79,25 +88,18 @@ internal static class MergeableIrTypeSupport
         public static GenericTypeContext Create(INamedTypeSymbol receiverType)
         {
             var map = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
-            var parameters = new List<string>();
-            var constraints = new List<string>();
+            var freeParameters = FreeParameters(receiverType).Distinct(SymbolEqualityComparer.Default).ToArray();
             var usedNames = new HashSet<string>(StringComparer.Ordinal) { "Span", "receiver", "lowered" };
+
+            foreach (var freeParameter in freeParameters)
+            {
+                map.Add(freeParameter, AllocateName(freeParameter.Name, usedNames));
+            }
+
             for (var i = 0; i < receiverType.TypeArguments.Length && i < receiverType.ConstructedFrom.TypeParameters.Length; i++)
             {
                 var parameter = receiverType.ConstructedFrom.TypeParameters[i];
                 var argument = receiverType.TypeArguments[i];
-                foreach (var freeParameter in FreeParameters(argument))
-                {
-                    if (map.ContainsKey(freeParameter))
-                        continue;
-                    var generatedName = AllocateName(freeParameter.Name, usedNames);
-                    map.Add(freeParameter, generatedName);
-                    parameters.Add(generatedName);
-                    var clause = ConstraintClause(generatedName, freeParameter);
-                    if (clause.Length > 0)
-                        constraints.Add(clause);
-                }
-
                 var replacement = argument is ITypeParameterSymbol typeParameter && map.TryGetValue(typeParameter, out var replacementName)
                     ? replacementName
                     : RewriteType(argument, map);
@@ -105,20 +107,34 @@ internal static class MergeableIrTypeSupport
                     map.Add(parameter, replacement);
             }
 
-            var typeParameters = parameters.Count == 0 ? null : string.Join(", ", parameters);
+            foreach (var freeParameter in freeParameters)
+            {
+                if (freeParameter.ConstraintTypes.SelectMany(FreeParameters).Any(parameter => !map.ContainsKey(parameter)))
+                {
+                    throw new NotSupportedException(
+                        $"constraint for type parameter '{freeParameter.Name}' references a caller type parameter that cannot be named by generated mergeable IR source.");
+                }
+            }
+
+            var parameters = freeParameters.Select(parameter => map[parameter]).ToArray();
+            var constraints = freeParameters
+                .Select(parameter => ConstraintClause(map[parameter], parameter, map))
+                .Where(static clause => clause.Length > 0)
+                .ToArray();
+            var typeParameters = parameters.Length == 0 ? null : string.Join(", ", parameters);
             return new GenericTypeContext(
                 map,
                 typeParameters,
-                parameters.Count == 0 ? string.Empty : "<" + typeParameters + ">",
-                constraints.Count == 0 ? null : string.Join(" ", constraints));
+                parameters.Length == 0 ? string.Empty : "<" + typeParameters + ">",
+                constraints.Length == 0 ? null : string.Join(" ", constraints));
         }
 
-        private static IEnumerable<ITypeParameterSymbol> FreeParameters(ITypeSymbol type)
+        private static IEnumerable<ITypeParameterSymbol> FreeParameters(ITypeSymbol? type)
             => type switch
             {
                 ITypeParameterSymbol parameter => [parameter],
                 IArrayTypeSymbol array => FreeParameters(array.ElementType),
-                INamedTypeSymbol named => named.TypeArguments.SelectMany(FreeParameters),
+                INamedTypeSymbol named => named.TypeArguments.SelectMany(FreeParameters).Concat(FreeParameters(named.ContainingType)),
                 _ => []
             };
 
@@ -131,7 +147,10 @@ internal static class MergeableIrTypeSupport
             return PluginServerIdentifier.Escape(candidate);
         }
 
-        private static string ConstraintClause(string name, ITypeParameterSymbol parameter)
+        private static string ConstraintClause(
+            string name,
+            ITypeParameterSymbol parameter,
+            IReadOnlyDictionary<ISymbol, string> substitution)
         {
             var constraints = new List<string>();
             if (parameter.HasUnmanagedTypeConstraint)
@@ -142,7 +161,7 @@ internal static class MergeableIrTypeSupport
                 constraints.Add(parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
             if (parameter.HasNotNullConstraint)
                 constraints.Add("notnull");
-            constraints.AddRange(parameter.ConstraintTypes.Select(MergeableIrContractNames.TypeSource));
+            constraints.AddRange(parameter.ConstraintTypes.Select(type => RewriteType(type, substitution)));
             if (parameter.HasConstructorConstraint)
                 constraints.Add("new()");
             return constraints.Count == 0 ? string.Empty : "where " + name + " : " + string.Join(", ", constraints);
