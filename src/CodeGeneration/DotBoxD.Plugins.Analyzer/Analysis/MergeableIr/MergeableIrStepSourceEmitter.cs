@@ -27,7 +27,20 @@ internal static class MergeableIrStepSourceEmitter
             builder.AppendLine("[global::System.CLSCompliant(false)]");
         }
 
-        builder.Append("public static class ").Append(model.ClassName).AppendLine();
+        // The step helper is consumed only by the generated interceptor. Keeping it internal also prevents a
+        // constraint type with assembly visibility from leaking through a public generated declaration.
+        builder.Append("internal static class ").Append(model.ClassName);
+        if (model.TypeParameters is { Length: > 0 } typeParameters)
+        {
+            builder.Append('<').Append(typeParameters).Append('>');
+        }
+
+        if (model.TypeParameterConstraints is { Length: > 0 } constraints)
+        {
+            builder.Append(' ').Append(constraints);
+        }
+
+        builder.AppendLine();
         builder.AppendLine("{");
         builder.Append("    private static readonly ").Append(TypeNames.GlobalSourceSpan).Append(" Span = new(")
             .Append(DotBoxDGenerationNames.GeneratedSpanLine)

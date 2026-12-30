@@ -6,6 +6,7 @@ using DotBoxD.Plugins.Analyzer.Analysis.Rpc;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace DotBoxD.Plugins.Analyzer.Analysis.MergeableIr;
 
@@ -41,9 +42,12 @@ internal static class MergeableIrStepModelFactory
                     $"type '{typeName}' is marked [Obsolete(..., error: true)]; generated mergeable IR source cannot reference compiler-error obsolete types.");
             }
 
-            EnsureNameableTypes(call);
+            var receiverType = ReceiverType(invocation, context.SemanticModel, cancellationToken)
+                ?? throw new NotSupportedException("the marked method must be called on an instance receiver.");
+            var typeContext = MergeableIrTypeSupport.GenericTypeContext.Create(receiverType);
+            MergeableIrTypeSupport.EnsureNameableTypes(call, typeContext);
             return new MergeableIrStepCreateResult(
-                Create(invocation, context.SemanticModel, call, cancellationToken),
+                Create(invocation, context.SemanticModel, call, receiverType, typeContext, cancellationToken),
                 null);
         }
         catch (NotSupportedException ex)
@@ -56,40 +60,12 @@ internal static class MergeableIrStepModelFactory
         }
     }
 
-    private static void EnsureNameableTypes(MergeableIrMarkedLoweringCall call)
-    {
-        if (call.Method.ContainingType.IsValueType)
-        {
-            throw new NotSupportedException("a struct receiver cannot be intercepted; use a class or interface pipeline.");
-        }
-
-        ITypeSymbol[] named =
-            [call.InputType, call.OutputType, call.Method.ContainingType, call.Method.ReturnType, .. call.Method.TypeArguments];
-        foreach (var type in named)
-        {
-            if (ContainsTypeParameter(type))
-            {
-                throw new NotSupportedException(
-                    $"type '{type.ToDisplayString()}' uses a type parameter of the caller; generated mergeable IR source cannot name it.");
-            }
-
-            RpcGeneratedClientAccessibility.EnsureAccessible(type, $"type '{type.ToDisplayString()}'");
-        }
-    }
-
-    private static bool ContainsTypeParameter(ITypeSymbol? type)
-        => type switch
-        {
-            ITypeParameterSymbol => true,
-            IArrayTypeSymbol array => ContainsTypeParameter(array.ElementType),
-            INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter) || ContainsTypeParameter(named.ContainingType),
-            _ => false
-        };
-
     private static MergeableIrStepModel Create(
         InvocationExpressionSyntax invocation,
         SemanticModel model,
         MergeableIrMarkedLoweringCall call,
+        INamedTypeSymbol receiverType,
+        MergeableIrTypeSupport.GenericTypeContext typeContext,
         CancellationToken cancellationToken)
     {
         if (call.Argument.Expression is not LambdaExpressionSyntax { ExpressionBody: { } body } lambda)
@@ -119,12 +95,10 @@ internal static class MergeableIrStepModelFactory
                 "anonymous input types are not supported; use a named input type so the generated IRFunc can name it.");
         }
 
-        var outputTag = OutputTag(call.Kind, call.OutputType);
-        var irFuncType = IRFuncType(call);
-        var receiverType = ReceiverType(invocation, model, cancellationToken)
-            ?? throw new NotSupportedException("the marked method must be called on an instance receiver.");
+        var outputTag = OutputTag(call.Kind, call.OutputType, typeContext.Map);
+        var irFuncType = IRFuncType(call, typeContext.Map);
         var generatedAttributeSource = ExperimentalAttributeSource.FromCallWithSharedSupportedPlatform(
-            CalledMethod(call, model),
+            CalledMethod(call, model, receiverType),
             receiverType,
             call.InputType,
             call.OutputType);
@@ -160,6 +134,7 @@ internal static class MergeableIrStepModelFactory
             invocation,
             model,
             call,
+            typeContext,
             fullName,
             generatedAttributeSource,
             cancellationToken);
@@ -177,6 +152,8 @@ internal static class MergeableIrStepModelFactory
             value.Source,
             EquatableArray<string>.FromOwned([.. capabilities]),
             EquatableArray<string>.FromOwned([.. effects]),
+            typeContext.TypeParameters,
+            typeContext.TypeParameterConstraints,
             interception);
     }
 
@@ -184,6 +161,7 @@ internal static class MergeableIrStepModelFactory
         InvocationExpressionSyntax invocation,
         SemanticModel model,
         MergeableIrMarkedLoweringCall call,
+        MergeableIrTypeSupport.GenericTypeContext typeContext,
         string stepFullName,
         string generatedAttributeSource,
         CancellationToken cancellationToken)
@@ -194,27 +172,38 @@ internal static class MergeableIrStepModelFactory
         return new MergeableIrStepInterception(
             location.GetInterceptsLocationAttributeSyntax(),
             generatedAttributeSource,
-            MergeableIrContractNames.TypeSource(method.ContainingType),
-            MergeableIrContractNames.TypeSource(call.Parameter.Type),
-            MergeableIrContractNames.TypeSource(method.ReturnType),
+            MergeableIrTypeSupport.RewriteType(method.ContainingType, typeContext.Map),
+            MergeableIrTypeSupport.RewriteType(call.Parameter.Type, typeContext.Map),
+            MergeableIrTypeSupport.RewriteType(method.ReturnType, typeContext.Map),
             InvokeAsyncSourceIdentifier.Escape(method.Name),
             MethodTypeArguments(method),
             stepFullName,
+            typeContext.TypeParameters,
+            typeContext.TypeParameterConstraints,
+            typeContext.TypeArguments,
             call.InterceptionKind,
             call.Parameter.Name,
             call.IRParameter?.Name,
-            IRFuncType(call));
+            IRFuncType(call, typeContext.Map));
     }
 
     // The method that the interceptor calls: the step overload, or the marked method with its IR argument.
-    private static IMethodSymbol CalledMethod(MergeableIrMarkedLoweringCall call, SemanticModel model)
+    private static IMethodSymbol CalledMethod(
+        MergeableIrMarkedLoweringCall call,
+        SemanticModel model,
+        INamedTypeSymbol receiverType)
     {
         var method = call.Method;
         if (call.InterceptionKind == MergeableIrInterceptionKind.LoweredPipelineStepOverload)
         {
-            return MergeableIrStepOverloadResolver.FindCompatibleOverload(method, model)
+            return MergeableIrStepOverloadResolver.FindCompatibleOverload(method, receiverType, model)
                 ?? throw new NotSupportedException(
                     $"receiver type '{method.ContainingType.Name}' must expose a compatible '{method.Name}(LoweredPipelineStep)' overload.");
+        }
+
+        if (!model.Compilation.IsSymbolAccessibleWithin(method, model.Compilation.Assembly))
+        {
+            throw new NotSupportedException($"method '{method.Name}' must be accessible from the generated interceptor.");
         }
 
         return MergeableIrErrorObsoleteTypeValidator.IsErrorObsolete(method, model.Compilation)
@@ -222,7 +211,9 @@ internal static class MergeableIrStepModelFactory
             : method;
     }
 
-    private static string? IRFuncType(MergeableIrMarkedLoweringCall call)
+    private static string? IRFuncType(
+        MergeableIrMarkedLoweringCall call,
+        IReadOnlyDictionary<ISymbol, string> substitution)
     {
         if (call.InterceptionKind != MergeableIrInterceptionKind.IRFuncParameter)
         {
@@ -231,9 +222,9 @@ internal static class MergeableIrStepModelFactory
 
         return MergeableIrContractNames.GlobalIRFunc +
                "<" +
-               MergeableIrContractNames.TypeSource(call.InputType) +
+               MergeableIrTypeSupport.RewriteType(call.InputType, substitution) +
                ", " +
-               MergeableIrContractNames.TypeSource(call.OutputType) +
+               MergeableIrTypeSupport.RewriteType(call.OutputType, substitution) +
                ">";
     }
 
@@ -246,10 +237,17 @@ internal static class MergeableIrStepModelFactory
             _ => throw new NotSupportedException("the lambda must have exactly one parameter.")
         };
 
-    private static string OutputTag(MergeableIrLoweredStepKind kind, ITypeSymbol outputType)
+    private static string OutputTag(
+        MergeableIrLoweredStepKind kind,
+        ITypeSymbol outputType,
+        IReadOnlyDictionary<ISymbol, string> substitution)
         => kind == MergeableIrLoweredStepKind.Filter
             ? DotBoxDGenerationNames.ManifestTypes.Bool
-            : SandboxTypeSourceEmitter.ManifestTag(outputType);
+            : SandboxTypeSourceEmitter.TryEmit(outputType) is not null
+                ? SandboxTypeSourceEmitter.ManifestTag(outputType)
+                : substitution.ContainsKey(outputType)
+                    ? DotBoxDGenerationNames.ManifestTypes.Record
+                    : SandboxTypeSourceEmitter.ManifestTag(outputType);
 
     private static void ValidateOutput(
         MergeableIrLoweredStepKind kind,
@@ -273,10 +271,17 @@ internal static class MergeableIrStepModelFactory
         InvocationExpressionSyntax invocation,
         SemanticModel model,
         CancellationToken cancellationToken)
-        => invocation.Expression is MemberAccessExpressionSyntax member &&
-           model.GetTypeInfo(member.Expression, cancellationToken).Type is INamedTypeSymbol receiver
-            ? receiver
+    {
+        if (invocation.Expression is MemberAccessExpressionSyntax member &&
+            model.GetTypeInfo(member.Expression, cancellationToken).Type is INamedTypeSymbol receiver)
+        {
+            return receiver;
+        }
+
+        return model.GetOperation(invocation, cancellationToken) is IInvocationOperation { Instance.Type: INamedTypeSymbol implicitReceiver }
+            ? implicitReceiver
             : null;
+    }
 
     private static string MethodTypeArguments(IMethodSymbol method)
     {
