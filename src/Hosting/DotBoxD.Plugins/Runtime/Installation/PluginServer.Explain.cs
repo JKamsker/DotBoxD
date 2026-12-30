@@ -39,6 +39,7 @@ public sealed partial class PluginServer
         CapabilitySession? session,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(package);
         ThrowIfDisposed();
         PluginPackageRootValidator.Validate(package);
