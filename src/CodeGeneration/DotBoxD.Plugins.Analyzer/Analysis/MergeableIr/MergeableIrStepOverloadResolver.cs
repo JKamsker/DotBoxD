@@ -26,11 +26,6 @@ internal static class MergeableIrStepOverloadResolver
         // The interceptor sees neither the caller's private members, so position 0 is outside every type, nor
         // extensions that the caller's file imports, so the receiver type itself must have the overload.
         var overload = model.GetSpeculativeSymbolInfo(0, call, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
-        if (receiverType.TypeArguments.Any(static argument => argument is ITypeParameterSymbol) &&
-            (overload is null || overload.Parameters.Length != 1 || !IsLoweredPipelineStep(overload.Parameters[0].Type, compilation)))
-        {
-            overload = FindGenericReceiverOverload(original, receiverType, compilation);
-        }
 
         return overload is { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 1 } &&
                compilation.ClassifyCommonConversion(original.ContainingType, overload.ContainingType).IsImplicit &&
@@ -46,63 +41,11 @@ internal static class MergeableIrStepOverloadResolver
         => compilation.GetTypeByMetadataName(MergeableIrContractNames.LoweredPipelineStep) is { } expected &&
            SymbolEqualityComparer.Default.Equals(type, expected);
 
-    private static IMethodSymbol? FindGenericReceiverOverload(
-        IMethodSymbol original,
-        INamedTypeSymbol receiverType,
-        Compilation compilation)
-    {
-        var candidates = new List<IMethodSymbol>();
-        for (var type = original.ContainingType; type is not null; type = type.BaseType)
-        {
-            candidates.AddRange(type.GetMembers(original.Name).OfType<IMethodSymbol>());
-        }
-
-        foreach (var @interface in original.ContainingType.AllInterfaces)
-        {
-            candidates.AddRange(@interface.GetMembers(original.Name).OfType<IMethodSymbol>());
-        }
-
-        var matches = candidates.Where(candidate =>
-                candidate.MethodKind == MethodKind.Ordinary &&
-                !candidate.IsStatic &&
-                candidate.Parameters.Length == 1 &&
-                IsLoweredPipelineStep(candidate.Parameters[0].Type, compilation) &&
-                compilation.IsSymbolAccessibleWithin(candidate, compilation.Assembly) &&
-                !MergeableIrErrorObsoleteTypeValidator.IsErrorObsolete(candidate, compilation) &&
-                compilation.ClassifyCommonConversion(candidate.ReturnType, original.ReturnType).IsImplicit)
-            .ToArray();
-        return matches.Length == 1 && !IsHiddenByApplicableDerivedOverload(matches[0], receiverType, compilation)
-            ? matches[0]
-            : null;
-    }
-
-    private static bool IsHiddenByApplicableDerivedOverload(
-        IMethodSymbol candidate,
-        INamedTypeSymbol receiverType,
-        Compilation compilation)
-    {
-        for (var type = receiverType; type is not null && !SymbolEqualityComparer.Default.Equals(type, candidate.ContainingType); type = type.BaseType)
-        {
-            if (type.GetMembers(candidate.Name).OfType<IMethodSymbol>().Any(member =>
-                    member.MethodKind == MethodKind.Ordinary &&
-                    !member.IsStatic &&
-                    member.Parameters.Length == 1 &&
-                    compilation.ClassifyCommonConversion(
-                        compilation.GetTypeByMetadataName(MergeableIrContractNames.LoweredPipelineStep)!,
-                        member.Parameters[0].Type).IsImplicit))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static string LookupTypeSource(ITypeSymbol type)
     {
-        if (type is ITypeParameterSymbol)
+        if (type is ITypeParameterSymbol parameter)
         {
-            return "object";
+            return InvokeAsyncSourceIdentifier.Escape(parameter.Name);
         }
 
         if (type is not INamedTypeSymbol { IsGenericType: true } named)

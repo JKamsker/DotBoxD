@@ -28,14 +28,6 @@ internal static class MergeableIrTypeSupport
         }
     }
 
-    public static string? GenericSandboxTypeSource(ITypeSymbol type, IReadOnlyDictionary<ISymbol, string> substitution)
-        => substitution.TryGetValue(type, out var parameterName) &&
-           type is ITypeParameterSymbol &&
-           parameterName.IndexOf('.') < 0 &&
-           parameterName.IndexOf('?') < 0
-            ? $"{DotBoxDGenerationNames.TypeNames.GlobalSandboxType}.Scalar(typeof({parameterName}).FullName ?? typeof({parameterName}).Name)"
-            : null;
-
     public static string RewriteType(ITypeSymbol type, IReadOnlyDictionary<ISymbol, string> substitution)
     {
         if (substitution.TryGetValue(type, out var parameterName))
@@ -88,7 +80,9 @@ internal static class MergeableIrTypeSupport
         public static GenericTypeContext Create(INamedTypeSymbol receiverType)
         {
             var map = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
-            var freeParameters = FreeParameters(receiverType).Distinct(SymbolEqualityComparer.Default).ToArray();
+            var freeParameters = FreeParameters(receiverType)
+                .Distinct<ITypeParameterSymbol>(SymbolEqualityComparer.Default)
+                .ToArray();
             var usedNames = new HashSet<string>(StringComparer.Ordinal) { "Span", "receiver", "lowered" };
 
             foreach (var freeParameter in freeParameters)

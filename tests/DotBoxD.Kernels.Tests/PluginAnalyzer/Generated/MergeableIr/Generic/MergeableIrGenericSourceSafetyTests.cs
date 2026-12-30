@@ -148,4 +148,29 @@ public sealed partial class MergeableIrStepGeneratorTests
         var diagnostic = Assert.Single(result.Diagnostics, candidate => candidate.Id == "DBXK100");
         Assert.Contains("cannot be named", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Generator_rejects_an_open_generic_input_type()
+    {
+        var result = RunGenerator("""
+            using System;
+            using DotBoxD.Abstractions;
+
+            namespace Sample;
+
+            public sealed class Pipeline<T>
+            {
+                public Pipeline<T> Where([LowerToIr(LoweredPipelineStepKind.Filter)] Func<T, bool> predicate) => this;
+                public Pipeline<T> Where(LoweredPipelineStep step) => this;
+            }
+
+            public static class Usage
+            {
+                public static Pipeline<T> Configure<T>(Pipeline<T> pipeline) => pipeline.Where(value => true);
+            }
+            """);
+
+        var diagnostic = Assert.Single(result.Diagnostics, candidate => candidate.Id == "DBXK100");
+        Assert.Contains("input type is not wire-eligible", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
 }

@@ -19,7 +19,7 @@ public sealed partial class MergeableIrStepGeneratorTests
                 private readonly List<LoweredPipelineStep> _steps = new();
 
                 public StepPipeline<T> Where(
-                    [LowerToIr(LoweredPipelineStepKind.Filter)] Func<T, bool> predicate)
+                    [LowerToIr(LoweredPipelineStepKind.Filter)] Func<int, bool> predicate)
                     => throw new InvalidOperationException("not lowered");
 
                 public StepPipeline<T> Where(LoweredPipelineStep step)
@@ -29,8 +29,8 @@ public sealed partial class MergeableIrStepGeneratorTests
                 }
 
                 public StepPipeline<T> Select(
-                    Func<T, T> selector,
-                    [IRBodyOf(nameof(selector))] IRFunc<T, T>? irSelector = null)
+                    Func<int, int> selector,
+                    [IRBodyOf(nameof(selector))] IRFunc<int, int>? irSelector = null)
                 {
                     _steps.Add((irSelector ?? throw new InvalidOperationException("not lowered")).Step);
                     return this;

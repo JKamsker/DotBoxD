@@ -76,11 +76,8 @@ internal static class MergeableIrStepModelFactory
         var parameterName = LambdaParameterName(lambda);
         var inputType = call.InputType;
         var inputTypeSource = SandboxTypeSourceEmitter.TryEmit(inputType)
-            ?? MergeableIrTypeSupport.GenericSandboxTypeSource(inputType, typeContext.Map)
             ?? throw new NotSupportedException("the input type is not wire-eligible.");
-        var inputTag = SandboxTypeSourceEmitter.TryEmit(inputType) is not null
-            ? SandboxTypeSourceEmitter.ManifestTag(inputType)
-            : DotBoxDGenerationNames.ManifestTypes.Record;
+        var inputTag = SandboxTypeSourceEmitter.ManifestTag(inputType);
 
         // An anonymous-type projection (e.g. Select(e => new { e.TargetId })) has no C#-nameable type, so its
         // display string cannot be emitted as interceptor source. Reject it as a diagnostic instead of
