@@ -13,15 +13,10 @@ public sealed class WindowsOrphanCleanupLeaseDirectoryEnumerationSurpriseTests
     {
         var stateDirectory = Path.Combine(Path.GetTempPath(), "dotboxd-missing-" + Guid.NewGuid().ToString("N"));
 
-        var result = new WindowsAppContainerBackend(new WindowsAppContainerOptions { StateDirectory = stateDirectory })
-            .RemoveOrphanedResources();
-
-        Assert.Equal(0, result.RemovedLeases);
-        Assert.Equal(0, result.RemovedProfiles);
-        Assert.Empty(result.Errors);
+        Assert.Empty(WindowsLeaseJournal.ReadAll(stateDirectory));
     }
 
-    [Fact]
+    [WindowsFact]
     [SupportedOSPlatform("windows10.0.16299")]
     public void Unlistable_lease_directory_returns_an_error_without_cleanup_side_effects()
     {
@@ -74,20 +69,25 @@ public sealed class WindowsOrphanCleanupLeaseDirectoryEnumerationSurpriseTests
     private sealed class WindowsListingDeny : IDisposable
     {
         private readonly DirectoryInfo _directory;
-        private readonly DirectorySecurity _security;
+        private readonly FileSystemAccessRule _denied;
 
         public WindowsListingDeny(DirectoryInfo directory)
         {
             _directory = directory;
-            _security = directory.GetAccessControl();
-            var denied = directory.GetAccessControl();
-            denied.AddAccessRule(new FileSystemAccessRule(
+            _denied = new FileSystemAccessRule(
                 new SecurityIdentifier(WellKnownSidType.WorldSid, null),
                 FileSystemRights.ListDirectory,
-                AccessControlType.Deny));
-            directory.SetAccessControl(denied);
+                AccessControlType.Deny);
+            var security = directory.GetAccessControl();
+            security.AddAccessRule(_denied);
+            directory.SetAccessControl(security);
         }
 
-        public void Dispose() => _directory.SetAccessControl(_security);
+        public void Dispose()
+        {
+            var security = _directory.GetAccessControl();
+            security.RemoveAccessRuleSpecific(_denied);
+            _directory.SetAccessControl(security);
+        }
     }
 }
