@@ -20,7 +20,17 @@ internal static class WindowsOrphanCleanup
         var errors = new List<string>();
         var removedLeases = 0;
         var removedProfiles = 0;
-        var journals = WindowsLeaseJournal.ReadAll(options.EffectiveStateDirectory);
+        IReadOnlyList<WindowsLeaseRecord> journals;
+        try
+        {
+            journals = WindowsLeaseJournal.ReadAll(options.EffectiveStateDirectory);
+        }
+        catch (Exception exception) when (WindowsLeaseScrubber.IsCleanupFailure(exception))
+        {
+            errors.Add($"Unable to enumerate lease journals in '{options.EffectiveStateDirectory}': {exception.Message}");
+            return new WindowsOrphanCleanupResult(0, 0, errors);
+        }
+
         var remaining = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var record in journals)
         {
