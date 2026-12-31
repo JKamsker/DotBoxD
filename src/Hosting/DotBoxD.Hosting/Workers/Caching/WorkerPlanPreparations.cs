@@ -34,6 +34,9 @@ internal sealed class WorkerPlanPreparations(
             }
 
             await ended.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // The capacity signal and cancellation can race. Do not re-enter admission after the request has
+            // stopped waiting, or a canceled request could start preparation work nobody will observe.
+            cancellationToken.ThrowIfCancellationRequested();
         }
     }
 
