@@ -178,6 +178,44 @@ public sealed class WorkerPlanPreparationTests
         }
     }
 
+    [Fact]
+    public async Task Cancellation_after_capacity_signal_does_not_start_the_waiting_preparation()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var cancellation = new CancellationTokenSource();
+        var started = 0;
+        var (one, other) = (await PlanAsync(), await PlanAsync("other-policy"));
+        using var cache = new WorkerPreparedPlanCache();
+        using var host = Host((_, _) =>
+        {
+            Interlocked.Increment(ref started);
+            entered.Set();
+            release.Wait(Patience);
+        });
+        var preparations = new WorkerPlanPreparations(
+            cache,
+            maxRunning: 1,
+            beforeCapacityAdmission: cancellation.Cancel);
+        try
+        {
+            var first = preparations.PrepareAsync(host, one, CancellationToken.None);
+            Assert.True(entered.Wait(Patience), "preparation did not start");
+
+            var waiting = preparations.PrepareAsync(host, other, cancellation.Token);
+            release.Set();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Patience));
+            await first.WaitAsync(Patience);
+            await preparations.WaitForIdleAsync().WaitAsync(Patience);
+            Assert.Equal(1, Volatile.Read(ref started));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
     private static ValueTask<SandboxExecutionResult> Execute(
         SandboxHostWorkerClient worker, ExecutionPlan plan, CancellationToken cancellationToken = default)
         => worker.ExecuteInWorkerAsync(plan, "main", SandboxValue.Unit, Options, cancellationToken);
