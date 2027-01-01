@@ -8,6 +8,8 @@ namespace DotBoxD.Plugins.Analyzer.Analysis.InvokeAsync;
 
 internal static partial class InvokeAsyncModelFactory
 {
+    private const string PluginServerReceiverTypePrefix = "global::DotBoxD.Abstractions.IPluginServer<";
+
     private static InvokeAsyncInterception? Interception(
         InvocationExpressionSyntax invocation,
         SemanticModel model,
@@ -52,6 +54,8 @@ internal static partial class InvokeAsyncModelFactory
               ", " + captureType +
               ", " + shape.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">";
 
+        receiverType = ReceiverTypeForWorld(receiverType, shape.WorldType);
+
         return new InvokeAsyncInterception(
             location.GetInterceptsLocationAttributeSyntax(),
             receiverType,
@@ -68,4 +72,9 @@ internal static partial class InvokeAsyncModelFactory
             shape.UsesReflectionCaptures,
             reader.Helpers);
     }
+
+    private static string ReceiverTypeForWorld(string receiverType, ITypeSymbol worldType)
+        => receiverType.StartsWith(PluginServerReceiverTypePrefix, StringComparison.Ordinal)
+            ? PluginServerReceiverTypePrefix + worldType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">"
+            : receiverType;
 }
