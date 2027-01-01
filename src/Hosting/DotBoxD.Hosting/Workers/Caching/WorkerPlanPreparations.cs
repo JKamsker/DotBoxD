@@ -12,7 +12,8 @@ namespace DotBoxD.Hosting;
 /// </summary>
 internal sealed class WorkerPlanPreparations(
     WorkerPreparedPlanCache prepared,
-    int maxRunning = WorkerPlanPreparations.MaxRunning)
+    int maxRunning = WorkerPlanPreparations.MaxRunning,
+    Action? beforeCapacityAdmission = null)
 {
     private const int MaxRunning = 32;
 
@@ -34,6 +35,7 @@ internal sealed class WorkerPlanPreparations(
             }
 
             await ended.WaitAsync(cancellationToken).ConfigureAwait(false);
+            beforeCapacityAdmission?.Invoke();
             // The capacity signal and cancellation can race. Do not re-enter admission after the request has
             // stopped waiting, or a canceled request could start preparation work nobody will observe.
             cancellationToken.ThrowIfCancellationRequested();
@@ -42,6 +44,14 @@ internal sealed class WorkerPlanPreparations(
 
     /// <summary>Stops what is still being prepared; requests that wait for it see the client as disposed.</summary>
     public void Close() => _closed.Cancel();
+
+    internal Task WaitForIdleAsync()
+    {
+        lock (_gate)
+        {
+            return _running.Count == 0 ? Task.CompletedTask : Task.WhenAll(_running.Values);
+        }
+    }
 
     // Null when too many are running. The other task then completes as soon as one of them has ended.
     private Task<ExecutionPlan>? Running(SandboxHost host, ExecutionPlan source, out Task ended)

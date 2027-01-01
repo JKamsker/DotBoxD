@@ -193,28 +193,21 @@ public sealed class WorkerPlanPreparationTests
             entered.Set();
             release.Wait(Patience);
         });
-        var preparations = new WorkerPlanPreparations(cache, maxRunning: 1);
+        var preparations = new WorkerPlanPreparations(
+            cache,
+            maxRunning: 1,
+            beforeCapacityAdmission: cancellation.Cancel);
         try
         {
             var first = preparations.PrepareAsync(host, one, CancellationToken.None);
             Assert.True(entered.Wait(Patience), "preparation did not start");
-
-            // Register before the waiter so cancellation runs after the capacity signal completes but before the
-            // waiter's continuation can re-enter the admission loop.
-            var ended = (TaskCompletionSource)typeof(WorkerPlanPreparations)
-                .GetField("_ended", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .GetValue(preparations)!;
-            _ = ended.Task.ContinueWith(
-                _ => cancellation.Cancel(),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
 
             var waiting = preparations.PrepareAsync(host, other, cancellation.Token);
             release.Set();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Patience));
             await first.WaitAsync(Patience);
+            await preparations.WaitForIdleAsync().WaitAsync(Patience);
             Assert.Equal(1, Volatile.Read(ref started));
         }
         finally
