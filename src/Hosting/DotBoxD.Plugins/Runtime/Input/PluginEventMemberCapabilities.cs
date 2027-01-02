@@ -28,11 +28,11 @@ internal static class PluginEventMemberCapabilities
         {
             var name = PluginManifestNames.EventParameters.Prefix + property.Name;
 
-            // A parameter without a record (a scalar, or the key of a polymorphic handle) carries no member.
+            // A convention adapter can only expose members through a record. A custom adapter may project any
+            // member as a scalar, so inspect its source type regardless of the sandbox shape.
             if (gated.ContainsKey(name) ||
                 parameters.FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal))
-                    is not { } parameter ||
-                !ContainsRecord(parameter.Type))
+                    is not { } parameter)
             {
                 continue;
             }
@@ -106,9 +106,6 @@ internal static class PluginEventMemberCapabilities
             AddAll(KernelRpcMarshaller.RecordMemberType(member), capabilities, visited);
         }
     }
-
-    private static bool ContainsRecord(SandboxType type)
-        => string.Equals(type.Name, "Record", StringComparison.Ordinal) || type.Arguments.Any(ContainsRecord);
 
     private static bool MarshalsAs(Type type, SandboxType parameterType)
     {
